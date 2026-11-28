@@ -1250,9 +1250,9 @@ end
 delete!(CAMERA_LIVE, held)
 struct EarlyStopCam <: Camera end                                               # interrupted before with_stop is reached
 stop_camera!(::EarlyStopCam) = throw(InterruptException())
-esc = EarlyStopCam()
-@test_throws InterruptException attempt_stop!(esc, "here")
-@test esc in CAMERA_UNKNOWN                                                     # marked all the same
+early = EarlyStopCam()
+@test_throws InterruptException attempt_stop!(early, "here")
+@test early in CAMERA_UNKNOWN                                                   # marked all the same
 simmarked = SimCamera(roi = CameraROI(1, 1, 64, 32), exposure_time = 0.01)
 mark_unknown!(simmarked)
 @test_throws r"^camera unavailable: it is marked unknown" read_sequence(simmarked, 3)
