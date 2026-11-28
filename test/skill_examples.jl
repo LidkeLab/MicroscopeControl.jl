@@ -1136,12 +1136,12 @@ SKILL_EXAMPLE_GROUPS["acquire-exposure"] = (min_passes = 6, prelude = "using Mic
 """)
 SKILL_EXAMPLE_GROUPS["camera"] = (min_passes = 84, prelude = FAKE_DCAM_PRELUDE, checks = raw"""
 cam = SimCamera(roi = CameraROI(1, 1, 64, 32), exposure_time = 0.01)
-t = @elapsed stack = read_sequence(cam, 5)
-@test size(stack) == (32, 64, 5) && eltype(stack) == UInt16
+t = @elapsed seq = read_sequence(cam, 5)
+@test size(seq) == (32, 64, 5) && eltype(seq) == UInt16
 @test t >= 5 * 0.01                                                             # the timer was joined
 @test camera_ok(cam) && cam.is_running == false
-@test getdata(cam) != stack                                                     # the same finished sequence, read again
-@test read_sequence(cam, 5) != stack                                            # a second sequence: new frames
+@test getdata(cam) != seq                                                       # the same finished sequence, read again
+@test read_sequence(cam, 5) != seq                                              # a second sequence: new frames
 neg = SimCamera(roi = CameraROI(1, 1, 64, 32), exposure_time = 0.01)
 e = try read_sequence(neg, -1); nothing catch err err end
 @test e isa ArgumentError && neg in CAMERA_UNKNOWN                              # a read that throws marks the camera
