@@ -17,12 +17,20 @@ confirmed and run, one serialized command at a time, with an abort and a STOP la
 - [`EventLog`](@ref) records what the commands did, on the body thread only; [`CommandRunner`](@ref) and
   [`start_job!`](@ref) give the one job slot.
 
-The system contract: a system holds a [`CommandCore`](@ref) and implements [`command_core`](@ref) and
-[`make_safe!`](@ref). It changes what happens around its commands through hooks with defaults, dispatched on its
-type: [`after_execute`](@ref) and [`is_aborted`](@ref), besides [`system_status`](@ref),
-[`heartbeat_fields`](@ref) and [`heartbeat_tick!`](@ref); never by a method of `run_command`. Extend the contract by
-qualified definitions (`MicroscopeControl.Agent.make_safe!(s::MySystem) = ...`): an unqualified one defines a new
-local function that the layer never calls.
+The trust boundary: what arrives from a mind (a Claude session) is untrusted, and the layer defends against anything
+it can send, from an unknown name or a `Bool` given as a number to a command that STOP forbids. The instrument's own
+code (its plans, `execute`s, hooks and [`command_core`](@ref)) is trusted but may fail: the layer survives its
+throws and interrupts, and the instrument keeps the obligations each hook's docstring states.
+
+The system contract: a system holds a [`CommandCore`](@ref) and implements [`command_core`](@ref), returning that
+same core at every call, and [`make_safe!`](@ref). It changes what happens around its commands through hooks with
+defaults, dispatched on its type: [`after_execute`](@ref) and [`is_aborted`](@ref), besides
+[`system_status`](@ref), [`heartbeat_fields`](@ref) and [`heartbeat_tick!`](@ref). It defines no method of
+`run_command`, and no hook writes the core's flags or `running`: only the layer, and a person who clears STOP, do.
+The instrument's body, a later part of this layer, refuses a system with a method of `run_command` of its own or a
+core that changes between calls. Extend the contract by qualified definitions
+(`MicroscopeControl.Agent.make_safe!(s::MySystem) = ...`): an unqualified one defines a new local function that the
+layer never calls.
 
 The body thread is thread 1 in a sticky task (the main task, an `@async` task, a `Timer` callback). `run_command`
 (dry runs too), `start_job!` and `log_event!` run only there and throw [`OffThread`](@ref) anywhere else, including

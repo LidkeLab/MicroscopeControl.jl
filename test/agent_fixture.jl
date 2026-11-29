@@ -7,7 +7,9 @@
 #
 # Light leaves either instrument only while its light source is on AND its inhibit is clear (`emitting`). The inhibit
 # is an atomic line that `make_safe!` sets, from any thread; no command clears it, so a light-on step cannot reopen
-# it; only a person's reset, `release!`, does. Every command calls `check_abort` immediately before it turns light on.
+# it; only a person's reset, `release!`, does, and it turns the source off first. The inhibit covers the excitation
+# light only: FocusScope's lamp is transmitted light, which its make_safe! turns off on the body thread. Every command
+# calls `check_abort` immediately before it turns light on.
 #
 # A test can hold a running command at a known point: `g = hold!(sys)`, and the command's next gate notifies
 # `g.reached` and waits for `g.go`, so nothing here depends on a sleep.
@@ -41,8 +43,8 @@ end
 emitting(s) = s.light.properties.is_on && !s.inhibit[]
 light_on!(s) = (MC.light_on(s.light); nothing)
 light_off!(s) = (MC.light_off(s.light); nothing)
-"A person's reset of the inhibit `make_safe!` set."
-release!(s) = (s.inhibit[] = false; nothing)
+"A person's reset of the inhibit `make_safe!` set: the source off first, so clearing the inhibit lets no light out."
+release!(s) = (light_off!(s); s.inhibit[] = false; nothing)
 on_body_thread() = Threads.threadid() == 1 && current_task().sticky
 stopped(s) = Agent.command_core(s).flags.stopped[]
 # Count a make_safe! call and, on the body thread, note how many events had been logged when it ran.
@@ -66,9 +68,10 @@ mutable struct SimScope <: MC.AbstractSystem
     safe_calls::Threads.Atomic{Int}          # make_safe! calls, from any thread
     safe_at::Int                             # events logged when make_safe! last ran on the body thread
     lit_while_stopped::Threads.Atomic{Int}   # light-on steps begun while STOP was latched
+    core_calls::Threads.Atomic{Int}          # command_core calls, from any thread
 end
 
-Agent.command_core(s::SimScope) = s.core
+Agent.command_core(s::SimScope) = (Threads.atomic_add!(s.core_calls, 1); s.core)
 # make_safe!: the inhibit, an atomic, so it is safe from any thread, beside a command that switches the source.
 Agent.make_safe!(s::SimScope) = (s.inhibit[] = true; _note_safe!(s); nothing)
 Agent.system_status(s::SimScope) =
@@ -180,6 +183,27 @@ register_command!(SIM_COMMANDS, :lit_fail, CommandArg[], "Light on, then a camer
         light_on!(s)
         error("simulated camera timeout")
     end)
+# Confirm-class, emits: lit frames; on an abort it returns what it took, a result SimScope's is_aborted (the default)
+# does not count as an abort.
+register_command!(SIM_COMMANDS, :partial, [CommandArg(:n, Int, "frames")], "Lit frames; returns what it took.", true,
+    (s, a) -> CommandPlan(; command=:partial, moves=["light on, camera: up to $(a[:n]) frames"], emits=true),
+    function (s, a)
+        k = 0
+        try
+            for _ in 1:a[:n]
+                check_abort(s)
+                light_on!(s)
+                _frame!(s)
+                k += 1
+                k == 1 && _pass_gate!(s)
+            end
+        catch e
+            e isa Aborted || rethrow()
+            return (partial=k,)
+        end
+        light_off!(s)
+        return (partial=k,)
+    end)
 # Unserialized: a confirm-class one that emits (always refused, before any confirmation is asked for), a read (no
 # moves: runs while STOP is latched), one that moves.
 register_command!(SIM_COMMANDS, :flash, CommandArg[], "Light on beside another command: never allowed.", true,
@@ -191,16 +215,14 @@ register_command!(SIM_COMMANDS, :peek, CommandArg[], "Where the stage is.", fals
 register_command!(SIM_COMMANDS, :nudge, CommandArg[], "Stage x + 0.1, beside another command.", false,
     (s, a) -> CommandPlan(; command=:nudge, moves=["stage x + 0.1"]),
     (s, a) -> _move!(s, s.stage.real_x + 0.1, s.stage.real_y); serialized=false)
-# The layer's :abort, registered by hand as an instrument may (FocusScope uses register_abort_command!).
-register_command!(SIM_COMMANDS, :abort, CommandArg[], "Abort the running command.", false,
-    (sys, a) -> CommandPlan(; command=:abort, moves=["abort at the next checkpoint"]),
-    (sys, a) -> request_abort!(sys); serialized=false)
+register_abort_command!(SIM_COMMANDS)
 register_grant_command!(SIM_COMMANDS)
 
 "A SimScope on fresh simulated devices: a 40 x 30 camera (frames are 30 x 40, `[y, x]`), a 2D stage at the origin."
 simscope(; table::CommandTable=SIM_COMMANDS) =
     SimScope(CommandCore(; table), SimCamera(; exposure_time=0.0, roi=CameraROI(1, 1, 40, 30)), SimStage2d(), SimLight(),
-        Threads.Atomic{Bool}(false), 0, nothing, nothing, Threads.Atomic{Int}(0), 0, Threads.Atomic{Int}(0))
+        Threads.Atomic{Bool}(false), 0, nothing, nothing, Threads.Atomic{Int}(0), 0, Threads.Atomic{Int}(0),
+        Threads.Atomic{Int}(0))
 
 # ---------------------------------------------------------------- FocusScope: an instrument with a focusing phase
 
@@ -215,7 +237,9 @@ mutable struct FocusScope <: MC.AbstractSystem
     safe_calls::Threads.Atomic{Int}
     safe_at::Int
     lamp_fails::Threads.Atomic{Bool}         # the lamp does not answer: make_safe! reports it
-    classifier_throws::Threads.Atomic{Bool}  # is_aborted throws
+    safe_interrupted::Threads.Atomic{Bool}   # make_safe! is interrupted before it acts
+    classifier::Symbol                       # is_aborted: :full, :narrow (its own records only), :throws, :interrupts
+    after::Symbol                            # after_execute: :full, or :drops (returns nothing in place of the result)
     classified_after_safe::Vector{Int}       # safe_calls at each is_aborted call
     lit_while_stopped::Threads.Atomic{Int}
 end
@@ -226,6 +250,7 @@ _stop_focusing!(s::FocusScope) = (MC.light_off(s.lamp); s.phase = :idle; nothing
 # make_safe!: beam safe first (the inhibit: an atomic, safe from any thread). On the body thread also the lamp off
 # and the phase reset; every step is tried, and the failures are thrown together.
 function Agent.make_safe!(s::FocusScope)
+    s.safe_interrupted[] && throw(InterruptException())
     s.inhibit[] = true
     _note_safe!(s)
     on_body_thread() || return nothing
@@ -244,6 +269,7 @@ end
 # after_execute: an abort that arrived while the focusing phase runs, after the command's last checkpoint, stops
 # focusing and is then reported.
 function Agent.after_execute(s::FocusScope, c::Command, args, result)   # as the docs page writes it
+    s.after === :drops && return nothing
     s.phase === :focusing || return result
     try
         check_abort(s)
@@ -254,11 +280,14 @@ function Agent.after_execute(s::FocusScope, c::Command, args, result)   # as the
     return result
 end
 
-# is_aborted: a command may report its abort by its result, a NamedTuple with `status = :aborted`.
+# is_aborted: a command may report its abort by its result, a NamedTuple with `status = :aborted`. `:narrow` knows
+# only those records, not the layer's Aborted.
 function Agent.is_aborted(s::FocusScope, x)
     push!(s.classified_after_safe, s.safe_calls[])
-    s.classifier_throws[] && error("simulated classifier failure")
-    return x isa Aborted || (x isa NamedTuple && get(x, :status, nothing) === :aborted)
+    s.classifier === :throws && error("simulated classifier failure")
+    s.classifier === :interrupts && throw(InterruptException())
+    record = x isa NamedTuple && get(x, :status, nothing) === :aborted
+    return s.classifier === :narrow ? record : (x isa Aborted || record)
 end
 
 MC.initialize(s::FocusScope) = (MC.initialize(s.light); MC.initialize(s.lamp); light_off!(s); MC.light_off(s.lamp); nothing)
@@ -321,6 +350,33 @@ register_command!(FOCUS_COMMANDS, :acquire, [CommandArg(:n, Int, "steps")], "Ste
         light_off!(s)
         return (status=:done, steps=s.steps)
     end)
+# Confirm-class, emits: the laser comes on, then the camera fails.
+register_command!(FOCUS_COMMANDS, :lit_fail, CommandArg[], "Laser on, then a camera timeout.", true,
+    (s, a) -> CommandPlan(; command=:lit_fail, moves=["laser on, one step"], emits=true),
+    (s, a) -> (check_abort(s); light_on!(s); error("simulated camera timeout")))
+# Confirm-class, emits: the laser comes on, then the instrument's own interlock trips; it reports the abort by its
+# result, with no abort requested.
+register_command!(FOCUS_COMMANDS, :lit_trip, CommandArg[], "Laser on, then an interlock trip.", true,
+    (s, a) -> CommandPlan(; command=:lit_trip, moves=["laser on, one step"], emits=true),
+    (s, a) -> (check_abort(s); light_on!(s); (status=:aborted, steps=s.steps)))
+# Confirm-class, emits: returns the Aborted its checkpoint threw, rather than throwing it.
+register_command!(FOCUS_COMMANDS, :lit_return, [CommandArg(:n, Int, "steps")], "Steps with the laser on.", true,
+    (s, a) -> CommandPlan(; command=:lit_return, moves=["laser on, up to $(a[:n]) steps"], emits=true),
+    function (s, a)
+        for k in 1:a[:n]
+            try
+                check_abort(s)
+            catch e
+                e isa Aborted && return e
+                rethrow()
+            end
+            light_on!(s)
+            s.steps += 1
+            k == 1 && _pass_gate!(s)
+        end
+        light_off!(s)
+        return s.steps
+    end)
 register_command!(FOCUS_COMMANDS, :flash, CommandArg[], "Laser on beside another command: never allowed.", true,
     (s, a) -> CommandPlan(; command=:flash, moves=["laser on"], emits=true),
     (s, a) -> (check_abort(s); light_on!(s)); serialized=false)
@@ -332,9 +388,9 @@ register_abort_command!(FOCUS_COMMANDS)
 register_grant_command!(FOCUS_COMMANDS)
 
 "A FocusScope on a fresh simulated laser and lamp."
-focusscope() = FocusScope(CommandCore(; table=FOCUS_COMMANDS), SimLight(), SimLight(; unique_id="Lamp"),
+focusscope(; table::CommandTable=FOCUS_COMMANDS) = FocusScope(CommandCore(; table), SimLight(), SimLight(; unique_id="Lamp"),
     Threads.Atomic{Bool}(false), :idle, 0, nothing, Threads.Atomic{Int}(0), 0, Threads.Atomic{Bool}(false),
-    Threads.Atomic{Bool}(false), Int[], Threads.Atomic{Int}(0))
+    Threads.Atomic{Bool}(false), :full, :full, Int[], Threads.Atomic{Int}(0))
 
 # The commands that play the same part in each fixture, for the tests that run on both.
 roles(::SimScope) = (serialized=:scan, quiet=:count, quiet_args=(k=1,), lit=:lit_scan, read=:peek, moving=:nudge)

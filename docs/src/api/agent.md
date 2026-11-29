@@ -47,19 +47,44 @@ plan = run_command(sys, :light_on; dry_run=true)     # confirm-class: show this 
 run_command(sys, :light_on; confirmed=Confirmation("operator", plan))
 ```
 
+## The trust boundary
+
+What arrives from a mind (a Claude session, through the call surface a later part of this layer adds) is untrusted,
+and the layer defends against anything it can send: an unknown command or keyword, a value of the wrong type (a
+`Bool` is never a number), a confirmation of another plan, a command that STOP forbids. The instrument's own code
+(its plans, `execute`s, hooks and [`command_core`](@ref)) is trusted, but it may fail: the layer survives its throws
+and interrupts, and makes the instrument safe when a command ends abnormally. What the layer cannot check, the
+instrument promises, and the hooks below say what each promise is.
+
 ## One path, and hooks
 
-Every system holds a [`CommandCore`](@ref) and implements [`command_core`](@ref) and [`make_safe!`](@ref), and every
-command runs through the layer's [`run_command`](@ref); no instrument writes its own. An instrument changes what
-happens around its commands through hooks with defaults, dispatched on its system type: [`after_execute`](@ref) on
-the end of each serialized command, [`is_aborted`](@ref) for an abort a command reports by its result, and
-[`make_safe!`](@ref) itself. Extend them by qualified definitions (`MicroscopeControl.Agent.make_safe!(s::Scope) =
-...`): an unqualified one defines a new function that the layer never calls.
+Every system holds a [`CommandCore`](@ref) and implements [`command_core`](@ref), returning that same core at every
+call, and [`make_safe!`](@ref). Every command runs through the layer's [`run_command`](@ref), which asks for the core
+once per call. An instrument defines no method of `run_command`, and nothing of its own reads or writes the core's
+flags or its `running` slot: only the layer, and a person who clears STOP, do. Julia cannot seal a function, so these
+two rules are the instrument's to keep; the instrument's body, a later part of this layer, refuses a system with a
+method of `run_command` of its own or a core that changes between calls.
 
-Take an instrument with a focusing phase: its focus command turns a lamp on, runs a focus routine that cannot stop
-part way (no checkpoints), and leaves a focus lock running. An abort that arrives during the routine comes after the
-command's last checkpoint; its cleanup turns several devices safe; and its acquisition reports an abort by its
-result. Each is one hook:
+An instrument changes what happens around its commands through hooks with defaults, dispatched on its system type:
+
+- [`after_execute`](@ref), on the end of each serialized command: it may stop what the command left running and
+  report an abort that arrived after the last checkpoint by throwing [`Aborted`](@ref). It runs after the layer has
+  classified what `execute` returned, so it cannot turn an aborted result into a normal one.
+- [`is_aborted`](@ref), for an abort a command reports by its result. A classifier has no side effects: it reads the
+  value it is given and nothing else. The layer counts its own `Aborted` whatever the classifier says.
+- [`make_safe!`](@ref) itself, which must work in any state and leaves the flags alone.
+
+No hook runs a serialized command (it would be refused [`CommandBusy`](@ref)). A plan that depends on the
+instrument's state, such as a relative move, binds what the person saw only if the command then acts on the absolute
+target its plan quoted, or checks that state again at the hardware action: an unserialized command can change it
+between the confirmation and the move. Extend the hooks by qualified definitions
+(`MicroscopeControl.Agent.make_safe!(s::Scope) = ...`): an unqualified one defines a new function that the layer
+never calls.
+
+Take an instrument with a focusing phase: its focus command turns a transmitted-light lamp on, runs a focus routine
+that cannot stop part way (no checkpoints), and leaves a focus lock running. An abort that arrives during the
+routine comes after the command's last checkpoint; its cleanup turns several devices safe; and its acquisition
+reports an abort by its result. Each is one hook:
 
 ```julia
 # An abort that arrived while focusing: stop focusing, then report the abort. Any throw here ends the command
@@ -75,8 +100,9 @@ function MicroscopeControl.Agent.after_execute(s::FocusScope, c::Command, args, 
     return result
 end
 
-# The cleanup: beam safe first (an atomic line, safe from any thread), then, on the body thread, the lamp off and the
-# phase reset. Every step is tried; the failures are thrown together, and the layer logs them as :make_safe_failed.
+# The cleanup: beam safe first (an atomic line, safe from any thread, that stops the excitation laser whatever its
+# source does), then, on the body thread, the lamp off and the phase reset. Every step is tried; the failures are
+# thrown together, and the layer logs them as :make_safe_failed and latches STOP.
 function MicroscopeControl.Agent.make_safe!(s::FocusScope)
     s.beam_inhibit[] = true
     Threads.threadid() == 1 && current_task().sticky || return nothing
@@ -91,25 +117,40 @@ function MicroscopeControl.Agent.make_safe!(s::FocusScope)
     return nothing
 end
 
-# An acquisition that catches its abort and returns what it has, marked.
-MicroscopeControl.Agent.is_aborted(s::FocusScope, x) =
-    x isa Aborted || (x isa NamedTuple && get(x, :status, nothing) === :aborted)
+# An acquisition that catches its abort and returns what it has, marked. No side effects.
+MicroscopeControl.Agent.is_aborted(s::FocusScope, x) = x isa NamedTuple && get(x, :status, nothing) === :aborted
 ```
 
-A serialized command that ends abnormally (any exception from `execute` or `after_execute`, an aborted result, or an
-`is_aborted` that throws) runs `make_safe!` before anything is classified or logged. An unserialized command never
-does: it cannot emit, and the command beside it may be lighting the sample.
+The inhibit covers the excitation laser only. The lamp, which this instrument does not count as light leaving it, is
+turned off by `make_safe!` on the body thread: at the end of a command, and when the body closes. A STOP from another
+thread while no command runs sets the inhibit and leaves the lamp on and the phase `:focusing` until a person clears
+STOP and ends the phase, since STOP refuses the serialized command that would.
+
+When a serialized command ends, the layer runs `make_safe!` on any exception from `execute` or `after_execute`
+(interrupts included), on an aborted result, on a classifier that throws, and on an abort or STOP still pending at a
+normal end, since it cannot tell whether the command honored it. On an exception it runs first, before anything is
+classified or logged. A returned result is classified first, since that is how the layer knows the end is abnormal,
+and `make_safe!` then runs after `after_execute`, the last of the instrument's code to touch the hardware. So if a
+serialized command throws after its `execute` began, `make_safe!` has run. A `make_safe!` that fails, or is
+interrupted, latches STOP. An unserialized command never calls it: it cannot emit, and the command beside it may be
+lighting the sample.
 
 ## STOP, abort and the body thread
 
 STOP latches: while it holds, [`check_abort`](@ref) throws at every checkpoint, no serialized command starts, and of
-the unserialized commands only `:abort`, the grant turning off and reads (plans with no moves) run; turning the
-grant on is refused. An unserialized command whose plan emits is always refused, since it would run beside another
-command. `run_command` checks STOP before any confirmation is asked for, and again at admission, with nothing that
-can yield between that check and the command's start. A command calls `check_abort(sys)` at its checkpoints and
-immediately before every step that turns light on. An abort is never lost: an unserialized command, `:abort`
-included, runs before anything is logged on its path, and a failure to write the event log is reported with
-`@error` without stopping a command, its abort or its `make_safe!`.
+the unserialized commands only the layer's `:abort`, its grant turning off and reads (plans with no moves) run;
+turning the grant on is refused. The two exemptions are the commands [`register_abort_command!`](@ref) and
+[`register_grant_command!`](@ref) make, known by what they are, not by their names; [`register_command!`](@ref)
+refuses both names. An unserialized command whose plan emits is always refused, since it would run beside another
+command. A command calls `check_abort(sys)` at its checkpoints and immediately before every step that turns light on.
+
+`run_command` checks STOP before any confirmation is asked for. A serialized command is then admitted by publish,
+then check: it clears an abort left from before it, claims the slot, and only then reads the STOP latch, with
+sequentially consistent atomics, so a STOP on another thread either refuses it or finds it running, and STOP's
+abort, set after the clear, stops it at its next checkpoint. A command admitted before STOP latched runs to that
+checkpoint. The layer's `:abort` sets the abort flag itself, before any instrument code and before anything is logged,
+and a failure to write the event log is reported with `@error` without stopping a command, its abort or its
+`make_safe!`.
 
 The body thread is thread 1 in a sticky task: the main task, an `@async` task or a `Timer` callback.
 `run_command`, dry runs included (plan and confirm functions read the instrument's state, so they never run beside a

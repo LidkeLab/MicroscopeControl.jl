@@ -28,26 +28,30 @@ source, not observed. Hardware checks are owed at each instrument's repin.
 
 - **Instrument-agent layer, part 1: the command machinery**, in the new submodule `MicroscopeControl.Agent`, public and
   not exported (`using MicroscopeControl` gains no name; `using MicroscopeControl.Agent` brings in its exports). An
-  instrument declares its commands in a `CommandTable` it owns with `register_command!`, each with a pure `plan` (a
-  `CommandPlan`: what it would move, and whether light leaves the instrument) and an `execute`, plus the layer's own
-  `:abort` and `:agent_may_act` (`register_abort_command!`, `register_grant_command!`). Arguments are values of a
-  closed set of types (`Bool`, `Int`, `Float64`, `String`, `Symbol`, a concrete `Tuple` or `Vector` of these, or
-  `Union{Nothing,T}` of one), which registration enforces; `convert_arg` converts by a closed rule in which a `Bool`
-  is never a number, at any level. `run_command` is the one path every command runs through: every system holds a
-  `CommandCore` and implements `command_core` and `make_safe!`, and changes what happens around its commands through
-  hooks with defaults, `after_execute` and `is_aborted`. It dry-runs a command to its plan (the command's name and
-  arguments set by the layer, in an immutable form), refuses a confirm-class command without a person's
-  `Confirmation`, binds every confirmation (of free commands too) to the requested command, its arguments by type and
-  value, its moves and its emits flag as they are now, and runs one serialized command at a time, logging to an
-  `EventLog`. STOP is checked before any confirmation is asked for and again at admission; while it is latched only
-  `:abort`, the grant turning off and reads run, and an unserialized command whose plan emits is always refused. A
-  serialized command that ends abnormally (any exception, an aborted result, a classifier that throws) is made safe
-  before anything is classified or logged. `request_abort!` and `check_abort` work from any thread; an unserialized
-  command, `:abort` included, runs before anything on its path is logged. `run_command` (dry runs too), `log_event!`
-  and `start_job!` run only on thread 1 in a sticky task (`OffThread` elsewhere). The event log is a record, not an
-  interlock: a failure to write it never stops a command. The body that holds the operator's grant and STOP, and the
-  call surface, follow in later changes; until then `:agent_may_act` throws. Tested on simulated devices. New
-  dependency: Observables (already loaded through Makie).
+  instrument declares its commands in a `CommandTable` it owns with `register_command!`, each an immutable `Command`
+  with a pure `plan` (a `CommandPlan`: what it would move, and whether light leaves the instrument) and an `execute`;
+  the layer's own `:abort` and `:agent_may_act` come only from `register_abort_command!` and
+  `register_grant_command!`. Arguments are values of a closed set of types (`Bool`, `Int`, `Float64`, `String`,
+  `Symbol`, a concrete `Tuple` or `Vector` of these, or `Union{Nothing,T}` of one), which registration enforces;
+  `convert_arg` converts by a closed rule in which a `Bool` is never a number, at any level, a `Float64` is finite,
+  and a vector is read by iteration whatever its indices. `run_command` is the one path every command runs through:
+  every system holds a `CommandCore` and implements `command_core` and `make_safe!`, and changes what happens around
+  its commands through hooks with defaults, `after_execute` and `is_aborted`. The layer treats what a mind sends as
+  untrusted and the instrument's own code as trusted but fallible. It dry-runs a command to its plan (the command's
+  name, its arguments in an immutable form and their declared types set by the layer), refuses a confirm-class
+  command without a person's `Confirmation`, binds every confirmation (of free commands too) to the requested command,
+  its arguments by type and value, their declared types, its moves and its emits flag as they are now, and runs one
+  serialized command at a time, logging to an `EventLog`. STOP is checked before any confirmation is asked for; a
+  serialized command is admitted by publish, then check, on sequentially consistent atomics; while STOP is latched
+  only the layer's `:abort`, its grant turning off and reads run, and an unserialized command whose plan emits is
+  always refused. A serialized command that ends abnormally (any exception, interrupts included, an aborted result,
+  a classifier that throws, an abort or STOP pending at its end) is made safe, and a `make_safe!` that fails latches
+  STOP. `request_abort!` and `check_abort` work from any thread; the layer's `:abort` sets its flag before any
+  instrument code or log. `run_command` (dry runs too), `log_event!` and `start_job!` run only on thread 1 in a sticky
+  task (`OffThread` elsewhere). The event log is a record, not an interlock: a failure to write it never stops a
+  command. The body that holds the operator's grant and STOP, and the call surface, follow in later changes; until
+  then `:agent_may_act` throws. Tested on simulated devices. New dependency: Observables (already loaded through
+  Makie).
 - Stage exports include `position_fresh::Bool`: true when this export read every exported axis successfully
   (always true for simulated stages); false when falling back to the last-read position.
 - `lights_off(lights)` and `lights_off(l1, l2, ...)` attempt every light even

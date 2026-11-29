@@ -346,8 +346,10 @@ end
         @test AG.is_aborted(sys, AG.Aborted()) && !AG.is_aborted(sys, :done)
         c = AG.Command(; name=:x, doc="", confirm=false, plan=(s, a) -> AG.CommandPlan(; command=:x), execute=(s, a) -> 1)
         @test AG.after_execute(sys, c, Dict{Symbol,Any}(), :result) === :result
+        # MC's own methods only: this process loads no instrument. An instrument defines no method of run_command, and
+        # the instrument's body, a later part of the layer, checks that per system when it attaches one.
         @test length(methods(AG.run_command)) == 1
-        @test !any(n -> Base.ispublic(AG, n), (:abort_flags, :check_stopped, :AbortFlags))   # internal, not the contract
+        @test !any(n -> Base.ispublic(AG, n), (:_abort_flags, :_check_stopped, :AbortFlags, :_Flag))   # internal
     end
 
     @testset "Stub throws" begin
