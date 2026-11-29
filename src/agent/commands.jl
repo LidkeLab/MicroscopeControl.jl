@@ -154,7 +154,9 @@ One command of an instrument, immutable once made: its arguments are a `Tuple` o
   checkpoints, and immediately before every step that turns light on. What it returns passes through
   [`after_execute`](@ref).
 - `serialized=false` only for what must run while another command runs (a read, say). It runs past the one-command
-  rule, so its plan may never emit.
+  rule, so its plan may never emit. One whose plan moves returns from `execute` only when its motion has ended (or
+  has been stopped), as this package's N-472 `move` does by waiting until every axis is on target: the layer's rule
+  for an abort's `on_abort` that overlaps it ends where `execute` returns (see [`register_abort_command!`](@ref)).
 
 Each argument's type must be one of the closed set [`CommandArg`](@ref) lists, no two arguments may share a name, and
 none may be named `dry_run` or `confirmed`: every constructor refuses otherwise (`ArgumentError`). Usually made by
@@ -703,12 +705,15 @@ function _check_on_abort(core::CommandCore, c::Command, args::AbstractDict, plan
     return nothing
 end
 
-# An unserialized movement (its plan moves; not the layer's `:abort` or grant) whose run overlaps an `on_abort`, which
-# may act on a whole actuator, is treated as reached by it. The order of the atomic steps: the movement reads the count
-# of `on_abort` calls begun, then checks the slot for one outstanding (`_check_on_abort`); the `:abort` counts its call
-# in the slot, then raises the count of calls begun, both before `on_abort` is entered. So an `on_abort` that begins
-# after the movement's read raises the count, one outstanding at the read is refused at the slot check or still shows
-# in the slot, and one counted in the slot but not yet in the count shows in the slot at the movement's end.
+# An unserialized movement (its plan moves; not the layer's `:abort` or grant) whose run overlaps an `on_abort` of the
+# instrument's, which may act on a whole actuator, is treated as reached by it. What carries the order: `run_command`
+# runs only on the body thread, in a task that does not move, and there is no yield between the movement's read of the
+# count of `on_abort` calls begun and its slot check (`_check_on_abort`), nor between the `:abort`'s count in the slot
+# and its raise of that count; the `:abort` raises the count again in its `finally`, before the uncount. So an
+# `on_abort` counted in the slot after the movement's read raises the count before the slot is uncounted (a forced
+# interrupt between the raise and the uncount leaves the slot counted, which fails closed), and one counted before the
+# read is refused at the slot check. The slot clause of `_overlapped` (one still counted at the movement's end) is a
+# second defense, for the same order seen from another thread.
 _watches_on_abort(c::Command, plan::CommandPlan) = !isempty(plan.moves) && !_is_layer_abort(c) && !_is_layer_grant(c)
 _overlapped(core::CommandCore, begun::Int)::Bool =
     (@atomic core.on_aborts) != begun || (r = @atomic core.run; r isa _Run && r.aborting > 0)
@@ -856,12 +861,14 @@ end
 """
     _test_point(step::Symbol)
 
-A point in the layer's own steps where another thread could act, or where a forced interrupt (Julia's repeated
-Ctrl-C, which passes the deferral) could land: `:claimed` (after admission's claim, before its STOP read),
-`:cleanup` (before an end calls `make_safe!`), `:latch` (after a `make_safe!` threw, before STOP is latched),
-`:decided` (after a normal end decided its cleanup, before its terminal event), `:release` (before the slot is
-released), `:counted` (after the layer's `:abort` counted its `on_abort`) and `:returned` (after `on_abort` returned,
-before the layer reads what it returned). A no-op, inlined away; the tests redefine it to act there.
+A point in the layer's own steps where another thread could act, or where a forced interrupt (Julia's repeated Ctrl-C,
+which passes the deferral) could land: `:claimed` (after admission's claim, before its STOP read), `:cleanup` (before
+an end calls `make_safe!`), `:latch` (after a `make_safe!` threw, before STOP is latched), `:decided` (after a normal
+end decided its cleanup, before its terminal event), `:release` (before the slot is released), `:counted` (after the
+layer's `:abort` counted its `on_abort` in the slot, before it raises the count of calls begun), `:returned` (after
+`on_abort` returned, before the layer reads what it returned), `:abort_caught` (as the `:abort`'s `catch` is entered)
+and `:moved` (after an unserialized command's `execute` ended, before its overlap decision and terminal record). A
+no-op, inlined away; the tests redefine it to act there.
 """
 @inline _test_point(::Symbol) = nothing
 
@@ -1007,75 +1014,91 @@ function _abnormal_end!(sys, core::CommandCore, c::Command, e, st::_End)::Nothin
     return nothing
 end
 
-# An unserialized command. A movement whose run overlapped an `on_abort` (`watch`, `begun`: see `_watches_on_abort`) is
-# treated as reached by it: whatever its `execute` returned, it ends `Aborted`, recorded `:command_aborted`; one whose
-# `execute` threw keeps its failure record, with the overlap noted.
+# An unserialized command, with interrupts deferred but in its `execute`, so its end (the overlap decision and its one
+# terminal record) always happens, and an interrupt that arrived meanwhile reaches the caller after the record. A
+# movement whose run overlapped an `on_abort` (`watch`, `begun`: see `_watches_on_abort`) is treated as reached by it:
+# whatever its `execute` returned, it ends `Aborted`, recorded `:command_aborted`; one whose `execute` threw keeps its
+# failure record, with the overlap noted.
 function _run_unserialized(sys, core::CommandCore, c::Command, canon::Dict{Symbol,Any}, who::String,
         watch::Bool=false, begun::Int=0)
     _is_layer_abort(c) && return _run_layer_abort(sys, core, c, canon, who)
-    result = try
-        c.execute(sys, _values(c, canon))         # first: nothing on this path logs before it
-    catch e
-        st = _End()
-        note = watch && _overlapped(core, begun) ? " (an abort's on_abort ran while it moved)" : ""
-        _log!(core.events, :command_failed, string(c.name, " ", canon, who, ": ", _describe(e, st), note))
+    st = _End()
+    return _deferred() do
+        args = _values(c, canon)
+        result = try
+            _interruptible(() -> c.execute(sys, args))   # first: nothing on this path logs before it
+        catch e
+            _test_point(:moved)
+            note = watch && _overlapped(core, begun) ? " (an abort's on_abort was counted while it moved)" : ""
+            _note!(core, st, :command_failed, string(c.name, " ", canon, who, ": ", _describe(e, st), note))
+            st.held === nothing || throw(st.held)
+            rethrow()
+        end
+        _test_point(:moved)
+        if watch && _overlapped(core, begun)
+            _note!(core, st, :command_aborted, string(c.name, " ", canon, who,
+                ": an abort's on_abort was counted (begun, or about to begin) while it moved, so it may have been stopped"))
+            st.held === nothing || throw(st.held)
+            throw(Aborted())
+        end
+        _note!(core, st, :command_done, string(c.name, " ", canon, who))
         st.held === nothing || throw(st.held)
-        rethrow()
+        result
     end
-    if watch && _overlapped(core, begun)
-        _log!(core.events, :command_aborted, string(c.name, " ", canon, who,
-            ": an abort's on_abort ran while it moved, so it may have been stopped"))
-        throw(Aborted())
-    end
-    _log!(core.events, :command_done, string(c.name, " ", canon, who))
-    return result
 end
 _reached_text(r) = r === nothing ? "none" : r.ending ? "arrived after :$(r.name) ended" : string(r.name)
 
-# The layer's `:abort`, with interrupts deferred but in `on_abort`. One atomic step marks the command running and
-# counts this call's `on_abort` against its slot, inside the region whose `finally` uncounts it; the arrival is
-# recorded; `on_abort` runs only for a command the step reached. From its call until it has returned `nothing`, its
-# action is outstanding: the layer cannot know that an `on_abort` that throws, returns anything else (a task, say), or
-# whose return a forced interrupt kept the layer from reading, has finished its action, so the `finally` latches STOP
-# before anything formats the failure, then records why, before the uncount. Then the terminal event. An interrupt
-# held while reporting reaches the caller, after the uncount. What the step reached is what it returns, as
-# `request_abort!` does.
+# The layer's `:abort`, with interrupts deferred but in `on_abort`. One atomic step marks the command running and, when
+# the instrument registered an `on_abort` of its own, counts this call's against its slot, inside the region whose
+# `finally` uncounts it; the count of `on_abort` calls begun is raised after the slot count and again before the
+# uncount (see `_watches_on_abort`). The default `on_abort` has no action, so nothing is counted for it. The arrival
+# is recorded; `on_abort` runs only for a command the step reached. From its call until the layer has read that it
+# returned `nothing`, its action is outstanding: the layer cannot know that an `on_abort` that throws, returns anything
+# else (a task, say), or whose return an interrupt kept the layer from reading, has finished its action, so the
+# `finally` latches STOP before anything formats the failure, then records why, before the uncount. A failure is
+# recorded before the uncount, a success after it, so a slow report cannot hold the slot. An interrupt held while
+# reporting reaches the caller. What the step reached is what it returns, as `request_abort!` does.
 function _run_layer_abort(sys, core::CommandCore, c::Command, canon::Dict{Symbol,Any}, who::String)
     st = _End()
+    on_abort = (c.execute::_AbortExecute).on_abort
+    step = on_abort === _no_abort_action ? _armed : _armed_counted
     return _deferred() do
         found, counted, outstanding, back, threw, thrown = nothing, false, false, nothing, false, nothing
         try
-            found, _ = @atomic core.run _armed_counted nothing
-            counted = _running(found)
-            counted && (@atomic core.on_aborts += 1)   # after the slot count: see _watches_on_abort
+            found, _ = @atomic core.run step nothing
+            counted = step === _armed_counted && _running(found)
             _test_point(:counted)
+            counted && (@atomic core.on_aborts += 1)   # after the slot count: see _watches_on_abort
             _note!(core, st, :abort_requested, _reached_text(found))
             if counted
-                on_abort = (c.execute::_AbortExecute).on_abort
                 # outstanding from inside the call, as its last step before on_abort: an interrupt delivered as
                 # interrupts reopen leaves it unmarked
                 back = _interruptible(() -> (outstanding = true; on_abort(sys)))
                 _test_point(:returned)
                 back === nothing && (outstanding = false)
             end
-            outstanding || _note!(core, st, :command_done, string(c.name, " ", canon, who))
         catch e
+            _test_point(:abort_caught)
             threw, thrown = true, e
             outstanding || _note!(core, st, :command_failed, string(c.name, ": ", _describe(e, st)))
             rethrow()
         finally
             if outstanding                        # its action may outlive it: STOP first, then the record of why
                 core.flags.stopped[] = true
-                why = !threw ? "returned a $(typeof(back)), not nothing (end on_abort with `nothing`)" :
-                      thrown isa InterruptException ?
-                          "was interrupted as it was called or while it ran (it may not have been entered)" :
-                      "threw: $(_first_line(thrown, st))"
+                why = threw && !(thrown isa InterruptException) ? "threw: $(_first_line(thrown, st))" :
+                      !threw && back !== nothing ? "returned a $(typeof(back)), not nothing (end on_abort with `nothing`)" :
+                      "was interrupted before the layer saw it return `nothing`"
                 _note!(core, st, :command_failed, "$(c.name): on_abort $why, so its action may not be done; STOP latched")
             end
-            counted && (@atomic core.run _uncounted nothing)
-            st.held === nothing || throw(st.held)  # an interrupt held while reporting, on every path
+            if counted
+                @atomic core.on_aborts += 1       # again, before the uncount: see _watches_on_abort
+                @atomic core.run _uncounted nothing
+            end
+            threw && st.held !== nothing && throw(st.held)   # an interrupt held while reporting the failure
         end
-        counted ? found.name : nothing
+        outstanding || _note!(core, st, :command_done, string(c.name, " ", canon, who))   # after the uncount
+        st.held === nothing || throw(st.held)
+        _running(found) ? found.name : nothing
     end
 end
 
@@ -1142,7 +1165,6 @@ end
 struct _AbortExecute <: Function
     on_abort::Function
 end
-(x::_AbortExecute)(sys, a) = x.on_abort(sys)
 _no_abort_action(sys) = nothing
 
 """
@@ -1158,9 +1180,11 @@ that name, or `nothing`, as `request_abort!` does.
 abort reached, never for an empty slot or a command that has reached its end. While it runs, that command's slot is
 not freed to another command, and an unserialized command whose plan moves is refused [`AbortInFlight`](@ref). It may
 act on a whole actuator (a stage stop stops every motion of that stage), and the layer cannot know which, so an
-unserialized movement already running when an `on_abort` begins is treated as reached by it: whatever its `execute`
-returns, [`run_command`](@ref) throws [`Aborted`](@ref) for it and records `:command_aborted`, saying an abort's
-`on_abort` ran while it moved; one whose `execute` throws keeps its failure record, with that noted. So
+unserialized movement already running when an `on_abort` is counted is treated as reached by it: whatever its
+`execute` returns, [`run_command`](@ref) throws [`Aborted`](@ref) for it and records `:command_aborted`, saying an
+abort's `on_abort` was counted while it moved; one whose `execute` throws keeps its failure record, with that noted.
+Such a movement's `execute` returns only when its motion has ended (see [`Command`](@ref)). The default `on_abort`
+has no action, so with it the `:abort` counts nothing, refuses nothing and overlaps nothing. So
 `on_abort` returns only when its action has completed, or can no longer affect a later command, and returns
 `nothing`; it must return promptly, since a blocking one keeps every serialized command refused. The layer cannot
 know that an `on_abort` that throws (an acknowledgement that timed out, say), or returns anything else (a `Task`

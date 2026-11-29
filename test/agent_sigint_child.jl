@@ -40,6 +40,9 @@ end
 # deterministic. The layer's handling of one at each of its own steps is tested in agent_commands.jl, by a stand-in.
 cooldown() = sleep(2.0)
 
+# What the layer's `:moved` test point does in this process (see the movement check below).
+const MOVED_HOOK = Ref{Function}(() -> nothing)
+
 # A logger that runs `act()` at the event log's report of a failed write of an event of kind `kind`.
 struct AtKindLogger <: CL.AbstractLogger
     kind::Symbol
@@ -147,10 +150,12 @@ function main()
         free(sys) && !AF.stopped(sys))
     AF.release!(sys)
 
-    # as the layer's :abort records its arrival (deferred): the abort is armed; the interrupt is delivered as
-    # interrupts reopen for on_abort, before it is entered, so it is not marked outstanding and STOP stays clear; the
-    # call is recorded as failed by the interrupt, and its count is undone, so the command's end frees the slot
+    # as the layer's :abort records its arrival (deferred), with an on_abort of the instrument's: the abort is armed; the
+    # interrupt is delivered as interrupts reopen for on_abort, before it is entered, so it is not marked outstanding
+    # and STOP stays clear; the call is recorded as failed by the interrupt, and its count is undone, so the command's
+    # end frees the slot
     cooldown()
+    AG.register_abort_command!(t; on_abort=s -> nothing)
     r = AG.CommandRunner()
     g = AF.hold!(sys)
     job = AG.start_job!(r, :scan, () -> caught(() -> AG.run_command(sys, :scan; n=1000)))
@@ -175,6 +180,37 @@ function main()
     notify(g.go)
     check("abort, interrupted at its arrival: the command stops, its slot is freed, STOP clear",
         fetch(job) isa AG.Aborted && free(sys) && !AF.stopped(sys))
+    AF.release!(sys)
+
+    cooldown()
+    # an unserialized movement whose run overlapped an on_abort, with a SIGINT as its end decides the overlap: the end
+    # is deferred, so its terminal record is kept, as the abort it is, and the interrupt reaches the caller after it
+    ab_in, ab_go, mv_in, mv_go = Base.Event(), Base.Event(), Base.Event(), Base.Event()
+    AG.register_abort_command!(t; on_abort=s -> (notify(ab_in); wait(ab_go); nothing))
+    AG.register_command!(t, :nudge_wait, AG.CommandArg[], "Stage x + 0.1, after a pause.", false,
+        (s, a) -> AG.CommandPlan(; command=:nudge_wait, moves=["stage x + 0.1"]),
+        (s, a) -> (notify(mv_in); wait(mv_go); AF._move!(s, s.stage.real_x + 0.1, s.stage.real_y)); serialized=false)
+    once = Ref(true)
+    MOVED_HOOK[] = () -> once[] && (once[] = false; sigint(); spin(0.3))
+    @eval AG _test_point(s::Symbol) = (s === :moved && Main.MOVED_HOOK[](); nothing)
+    g = AF.hold!(sys)
+    job = AG.start_job!(r, :scan, () -> caught(() -> Base.invokelatest(AG.run_command, sys, :scan; n=1000)))
+    wait(g.reached)
+    mt = @async caught(() -> Base.invokelatest(AG.run_command, sys, :nudge_wait))
+    wait(mv_in)
+    at = @async caught(() -> Base.invokelatest(AG.run_command, sys, :abort))
+    wait(ab_in)
+    notify(g.go)
+    fetch(job)
+    n = nevents(sys)
+    notify(mv_go)
+    e = fetch(mt)
+    check("a movement's end, interrupted: InterruptException, after its record", e isa InterruptException)
+    check("a movement's end, interrupted: its terminal record kept, as an abort",
+        kinds_after(sys, n) == [:command_aborted])
+    notify(ab_go)
+    fetch(at)
+    @eval AG _test_point(::Symbol) = nothing
     AF.release!(sys)
 
     check("no interrupt left over", caught(() -> spin(0.3)) === nothing)

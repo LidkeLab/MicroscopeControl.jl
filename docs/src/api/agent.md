@@ -190,7 +190,8 @@ this layer, gives a person a way to clear one), but never the layer accepting co
 Inside the instrument's own code (`execute`, the hooks, `make_safe!`, `on_abort`) it is the instrument's.
 
 After a forced interrupt, restart the Julia process before the instrument is used again: in Julia 1.13 a later
-Ctrl-C can end the process with a segmentation fault, in plain Julia with no package loaded. No Julia issue reports
+Ctrl-C can end the process with a segmentation fault, in plain Julia with no package loaded, when the forced
+interrupt landed in running Julia code (one that lands in a blocking C call has not done so). No Julia issue reports
 this case; the general problem of asynchronous exceptions is
 [JuliaLang/julia#52291](https://github.com/JuliaLang/julia/issues/52291).
 
@@ -223,9 +224,15 @@ slot is not freed to another command while it runs; nor does an unserialized com
 meanwhile: it is refused [`AbortInFlight`](@ref), since the abort's action could stop it (reads, the `:abort` and the
 grant turning off still run). An `on_abort` may act on a whole actuator (a stage stop stops every motion of that
 stage), and the layer cannot know which, so an unserialized movement whose run overlaps an `on_abort` in the other
-order, admitted before it began, is treated as reached by it: whatever its `execute` returns, `run_command` throws
-`Aborted` for it and records `:command_aborted`, saying an abort's `on_abort` ran while it moved and it may have been
-stopped; one whose `execute` throws keeps its failure record, with the overlap noted. So `on_abort` returns only when its action has completed or can no longer affect a
+order, admitted before it was counted, is treated as reached by it: whatever its `execute` returns, `run_command`
+throws `Aborted` for it and records `:command_aborted`, saying an abort's `on_abort` was counted while it moved and it
+may have been stopped; one whose `execute` throws keeps its failure record, with the overlap noted. The run ends where
+`execute` returns, so a movement returns from `execute` only when its motion has ended (or has been stopped), as this
+package's N-472 `move` does by waiting until every axis is on target; one that returned while its stage still moved
+could be stopped short and recorded done. The default `on_abort` has no action: with it, the `:abort` counts
+nothing, refuses no movement and treats none as reached. A movement's own steps after its `execute` (the overlap
+decision and its terminal record) run with interrupts deferred, as a serialized command's end does, so a Ctrl-C
+there reaches the caller after the record. So `on_abort` returns only when its action has completed or can no longer affect a
 later command, returns `nothing`, and returns promptly. One that throws (an acknowledgement that timed out) or
 returns anything else (a `Task` still running) latches STOP before its failure is formatted, and is logged, since the
 layer cannot know its action is done. End it with `nothing` even when the driver call returns a value:

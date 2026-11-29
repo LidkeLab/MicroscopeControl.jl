@@ -858,7 +858,7 @@ const GOOD_ARG_TYPES = Any[Bool, Int, Float64, String, Symbol, Tuple{Float64,Flo
             wait(p)
             lines = readlines(out)
             checks = [split(l, '\t') for l in lines if startswith(l, "CHECK\t")]
-            @test !timedout && success(p) && "DONE" in lines && length(checks) == 17
+            @test !timedout && success(p) && "DONE" in lines && length(checks) == 19
             for c in checks
                 @testset "$(c[2])" begin
                     @test c[3] == "true"
@@ -1181,7 +1181,23 @@ const GOOD_ARG_TYPES = Any[Bool, Int, Float64, String, Symbol, Tuple{Float64,Flo
             caught(() -> AG.run_command(s5, :abort))
         end
         @test e isa InterruptException && AF.stopped(s5) && kinds_after(s5, n) == [:abort_requested, :command_failed]
-        @test endswith(AG.event_log(s5).events[end].message, "so its action may not be done; STOP latched")
+        @test AG.event_log(s5).events[end].message ==
+              "abort: on_abort was interrupted before the layer saw it return `nothing`, so its action may not be done; STOP latched"
+        notify(g.go)
+        @test fetch(jt) isa AG.Aborted && AG.running_command(s5) === nothing
+        unlatch!(s5)
+        # ... and a second forced interrupt as the catch is entered, before it records the throw: the record still says
+        # only what the layer saw, never that on_abort returned something
+        jt, g = held_job!(r5, s5, :scan; n=1000)
+        n = nevents(s5)
+        e = at_point(:returned, () -> throw(InterruptException())) do
+            # both points throw: the stand-in for two forced interrupts in a row
+            @eval AG _test_point(s::Symbol) = (s in (:returned, :abort_caught) && throw(InterruptException()); nothing)
+            Base.invokelatest(caught, () -> AG.run_command(s5, :abort))
+        end
+        @test e isa InterruptException && AF.stopped(s5) && kinds_after(s5, n) == [:abort_requested, :command_failed]
+        @test AG.event_log(s5).events[end].message ==
+              "abort: on_abort was interrupted before the layer saw it return `nothing`, so its action may not be done; STOP latched"
         notify(g.go)
         @test fetch(jt) isa AG.Aborted && AG.running_command(s5) === nothing
         unlatch!(s5)
@@ -1228,7 +1244,7 @@ const GOOD_ARG_TYPES = Any[Bool, Int, Float64, String, Symbol, Tuple{Float64,Flo
             @test (want === Nothing ? e === nothing : e isa want) && AF.stopped(s2)
             msg = AG.event_log(s2).events[end].message
             @test kinds_after(s2, n) == [:abort_requested, :command_failed]
-            @test label == "interrupted" ? occursin("was interrupted as it was called or while it ran (it may not have been entered)", msg) :
+            @test label == "interrupted" ? occursin("on_abort was interrupted before the layer saw it return `nothing`", msg) :
                   occursin("on_abort threw: nothing", msg)
             notify(g.go)
             @test fetch(jt) isa AG.Aborted && AG.running_command(s2) === nothing
@@ -1285,7 +1301,7 @@ const GOOD_ARG_TYPES = Any[Bool, Int, Float64, String, Symbol, Tuple{Float64,Flo
         notify(mv_go[])
         @test fetch(mt) isa AG.Aborted
         @test kinds_after(sys, n) == [:command_aborted] &&
-              endswith(AG.event_log(sys).events[end].message, "an abort's on_abort ran while it moved, so it may have been stopped")
+              endswith(AG.event_log(sys).events[end].message, "an abort's on_abort was counted (begun, or about to begin) while it moved, so it may have been stopped")
         notify(ab_go[])
         @test fetch(at) === :scan && AG.running_command(sys) === nothing && !AF.stopped(sys)
         # ... and the on_abort begins and returns while the movement is paused: its run still overlapped one
@@ -1311,7 +1327,7 @@ const GOOD_ARG_TYPES = Any[Bool, Int, Float64, String, Symbol, Tuple{Float64,Flo
         notify(mv_go[])
         @test fetch(mt) isa ErrorException
         @test AG.event_log(sys).events[end].kind === :command_failed &&
-              endswith(AG.event_log(sys).events[end].message, "(an abort's on_abort ran while it moved)")
+              endswith(AG.event_log(sys).events[end].message, "(an abort's on_abort was counted while it moved)")
         notify(ab_go[])
         fetch(at)
         fail[] = false
@@ -1340,7 +1356,86 @@ const GOOD_ARG_TYPES = Any[Bool, Int, Float64, String, Symbol, Tuple{Float64,Flo
         fetch(at)
         x0 = sys.stage.real_x
         @test AG.run_command(sys, :nudge) == (x0 + 0.1, 0.0) && AG.event_log(sys).events[end].kind === :command_done
+
+        # a forced interrupt between the :abort's count in the slot and its raise of the count of calls begun: the
+        # finally raises it before the uncount, so the movement whose run overlapped the slot count still ends Aborted
+        fresh!()
+        jt, g = held_job!(r, sys, :scan; n=1000)
+        mt = @async caught(() -> Base.invokelatest(AG.run_command, sys, :nudge_wait))
+        waitfor(mv_in[])
+        e = at_point(:counted, () -> throw(InterruptException())) do
+            caught(() -> AG.run_command(sys, :abort))
+        end
+        @test e isa InterruptException && armed(sys)
+        notify(g.go)
+        fetch(jt)
+        notify(mv_go[])
+        @test fetch(mt) isa AG.Aborted && AG.event_log(sys).events[end].kind === :command_aborted
+
+        # an interrupt that the record of each of a movement's ends meets: the record is kept, and the interrupt
+        # reaches the caller after it (done, failed, and aborted by an overlap)
+        for (kind, setup) in ((:command_done, () -> nothing), (:command_failed, () -> (fail[] = true)), (:command_aborted, nothing))
+            fresh!()
+            n = nevents(sys)
+            if setup === nothing                  # an overlap: the movement admitted and paused, then an on_abort
+                jt, g = held_job!(r, sys, :scan; n=1000)
+                mt = @async with_failing_tee(sys, AtKindLogger(kind, () -> throw(InterruptException()))) do
+                    caught(() -> AG.run_command(sys, :nudge_wait))
+                end
+                waitfor(mv_in[])
+                at = start_abort()
+                notify(g.go)
+                fetch(jt)
+                n = nevents(sys)
+                notify(mv_go[])
+                e = fetch(mt)
+                notify(ab_go[])
+                fetch(at)
+            else
+                setup()
+                notify(mv_go[])
+                e = with_failing_tee(sys, AtKindLogger(kind, () -> throw(InterruptException()))) do
+                    caught(() -> AG.run_command(sys, :nudge_wait))
+                end
+            end
+            @test e isa InterruptException
+            @test any(ev -> ev.kind === kind && startswith(ev.message, "nudge_wait"), AG.event_log(sys).events[n+1:end])
+            fail[] = false
+        end
+
+        # a slow success report of the :abort does not hold the slot: it comes after the uncount
+        fresh!()
+        jt, g = held_job!(r, sys, :scan; n=1000)
+        seen, once = Any[], Ref(true)
+        with_failing_tee(sys, AtKindLogger(:command_done, () -> once[] && (once[] = false;
+                push!(seen, (AG.running_command(sys), caught(() -> AG.run_command(sys, :nudge))))))) do
+            at = @async AG.run_command(sys, :abort)
+            waitfor(ab_in[])
+            notify(g.go)
+            fetch(jt)
+            notify(ab_go[])
+            @test fetch(at) === :scan
+        end
+        @test length(seen) == 1 && seen[1][1] === nothing && seen[1][2] === nothing   # slot free, a movement admitted
         MicroscopeControl.shutdown(sys)
+
+        # with no on_abort of the instrument's (the default), :abort counts nothing: a movement beside it is done
+        t0 = copy(AF.SIM_COMMANDS)                # SIM_COMMANDS registers the default :abort
+        AG.register_command!(t0, :nudge_wait, AG.CommandArg[], "Stage x + 0.1, after a pause.", false,
+            (s, a) -> AG.CommandPlan(; command=:nudge_wait, moves=["stage x + 0.1"]),
+            (s, a) -> (notify(mv_in[]); wait(mv_go[]); AF._move!(s, s.stage.real_x + 0.1, s.stage.real_y)); serialized=false)
+        s0 = AF.simscope(; table=t0)
+        MicroscopeControl.initialize(s0)
+        fresh!()
+        jt, g = held_job!(r, s0, :scan; n=1000)
+        mt = @async caught(() -> AG.run_command(s0, :nudge_wait))
+        waitfor(mv_in[])
+        @test AG.run_command(s0, :abort) === :scan && (@atomic AG.command_core(s0).on_aborts) == 0
+        notify(g.go)
+        @test fetch(jt) isa AG.Aborted && AG.running_command(s0) === nothing
+        notify(mv_go[])
+        @test fetch(mt) === nothing && AG.event_log(s0).events[end].kind === :command_done
+        MicroscopeControl.shutdown(s0)
     end
 
     @testset "The flags and the slot are sequentially consistent atomics" begin
