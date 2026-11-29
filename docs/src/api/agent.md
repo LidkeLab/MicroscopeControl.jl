@@ -76,7 +76,8 @@ An instrument changes what happens around its commands through hooks with defaul
 
 - [`after_execute`](@ref), on the end of each serialized command: it may stop what the command left running and
   report an abort that arrived after the last checkpoint by throwing [`Aborted`](@ref). It runs after the layer has
-  classified what `execute` returned, so it cannot turn an aborted result into a normal one.
+  classified what `execute` returned, so it cannot turn an aborted result into a normal one, and it must not change
+  how that result classifies (it never mutates the fields `is_aborted` reads), since a caller may classify it again.
 - [`is_aborted`](@ref), for an abort a command reports by its result. A classifier has no side effects: it reads the
   value it is given and nothing else. The layer counts its own `Aborted` whatever the classifier says.
 - [`make_safe!`](@ref) itself, which must work in any state, leaves the latch and the slot alone, and runs with
@@ -110,7 +111,8 @@ end
 
 # The cleanup: beam safe first (an atomic line, safe from any thread, that stops the excitation laser whatever its
 # source does), then, on the body thread, the lamp off and the phase reset. Every step is tried; the failures are
-# thrown together, and the layer logs them as :make_safe_failed and latches STOP.
+# thrown together, and the layer logs them as :make_safe_failed and latches STOP. It runs with interrupts deferred, so
+# each device call in it (the lamp's, here) needs a timeout of its own: a Ctrl-C cannot stop a call that hangs.
 function MicroscopeControl.Agent.make_safe!(s::FocusScope)
     s.beam_inhibit[] = true
     Threads.threadid() == 1 && current_task().sticky || return nothing
@@ -149,10 +151,20 @@ command beside it may be lighting the sample.
 Interrupts (Ctrl-C) are deferred from the moment a serialized command claims the slot until it frees it, except
 inside its `execute` and the hooks that classify or follow it. An interrupt there ends the command abnormally, as any
 exception does; one that arrives during the layer's own steps (the cleanup, the STOP latch after a failed cleanup, the
-terminal event, the release) is delivered once they are done. One that arrives after the end of a command that
-needed no cleanup makes the layer run `make_safe!` (logged `:interrupted`) before it is let through. `make_safe!`
-itself runs with interrupts deferred: it must return promptly and never block indefinitely, since only a repeated
-Ctrl-C, which Julia forces through, can cut it short.
+terminal event, the release) is delivered once they are done. One delivered to the command's own task after the end
+of a command that needed no cleanup makes the layer run `make_safe!` (logged `:interrupted`) before it is let
+through; if a logger yields in those last steps and the interrupt is delivered to another task, the command, which
+ended normally, keeps its result. The host process must make Ctrl-C catchable, with `Base.exit_on_sigint(false)`: a
+Julia script that is not interactive exits on Ctrl-C by default, with no cleanup at all (the instrument's body, a
+later part of this layer, does this at its startup). `make_safe!` itself runs with interrupts deferred: it must
+return promptly and never block indefinitely, since only a repeated Ctrl-C, which Julia forces through, can cut it
+short.
+
+The slot is freed once the cleanup step is settled (no cleanup was needed, `make_safe!` returned, or it failed and
+STOP is latched), whatever the event log's reporting does: a tee or a logger that fails cannot strand it. A forced
+interrupt (Julia's repeated Ctrl-C, which passes the deferral) can land anywhere, in the layer's own steps too. One
+that cuts an end short before its cleanup is settled makes the layer latch STOP as it frees the slot, or leaves the
+slot held: it can leave the instrument unsafe, but it never leaves the layer accepting commands.
 
 ## STOP, abort and the body thread
 
@@ -171,10 +183,14 @@ which runs to its end. An abort is part of the slot: [`request_abort!`](@ref) an
 command in the slot in one atomic step, and the command's end takes that mark in another, its ordering point, after
 which no abort reaches it. So an abort either reaches the command before its end, which then makes the instrument
 safe, or finds it ended (`request_abort!` returns `nothing`, and `:abort` logs that it arrived after the end); an
-abort sent while nothing runs reaches nothing, and no abort is ever left for a later command. The slot is freed only
-after the end's cleanup, so no other serialized command starts in between. The layer's `:abort` arms the abort before
-its `on_abort` runs and before anything is logged, and a failure to write the event log is reported with `@error`
-without stopping a command, its abort or its `make_safe!`.
+abort sent while nothing runs reaches nothing, and no abort is ever left for a later command; one that marks a
+command STOP then refuses at admission is recorded. The slot is freed only after the end's cleanup, so no other
+serialized command starts in between. The layer's `:abort` arms the abort before its `on_abort` runs and before
+anything is logged, records its arrival before `on_abort` runs, and returns the name of the command it reached, or
+`nothing`. Its `on_abort` (an instrument's own action, stopping an actuator, say) runs only for a command the abort
+reached, and that command's slot is not freed to another command while it runs, so it cannot act on a later command:
+it must return promptly. A failure to write the event log is reported with `@error` without stopping a command, its
+abort or its `make_safe!`.
 
 The body thread is thread 1 in a sticky task: the main task, an `@async` task or a `Timer` callback.
 `run_command`, dry runs included (plan and confirm functions read the instrument's state, so they never run beside a

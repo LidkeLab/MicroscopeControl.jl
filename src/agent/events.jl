@@ -31,15 +31,19 @@ function log_event!(log::EventLog, kind::Symbol, message::AbstractString)::Nothi
 end
 
 # The layer's own record keeping. The event log is a record, not an interlock: a failure to write an event (a full
-# disk) is reported with `@error` and never stops what the layer does next, such as a command, an abort, `make_safe!`
-# or the end of a command; the event stays in memory. The body counts these failures in its heartbeat. An interrupt
-# is never swallowed.
+# disk) is reported with `@error` (a logger that fails there too is ignored) and never stops what the layer does
+# next, such as a command, an abort, `make_safe!` or the end of a command; the event stays in memory. The body counts
+# these failures in its heartbeat. An interrupt is never swallowed.
 function _log!(log::EventLog, kind::Symbol, message::AbstractString)::Nothing
     try
         log_event!(log, kind, message)
     catch e
         e isa InterruptException && rethrow()
-        @error "event log write failed" kind exception = e
+        try
+            @error "event log write failed" kind exception = e
+        catch e2
+            e2 isa InterruptException && rethrow()    # a logger that itself fails has nowhere to report to
+        end
     end
     return nothing
 end
