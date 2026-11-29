@@ -30,6 +30,17 @@ function log_event!(log::EventLog, kind::Symbol, message::AbstractString)::Nothi
     return nothing
 end
 
+# The layer's own record keeping: a failure to write an event (a closed tee, a full disk) is reported with `@error`
+# and never stops what the layer does next, such as an abort, `make_safe!` or the end of a command.
+function _log!(log::EventLog, kind::Symbol, message::AbstractString)::Nothing
+    try
+        log_event!(log, kind, message)
+    catch e
+        @error "event log write failed" kind exception = e
+    end
+    return nothing
+end
+
 """
     escape_event(s) -> String
 

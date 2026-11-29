@@ -21,27 +21,46 @@ CommandRunner() = CommandRunner(Observable(false), :none, 0.0, nothing, 0, false
     start_job!(runner, name::Symbol, job::Function) -> Union{Task,Symbol}
 
 Run `job()` in a new task on the body thread, one job at a time: returns `:closed` once the runner is closed,
-`:busy` while a job runs, and otherwise the job's `Task`, after yielding once so the job has started. A job that
-throws is logged with `@error`, never rethrown; `runner.busy` turns false when it ends either way. Body thread only
+`:busy` while a job runs, and otherwise the `Task` it created for this job, after yielding once so the job has
+started. A job that throws is logged with `@error`, never rethrown; `runner.busy` turns false when it ends either
+way. A `busy` listener that throws as the job starts rolls the start back (`busy` false again, nothing started, the
+listener's error rethrown); one that throws as it ends is logged and cannot keep the slot busy. Body thread only
 ([`OffThread`](@ref) elsewhere).
 """
 function start_job!(r::CommandRunner, name::Symbol, job::Function)::Union{Task,Symbol}
     _on_thread1("start_job!")
     r.closed && return :closed
     r.busy[] && return :busy
+    before = (r.name, r.t0)
+    r.name, r.t0 = name, time()
+    try
+        r.busy[] = true                           # its listeners run here
+    catch
+        r.name, r.t0 = before
+        _set_busy!(r, false)
+        rethrow()
+    end
     r.gen += 1
-    r.name = name
-    r.t0 = time()
-    r.busy[] = true
-    r.task = @async try
+    t = @async try
         job()
     catch e
         @error "job failed" command = name exception = (e, catch_backtrace())
     finally
-        r.busy[] = false
+        _set_busy!(r, false)
     end
+    r.task = t
     yield()
-    return r.task
+    return t                                      # this job's task, whatever a listener started meanwhile
+end
+
+# Set `busy` and notify its listeners. `busy` holds the value even when a listener throws; the throw is logged.
+function _set_busy!(r::CommandRunner, v::Bool)::Nothing
+    try
+        r.busy[] = v
+    catch e
+        @error "a busy listener failed" exception = (e, catch_backtrace())
+    end
+    return nothing
 end
 
 """

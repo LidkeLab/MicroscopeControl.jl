@@ -2,12 +2,19 @@
 # system contract: AgentFixture.SimScope holds a CommandCore, AgentFixture.OwnScope has its own run_command.
 #
 # STOP itself (the body's `stop!`) is not part of this layer yet; these tests latch it as `stop!` does, through the
-# system's AbortFlags (`stopped` and `abort` set, then `make_safe!`), from this thread or another.
+# system's AbortFlags (`stopped` and `abort` set, then `make_safe!`), from this thread or another. A running command
+# is held at a known point by the fixture's gate, never by a sleep. Each safety check has a test that fails when that
+# check alone is removed. Everything here lives in this module, so nothing leaks into Main.
+
+module AgentCommandsTests
+
+using MicroscopeControl, Test
 
 include("agent_fixture.jl")
 
 const AG = MicroscopeControl.Agent
 const AF = AgentFixture
+const Obs = parentmodule(AG.Observable)           # Observables, for runner.busy's listeners
 
 "The exception `f()` throws, or `nothing` when it returns."
 caught(f) = try
@@ -24,6 +31,7 @@ latch!(sys) = (f = AG.abort_flags(sys); f.stopped[] = true; f.abort[] = true; AG
 unlatch!(sys) = (f = AG.abort_flags(sys); f.stopped[] = false; f.abort[] = false; nothing)
 "Confirm the plan `name` has now, as an operator would after its dry run."
 confirmed(sys, name; kw...) = AG.Confirmation("operator", AG.run_command(sys, name; dry_run=true, kw...))
+msg(e) = sprint(showerror, e)
 
 """
 Call `f()` from this task with its sticky flag cleared: a task on thread 1 that could move to another thread at its
@@ -42,7 +50,7 @@ end
 
 """
 Run `f()` in a task off thread 1 and return `(threadid, value)`, or `nothing` when this process has no thread but 1
-(Julia 1.11 with one thread; 1.12 and later start an interactive thread 1 and a default thread 2).
+(Julia 1.11 with one thread, or `--threads=1,0`; 1.12 and later otherwise start an interactive thread 1).
 """
 function off_thread1(f)
     Threads.maxthreadid() > 1 || return nothing
@@ -53,6 +61,12 @@ function off_thread1(f)
     error("no task landed off thread 1")
 end
 
+"Run `f()` in a sticky task on a thread other than 1 (an `@async` inside a spawned task): `(threadid, sticky, value)`."
+function sticky_off_thread1(f)
+    r = off_thread1(() -> fetch(@async (Threads.threadid(), current_task().sticky, f())))
+    return r === nothing ? nothing : r[2]
+end
+
 "Start `name` as a job on `r` and return its task; the task's value is the command's result or its exception."
 function job!(r, sys, name; confirmed=nothing, kw...)
     t = AG.start_job!(r, name, () -> try
@@ -60,24 +74,49 @@ function job!(r, sys, name; confirmed=nothing, kw...)
     catch e
         e
     end)
-    @test t isa Task
+    t isa Task || error("the job did not start: $t")
     return t
+end
+
+"Wait for `ev`, failing after `limit` seconds instead of hanging."
+function waitfor(ev::Base.Event; limit=30.0)
+    w = @async wait(ev)
+    timedwait(() -> istaskdone(w), limit; pollint=0.002) === :ok || error("timed out waiting for the command's gate")
+    return nothing
+end
+
+"Start `name` as a job held at its first step; returns the job's task and the gate (notify `gate.go` to go on)."
+function held_job!(r, sys, name; kw...)
+    g = AF.hold!(sys)
+    t = job!(r, sys, name; kw...)
+    waitfor(g.reached)
+    return t, g
 end
 
 @testset "Instrument agent: commands" begin
 
     @testset "Plans, confirmations, commands and the table" begin
-        p = AG.CommandPlan(; command=:x, moves=[:a, "b"])
-        @test p.args == Dict{Symbol,Any}() && p.moves == ["a", "b"] && !p.emits && !p.needs_confirmation
-        @test AG.CommandPlan(; command=:x, args=Dict(:n => 1)).args isa Dict{Symbol,Any}
+        src = Dict(:v => [1, 2])
+        p = AG.CommandPlan(; command=:x, args=src, moves=[:a, "b"])
+        @test p.args == Dict{Symbol,Any}(:v => [1, 2]) && p.moves == ["a", "b"] && !p.emits && !p.needs_confirmation
+        src[:v][2] = 9
+        @test p.args[:v] == [1, 2]                                  # the keyword constructor copies the arguments
         c = AG.Confirmation(SubString("operator", 1), p)
-        @test c.by == "operator" && c.by isa String && c.plan === p && c.at isa AG.DateTime
+        @test c.by == "operator" && c.by isa String && c.at isa AG.DateTime && c.plan !== p
+        @test c.plan.command === p.command && c.plan.args == p.args && c.plan.moves == p.moves
+        p.args[:v][1] = 7
+        push!(p.moves, "c")
+        @test c.plan.args[:v] == [1, 2] && c.plan.moves == ["a", "b"]     # the confirmation keeps what was shown
         @test AG.Confirmation(; by="op", plan=p).by == "op"
         @test AG.CommandArg(; name=:n, type=Int).doc == ""
 
         t = AG.CommandTable()
-        noop = (s, a) -> AG.CommandPlan(; command=:c, args=a)
+        noop = (s, a) -> AG.CommandPlan(; command=:c)
         @test_throws ArgumentError AG.Command(; name=:c, doc="", confirm=(s, a) -> true, plan=noop, execute=noop)
+        for bad in (:dry_run, :confirmed)                           # run_command's own keywords
+            @test_throws "may not be named :$bad" AG.Command(; name=:c, args=[AG.CommandArg(bad, Bool, "")], doc="",
+                confirm=false, plan=noop, execute=noop)
+        end
         cmd = AG.register_command!(t, :c, [AG.CommandArg(:n, Int, "count")], "Conditional.", (s, a) -> a[:n] > 2, noop, noop;
             confirm_rule="n > 2")
         @test cmd isa AG.Command && t[:c] === cmd && cmd.serialized && cmd.confirm(nothing, Dict(:n => 3))
@@ -92,10 +131,10 @@ end
 
         core = AG.CommandCore(; table=t)
         @test core.running === nothing && !core.flags.abort[] && !core.flags.stopped[] && isempty(core.events.events)
-        @test AG.CommandCore(; table=t).flags !== core.flags       # every core its own flags
+        @test AG.CommandCore(; table=t).flags !== core.flags        # every core its own flags
     end
 
-    @testset "Arguments: ArgError kinds and convert_arg's closed rule" begin
+    @testset "Arguments: ArgError kinds, convert_arg's closed rule, the plan the layer makes" begin
         sys = AF.simscope()
         n = nevents(sys)
         e = caught(() -> AG.run_command(sys, :nope))
@@ -111,6 +150,15 @@ end
         @test nevents(sys) == n                                    # an argument refusal logs nothing
         @test AG.run_command(sys, :count; k=3) == 3
         @test AG.run_command(sys, :move; dry_run=true, xy=(1, 2.5)).args[:xy] === (1.0, 2.5)
+
+        # the plan names the request: its command and its converted arguments, whatever the plan function put in
+        p = AG.run_command(sys, :power_noargs; dry_run=true, mw=2)
+        @test p.command === :power_noargs && p.args == Dict{Symbol,Any}(:mw => 2.0) && p.args[:mw] isa Float64
+        # execute receives a copy of what the caller passed
+        w = [1, 2]
+        AG.run_command(sys, :tag; v=w)
+        w[1] = 9
+        @test sys.last_tag == [1, 2]
 
         @test AG.convert_arg(Bool, true) === true
         @test AG.convert_arg(Any, false) === false
@@ -128,6 +176,28 @@ end
         @test_throws ArgumentError AG.convert_arg(NTuple{2,Float64}, (1, false))
         @test AG.convert_arg(Vector{Float64}, (1, 2.0)) == [1.0, 2.0]
         @test AG.convert_arg(Vector{Float64}, (1, 2.0)) isa Vector{Float64}
+        # the Bool rule holds inside a value that is already of the declared type, at every level
+        @test_throws "a Bool is not a Integer" AG.convert_arg(Tuple{Integer}, (true,))
+        @test_throws "a Bool is not a Integer" AG.convert_arg(Vector{Integer}, Integer[true])
+        @test_throws "a Bool is not a Integer" AG.convert_arg(Tuple{Vector{Integer}}, (Integer[1, true],))
+        @test AG.convert_arg(Tuple{Bool,Int}, (true, 1)) === (true, 1)
+        @test AG.convert_arg(Vector{Any}, Any[true]) == Any[true]
+        @test AG.convert_arg(Any, (true, 1)) === (true, 1)
+        own = AF.ownscope()                                        # the own mode converts by the same rule
+        e = caught(() -> AG.run_command(own, :steps; n=true))
+        @test e isa AG.ArgError && e.kind === :bad_args && own.steps == 0
+
+        # a command held under another name, and a plan function that names another command, are refused
+        t = copy(AF.SIM_COMMANDS)
+        t[:alias] = t[:nudge]
+        AG.register_command!(t, :misnamed, AG.CommandArg[], "Its plan names another command.", false,
+            (s, a) -> AG.CommandPlan(; command=:nudge, moves=["stage x + 0.1"]), (s, a) -> AF._move!(s, 9.0, 9.0))
+        s2 = AF.simscope(; table=t)
+        @test_throws "holds command :nudge under the name :alias" AG.run_command(s2, :alias; dry_run=true)
+        @test_throws "holds command :nudge under the name :alias" AG.run_command(s2, :alias)
+        @test_throws "the plan function of :misnamed returned a plan for :nudge" AG.run_command(s2, :misnamed; dry_run=true)
+        @test_throws "the plan function of :misnamed returned a plan for :nudge" AG.run_command(s2, :misnamed)
+        @test s2.stage.real_x == 0.0 && nevents(s2) == 0
     end
 
     @testset "Confirmations: required, and bound to the plan as it is now" begin
@@ -148,33 +218,61 @@ end
         c = confirmed(sys, :laser_power; mw=7.0)
         MicroscopeControl.setpower(sys.light, 6.0)
         e = caught(() -> AG.run_command(sys, :laser_power; mw=7.0, confirmed=c))
-        @test e isa AG.ConfirmationMismatch && e.confirmed === c.plan && e.planned.moves == ["light power 6.0 -> 7.0 mW"]
-        @test occursin("the plan of :laser_power changed since it was confirmed", sprint(showerror, e))
+        @test e isa AG.ConfirmationMismatch && e.confirmed === c.plan
+        @test e.planned.moves == ["light power 6.0 -> 7.0 mW"]
+        @test occursin("the plan of :laser_power changed since it was confirmed", msg(e))
         @test sys.light.properties.power == 6.0
-        # the same moves, but the plan now emits: the emits flag is bound too
+        # the same moves, but light now leaves: the emits flag is bound too
         c = confirmed(sys, :laser_power; mw=7.0)
-        MicroscopeControl.light_on(sys.light)
+        AF.light_on!(sys)
         e = caught(() -> AG.run_command(sys, :laser_power; mw=7.0, confirmed=c))
-        @test e isa AG.ConfirmationMismatch && e.planned.moves == c.plan.moves && endswith(sprint(showerror, e), "[emits]")
+        @test e isa AG.ConfirmationMismatch && e.planned.moves == c.plan.moves && endswith(msg(e), "[emits]")
         @test sys.light.properties.power == 6.0
-        MicroscopeControl.light_off(sys.light)
+        AF.light_off!(sys)
 
         # a free command's confirmed plan is bound as well
         c = confirmed(sys, :rjog; dx=1.0)
         @test c.plan.moves == ["stage x 0.0 -> 1.0"]
         AG.run_command(sys, :move; xy=(5.0, 0.0))
         e = caught(() -> AG.run_command(sys, :rjog; dx=1.0, confirmed=c))
-        @test e isa AG.ConfirmationMismatch && occursin("the plan of :rjog changed", sprint(showerror, e))
+        @test e isa AG.ConfirmationMismatch && occursin("the plan of :rjog changed", msg(e))
         @test sys.stage.real_x == 5.0
         @test AG.run_command(sys, :rjog; dx=1.0, confirmed=confirmed(sys, :rjog; dx=1.0)) == (6.0, 0.0)
 
-        # the confirmation names the requested command, with its arguments
+        # the name: two commands whose plans are the same but for it
+        c = confirmed(sys, :twin_a)
+        e = caught(() -> AG.run_command(sys, :twin_b; confirmed=c))
+        @test e isa AG.ConfirmationMismatch && occursin("the confirmation is for :twin_a", msg(e))
+        @test AG.run_command(sys, :twin_a; confirmed=c) === :a
         e = caught(() -> AG.run_command(sys, :laser_power; mw=7.0, confirmed=confirmed(sys, :laser_on)))
-        @test e isa AG.ConfirmationMismatch && occursin("the confirmation is for :laser_on", sprint(showerror, e))
-        e = caught(() -> AG.run_command(sys, :laser_power; mw=8.0, confirmed=confirmed(sys, :laser_power; mw=7.0)))
-        @test e isa AG.ConfirmationMismatch && occursin("not this call to :laser_power", sprint(showerror, e))
-        @test sys.light.properties.power == 6.0 && !sys.light.properties.is_on
-        @test count(==(:command_refused), kinds_after(sys, n)) == 6
+        @test e isa AG.ConfirmationMismatch && occursin("the confirmation is for :laser_on", msg(e))
+
+        # the arguments, though the plan function neither names nor quotes them
+        c = confirmed(sys, :power_noargs; mw=1.0)
+        @test c.plan.args == Dict{Symbol,Any}(:mw => 1.0)
+        e = caught(() -> AG.run_command(sys, :power_noargs; mw=100.0, confirmed=c))
+        @test e isa AG.ConfirmationMismatch && occursin("not this call to :power_noargs", msg(e))
+        @test sys.light.properties.power == 6.0
+        AG.run_command(sys, :power_noargs; mw=1.0, confirmed=c)
+        @test sys.light.properties.power == 1.0
+
+        # the arguments by type and value, at every level: `true` is not `1`, nor `0.0` `-0.0`
+        for (shown, given) in ((true, 1), (1, true), (0.0, -0.0), ([1, 2], [1.0, 2.0]), ((1, true), (1, 1)),
+                               ((a=1,), (a=true,)))
+            c = confirmed(sys, :tag; v=shown)
+            @test caught(() -> AG.run_command(sys, :tag; v=given, confirmed=c)) isa AG.ConfirmationMismatch
+            @test caught(() -> AG.run_command(sys, :tag; v=shown, confirmed=c)) === nothing
+        end
+        # a snapshot: neither the caller's value nor the plan object it holds can change what was confirmed
+        w = [1, 2]
+        p = AG.run_command(sys, :tag; dry_run=true, v=w)
+        c = AG.Confirmation("operator", p)
+        w[2] = 9
+        p.args[:v][1] = 5
+        @test c.plan.args[:v] == [1, 2]
+        @test caught(() -> AG.run_command(sys, :tag; v=w, confirmed=c)) isa AG.ConfirmationMismatch
+        @test caught(() -> AG.run_command(sys, :tag; v=[1, 2], confirmed=c)) === nothing && sys.last_tag == [1, 2]
+        @test count(==(:command_refused), kinds_after(sys, n)) == 14
         MicroscopeControl.shutdown(sys)
 
         # the same binding in a system with its own run_command
@@ -182,96 +280,171 @@ end
         c = confirmed(own, :lit_steps; n=1)
         @test_throws AG.ConfirmationMismatch AG.run_command(own, :lit_steps; n=2, confirmed=c)
         @test_throws AG.ConfirmationRequired AG.run_command(own, :lit_steps; n=1)
-        @test own.steps == 0
+        @test own.steps == 0 && !AF.emitting(own)
     end
 
-    @testset "One serialized command at a time; abort; the stale-abort clear" begin
+    @testset "One serialized command at a time; an abort on each side of a command's claim" begin
         sys = AF.simscope()
         MicroscopeControl.initialize(sys)
         r = AG.CommandRunner()
         n = nevents(sys)
-        t = job!(r, sys, :scan; n=1000)
-        sleep(0.1)
+        t, g = held_job!(r, sys, :scan; n=1000)
         @test AG.running_command(sys) === :scan && r.busy[]
         e = caught(() -> AG.run_command(sys, :move; xy=(1.0, 1.0)))
         @test e isa AG.CommandBusy && e.command === :move && e.running === :scan
         @test AG.run_command(sys, :peek) == (0.0, 0.0)              # unserialized: runs beside it
         safe0 = sys.safe_calls[]
         @test AG.run_command(sys, :abort) === nothing
+        notify(g.go)
         @test fetch(t) isa AG.Aborted
-        @test sys.safe_calls[] - safe0 == 1 && !sys.light.properties.is_on
-        @test 0 < sys.frames < 1000
+        @test sys.frames == 1                                       # stopped at its next checkpoint
+        @test sys.safe_calls[] - safe0 == 1
         @test AG.running_command(sys) === nothing && !AG.abort_flags(sys).abort[] && !r.busy[]
         k = kinds_after(sys, n)
-        @test k[1] === :command_start && :command_refused in k && :command_aborted in k
+        @test k[1] === :command_start && :command_refused in k && k[end] === :command_aborted
 
-        # an abort requested while nothing runs is stale: the next serialized command clears it and runs
+        # before the claim: an abort requested while nothing runs is stale; the next command clears it and runs
         AG.request_abort!(sys)
         n = nevents(sys)
         @test AG.run_command(sys, :count; k=4) == 4
         @test kinds_after(sys, n) == [:abort_ignored, :command_start, :command_done]
         @test AG.event_log(sys).events[n+1].message == "stale, nothing was running"
         @test !AG.abort_flags(sys).abort[]
+        # after the claim: an abort from another task (another thread where there is one), once the command shows as
+        # running and before its next checkpoint, is kept and stops it there
+        frames = sys.frames
+        t, g = held_job!(r, sys, :scan; n=1000)
+        @test AG.running_command(sys) === :scan
+        wait(Threads.@spawn AG.request_abort!(sys))
+        notify(g.go)
+        @test fetch(t) isa AG.Aborted && sys.frames == frames + 1
 
         # an abort that arrives after the last checkpoint is logged and cleared, not carried to the next command
         late = copy(AF.SIM_COMMANDS)
         AG.register_command!(late, :late, AG.CommandArg[], "Its abort arrives after its last checkpoint.", false,
-            (s, a) -> AG.CommandPlan(; command=:late, args=a), (s, a) -> (AG.request_abort!(s); :finished))
+            (s, a) -> AG.CommandPlan(; command=:late), (s, a) -> (AG.request_abort!(s); :finished))
+        AG.register_command!(late, :boom, AG.CommandArg[], "Throws.", false,
+            (s, a) -> AG.CommandPlan(; command=:boom), (s, a) -> error("simulated failure"))
         s2 = AF.simscope(; table=late)
         @test AG.run_command(s2, :late) === :finished
         @test kinds_after(s2, 0) == [:command_start, :command_done, :abort_ignored]
         @test AG.event_log(s2).events[end].message == "arrived after :late's last checkpoint"
         @test !AG.abort_flags(s2).abort[] && AG.running_command(s2) === nothing
-
         # a command that throws: logged with its error, rethrown, the slot freed
-        AG.register_command!(late, :boom, AG.CommandArg[], "Throws.", false,
-            (s, a) -> AG.CommandPlan(; command=:boom, args=a), (s, a) -> error("simulated failure"))
         e = caught(() -> AG.run_command(s2, :boom))
         @test e isa ErrorException && AG.event_log(s2).events[end].kind === :command_failed
         @test occursin("simulated failure", AG.event_log(s2).events[end].message) && AG.running_command(s2) === nothing
         MicroscopeControl.shutdown(sys)
     end
 
+    @testset "make_safe! on every abnormal end of a serialized command, before the end is logged" begin
+        sys = AF.simscope()
+        MicroscopeControl.initialize(sys)
+        r = AG.CommandRunner()
+        lit(name; kw...) = AG.Confirmation("operator", AG.run_command(sys, name; dry_run=true, kw...))
+
+        # an abort, thrown at a checkpoint
+        t, g = held_job!(r, sys, :lit_scan; n=1000, confirmed=lit(:lit_scan; n=1000))
+        @test AF.emitting(sys)
+        safe0, n = sys.safe_calls[], nevents(sys)
+        AG.request_abort!(sys)
+        notify(g.go)
+        @test fetch(t) isa AG.Aborted
+        @test !AF.emitting(sys) && sys.safe_calls[] - safe0 == 1
+        @test kinds_after(sys, n) == [:command_aborted] && sys.safe_at == nevents(sys) - 1
+
+        # a failure after the light came on (a camera timeout)
+        safe0, n = sys.safe_calls[], nevents(sys)
+        e = caught(() -> AG.run_command(sys, :lit_fail; confirmed=lit(:lit_fail)))
+        @test e isa ErrorException && occursin("simulated camera timeout", msg(e))
+        @test !AF.emitting(sys) && sys.safe_calls[] - safe0 == 1
+        @test kinds_after(sys, n) == [:command_start, :command_failed] && sys.safe_at == nevents(sys) - 1
+
+        # an abort the command reports by its result
+        t, g = held_job!(r, sys, :lit_partial; n=1000, confirmed=lit(:lit_partial; n=1000))
+        @test AF.emitting(sys)
+        safe0, n = sys.safe_calls[], nevents(sys)
+        AG.request_abort!(sys)
+        notify(g.go)
+        @test fetch(t) === :aborted
+        @test !AF.emitting(sys) && sys.safe_calls[] - safe0 == 1
+        @test kinds_after(sys, n) == [:command_aborted] && sys.safe_at == nevents(sys) - 1
+        @test !AG.abort_flags(sys).abort[] && AG.running_command(sys) === nothing
+
+        # a make_safe! that throws is logged, and the command's own end still is
+        sys.safe_throws[] = true
+        t, g = held_job!(r, sys, :lit_scan; n=1000, confirmed=lit(:lit_scan; n=1000))
+        n = nevents(sys)
+        AG.request_abort!(sys)
+        notify(g.go)
+        @test fetch(t) isa AG.Aborted
+        @test kinds_after(sys, n) == [:make_safe_failed, :command_aborted]
+        @test occursin("simulated make_safe! failure", AG.event_log(sys).events[end-1].message)
+        sys.safe_throws[] = false
+
+        # an unserialized command that fails never calls make_safe!: the command beside it may be lighting the sample
+        t2 = copy(AF.SIM_COMMANDS)
+        AG.register_command!(t2, :bad_read, AG.CommandArg[], "A read that fails.", false,
+            (s, a) -> AG.CommandPlan(; command=:bad_read), (s, a) -> error("simulated read failure"); serialized=false)
+        s2 = AF.simscope(; table=t2)
+        @test caught(() -> AG.run_command(s2, :bad_read)) isa ErrorException && s2.safe_calls[] == 0
+        MicroscopeControl.shutdown(sys)
+    end
+
     for build in (AF.simscope, AF.ownscope)
-        sys = build()
-        mode = sys isa AF.SimScope ? "CommandCore" : "own run_command"
-        role = AF.roles(sys)
+        mode = build === AF.simscope ? "CommandCore" : "own run_command"
+
         @testset "STOP latched and the unserialized rule ($mode)" begin
+            sys = build()
+            role = AF.roles(sys)
             MicroscopeControl.initialize(sys)
             table = AG.command_table(sys)
             check(name; kw...) = caught(() -> AG.check_stopped(sys, table[name], Dict{Symbol,Any}(kw),
                 AG.run_command(sys, name; dry_run=true, kw...)))
 
-            # an unserialized command whose plan emits is refused, latched or not
+            # an unserialized command whose plan emits is refused, latched or not, before a confirmation is asked for
             e = caught(() -> AG.run_command(sys, :flash))
-            @test e isa ArgumentError && occursin(":flash is unserialized but its plan emits", sprint(showerror, e))
-            @test !sys.light.properties.is_on
+            @test e isa ArgumentError && occursin(":flash is unserialized but its plan emits", msg(e))
+            @test caught(() -> AG.run_command(sys, :flash; confirmed=confirmed(sys, :flash))) isa ArgumentError
+            @test !AF.emitting(sys)
             @test check(:flash) isa ArgumentError
             @test check(role.serialized; n=1) === nothing && check(role.moving) === nothing
 
             latch!(sys)
-            @test AG.abort_flags(sys).stopped[] && !sys.light.properties.is_on
+            @test AG.abort_flags(sys).stopped[] && !AF.emitting(sys)
             @test_throws AG.Aborted AG.check_abort(sys)
-            # every serialized command is refused, and the stale-abort clear is never reached: the abort stays set
+            AG.abort_flags(sys).abort[] = false                     # the latch alone stops a checkpoint
+            @test_throws AG.Aborted AG.check_abort(sys)
+            AG.abort_flags(sys).abort[] = true
+            # every serialized command is refused, one with no moves too, and the stale-abort clear is never reached
             n = nevents(sys)
             e = caught(() -> AG.run_command(sys, role.serialized; n=1))
             @test e isa AG.Stopped && e.command === role.serialized
+            @test caught(() -> AG.run_command(sys, role.quiet; role.quiet_args...)) isa AG.Stopped
             @test AG.abort_flags(sys).abort[] && :abort_ignored ∉ kinds_after(sys, n) && :command_start ∉ kinds_after(sys, n)
-            plan = AG.run_command(sys, role.lit; dry_run=true, n=1)
-            @test caught(() -> AG.run_command(sys, role.lit; n=1, confirmed=AG.Confirmation("operator", plan))) isa AG.Stopped
-            @test !sys.light.properties.is_on
+            # a confirm-class command: Stopped, with or without a confirmation; none is asked for
+            @test caught(() -> AG.run_command(sys, role.lit; n=1)) isa AG.Stopped
+            @test caught(() -> AG.run_command(sys, role.lit; n=1, confirmed=confirmed(sys, role.lit; n=1))) isa AG.Stopped
+            @test !AF.emitting(sys)
             # unserialized: a read, :abort and the grant turning off run; one that moves, and the grant on, do not
             @test AG.run_command(sys, role.read) !== nothing
             @test caught(() -> AG.run_command(sys, role.moving)) isa AG.Stopped
             @test AG.run_command(sys, :abort) === nothing
             e = caught(() -> AG.run_command(sys, :agent_may_act; on=false))
-            @test e isa ErrorException && occursin("no body holds this system", sprint(showerror, e))   # past the latch
-            gp = AG.run_command(sys, :agent_may_act; dry_run=true, on=true)
-            @test gp.needs_confirmation
-            @test caught(() -> AG.run_command(sys, :agent_may_act; on=true, confirmed=AG.Confirmation("operator", gp))) isa AG.Stopped
+            @test e isa ErrorException && occursin("no body holds this system", msg(e))   # past the latch
+            @test AG.run_command(sys, :agent_may_act; dry_run=true, on=true).needs_confirmation
+            @test caught(() -> AG.run_command(sys, :agent_may_act; on=true)) isa AG.Stopped
+            @test caught(() -> AG.run_command(sys, :agent_may_act; on=true, confirmed=confirmed(sys, :agent_may_act; on=true))) isa AG.Stopped
             @test check(role.read) === nothing && check(:abort) === nothing && check(:agent_may_act; on=false) === nothing
             @test check(role.moving) isa AG.Stopped && check(:agent_may_act; on=true) isa AG.Stopped
-            @test check(role.serialized; n=1) isa AG.Stopped && check(:flash) isa ArgumentError
+            @test check(role.serialized; n=1) isa AG.Stopped && check(role.quiet; role.quiet_args...) isa AG.Stopped
+            @test check(:flash) isa ArgumentError
+            # the grant turning on is refused whatever its plan's moves
+            bare = AG.Command(; name=:agent_may_act, args=[AG.CommandArg(:on, Bool, "")], doc="", confirm=true,
+                plan=(s, a) -> AG.CommandPlan(; command=:agent_may_act), execute=(s, a) -> nothing, serialized=false)
+            noplan = AG.CommandPlan(; command=:agent_may_act)
+            @test caught(() -> AG.check_stopped(sys, bare, Dict{Symbol,Any}(:on => true), noplan)) isa AG.Stopped
+            @test AG.check_stopped(sys, bare, Dict{Symbol,Any}(:on => false), noplan) === nothing
             @test AG.abort_flags(sys).stopped[]                     # nothing above cleared the latch
 
             unlatch!(sys)
@@ -282,18 +455,25 @@ end
 
         @testset "A command stops at its next checkpoint once STOP latches from another thread ($mode)" begin
             sys = build()
+            role = AF.roles(sys)
             MicroscopeControl.initialize(sys)
             r = AG.CommandRunner()
             plan = AG.run_command(sys, role.lit; dry_run=true, n=1000)
-            t = job!(r, sys, role.lit; n=1000, confirmed=AG.Confirmation("operator", plan))
-            sleep(0.1)
-            @test sys.light.properties.is_on
+            t, g = held_job!(r, sys, role.lit; n=1000, confirmed=AG.Confirmation("operator", plan))
+            @test AF.emitting(sys)                                  # held just past its first light-on step
             safe0 = sys.safe_calls[]
-            wait(Threads.@spawn latch!(sys))                        # off the body thread where there is one
+            off = off_thread1(() -> latch!(sys))
+            if off === nothing                                      # one thread: a spawned task on thread 1
+                wait(Threads.@spawn latch!(sys))
+            else
+                @test off[1] != 1
+            end
+            @test !AF.emitting(sys)                                 # the shutter closed while the command was held
+            notify(g.go)
             @test fetch(t) isa AG.Aborted
-            @test sys.lit_while_stopped[] <= 1                      # at most a step already past its check_abort
-            @test !sys.light.properties.is_on && sys.safe_calls[] - safe0 == 2   # the latch's, and the abort's
-            @test AG.abort_flags(sys).stopped[] && !AG.abort_flags(sys).abort[]  # the command's end cleared only abort
+            @test sys.lit_while_stopped[] == 0                      # its next checkpoint stopped it: no light after
+            @test !AF.emitting(sys) && sys.safe_calls[] - safe0 == 2   # the latch's make_safe!, and the abort's
+            @test AG.abort_flags(sys).stopped[] && !AG.abort_flags(sys).abort[]   # its end cleared only the abort
             @test :command_aborted in kinds_after(sys, 0)
             @test caught(() -> AG.run_command(sys, role.serialized; n=1)) isa AG.Stopped
             unlatch!(sys)
@@ -302,16 +482,17 @@ end
 
         @testset "The grant toggle runs while a job runs, the path a revoke takes ($mode)" begin
             sys = build()
+            role = AF.roles(sys)
             MicroscopeControl.initialize(sys)
             r = AG.CommandRunner()
-            t = job!(r, sys, role.serialized; n=1000)
-            sleep(0.1)
+            t, g = held_job!(r, sys, role.serialized; n=1000)
             # unserialized, so never refused CommandBusy behind the job: it reaches the grant, which only a body holds
             e = caught(() -> AG.run_command(sys, :agent_may_act; on=false))
-            @test e isa ErrorException && occursin("no body holds this system", sprint(showerror, e))
+            @test e isa ErrorException && occursin("no body holds this system", msg(e))
             @test AG.running_command(sys) === role.serialized && r.busy[] && !istaskdone(t)
             @test !AG.run_command(sys, :agent_may_act; dry_run=true, on=false).needs_confirmation
             AG.run_command(sys, :abort)
+            notify(g.go)
             @test fetch(t) isa AG.Aborted
             @test AG.running_command(sys) === nothing && !r.busy[]
             if sys isa AF.OwnScope        # register_abort_command!'s :abort logs what it aborted
@@ -319,31 +500,74 @@ end
             end
             MicroscopeControl.shutdown(sys)
         end
+
+        @testset "An abort is never lost to a failing event log ($mode)" begin
+            sys = build()
+            role = AF.roles(sys)
+            MicroscopeControl.initialize(sys)
+            r = AG.CommandRunner()
+            t, g = held_job!(r, sys, role.serialized; n=1000)
+            log = AG.event_log(sys)
+            path = tempname()
+            touch(path)
+            io = open(path, "r")
+            log.tee[] = io                                          # read-only: every write to the log now fails
+            @test_logs (:error, "event log write failed") match_mode=:any AG.run_command(sys, :abort)
+            @test AG.abort_flags(sys).abort[]                       # set first: the failure to log did not stop it
+            log.tee[] = nothing
+            close(io)
+            rm(path)
+            notify(g.go)
+            @test fetch(t) isa AG.Aborted
+            MicroscopeControl.shutdown(sys)
+        end
     end
 
-    @testset "The body thread: OffThread off thread 1 and in a non-sticky task" begin
+    @testset "The body thread: OffThread off thread 1 and in a non-sticky task (CommandCore)" begin
         sys = AF.simscope()
         log = AG.event_log(sys)
         r = AG.CommandRunner()
-        calls = (log_event! = () -> AG.log_event!(log, :x, "y"),
-                 run_command = () -> AG.run_command(sys, :count; k=1),
-                 start_job! = () -> AG.start_job!(r, :count, () -> nothing))
+        calls = ("log_event!" => () -> AG.log_event!(log, :x, "y"),
+                 "run_command" => () -> AG.run_command(sys, :count; k=1),
+                 "run_command" => () -> AG.run_command(sys, :count; dry_run=true, k=1),   # dry runs too
+                 "run_command" => () -> AG.run_command(sys, :nope),      # refused before the arguments are looked at
+                 "start_job!" => () -> AG.start_job!(r, :count, () -> nothing))
         @test AG._on_body_thread() && fetch(@async AG._on_body_thread())
-        for (what, f) in pairs(calls)
+        for (what, f) in calls
             # a spawned task is never sticky: whether it runs on another thread or on thread 1, it is refused
             e = fetch(Threads.@spawn caught(f))
-            @test e isa AG.OffThread && e.what == string(what)
+            @test e isa AG.OffThread && e.what == what
             # a task on thread 1 that could move at its next yield
             e = unsticky(() -> caught(f))
-            @test e isa AG.OffThread && e.what == string(what)
-            # a task that is on another thread, where the process has one
+            @test e isa AG.OffThread && e.what == what
+            # a task on another thread, non-sticky and sticky, where the process has one
             off = off_thread1(() -> caught(f))
             off === nothing || @test off[1] != 1 && off[2] isa AG.OffThread
+            st = sticky_off_thread1(() -> caught(f))
+            st === nothing || @test st[1] != 1 && st[2] && st[3] isa AG.OffThread
         end
         @test isempty(log.events) && r.gen == 0 && !r.busy[]       # nothing logged, no job started
-        # a dry run is a pure plan: allowed anywhere
-        @test fetch(Threads.@spawn AG.run_command(sys, :count; dry_run=true, k=1)) isa AG.CommandPlan
-        @test AG.run_command(sys, :count; k=1) == 1                 # and on the body thread, the real one runs
+        @test AG.run_command(sys, :count; k=1) == 1                 # on the body thread, the same call runs
+    end
+
+    @testset "The body thread: OffThread off thread 1 and in a non-sticky task (own run_command)" begin
+        sys = AF.ownscope()
+        AG.request_abort!(sys)                                      # a pending abort, which a refusal must keep
+        calls = (() -> AG.run_command(sys, :nudge), () -> AG.run_command(sys, :steps; n=1),
+                 () -> AG.run_command(sys, :abort))
+        for f in calls
+            e = fetch(Threads.@spawn caught(f))
+            @test e isa AG.OffThread && e.what == "run_command"
+            @test unsticky(() -> caught(f)) isa AG.OffThread
+            off = off_thread1(() -> caught(f))
+            off === nothing || @test off[1] != 1 && off[2] isa AG.OffThread
+            st = sticky_off_thread1(() -> caught(f))
+            st === nothing || @test st[1] != 1 && st[2] && st[3] isa AG.OffThread
+        end
+        @test sys.steps == 0 && AG.running_command(sys) === nothing && isempty(AG.event_log(sys).events)
+        @test AG.abort_flags(sys).abort[]                           # kept: no refused call claimed the slot
+        AG.abort_flags(sys).abort[] = false
+        @test AG.run_command(sys, :steps; n=1) === nothing && sys.steps == 1    # on the body thread, it runs
     end
 
     @testset "request_abort! from another thread beside logging on thread 1" begin
@@ -365,7 +589,6 @@ end
         p = AG.CommandPlan(; command=:laser_on, moves=["light on", "camera: one frame"], emits=true)
         q = AG.CommandPlan(; command=:laser_on, moves=["light on at 5 mW"], emits=true)
         r = AG.CommandPlan(; command=:move, args=Dict(:xy => (1.0, 2.0)))
-        msg(e) = sprint(showerror, e)
         @test msg(AG.ConfirmationRequired(:laser_on, p)) ==
               "command :laser_on needs the operator's confirmation (dry-run, then confirmed=Confirmation(by, plan)); plan: light on; camera: one frame"
         @test msg(AG.ConfirmationMismatch(:laser_on, p, q)) ==
@@ -413,24 +636,58 @@ end
         r = AG.CommandRunner()
         @test !r.busy[] && r.gen == 0 && r.name === :none && r.task === nothing && !r.closed
         seen = Bool[]
-        parentmodule(AG.Observable).on(b -> push!(seen, b), r.busy)   # Observables.on
+        f = Obs.on(b -> push!(seen, b), r.busy)
         go = Base.Event()
         t = AG.start_job!(r, :first, () -> (wait(go); :one))
         @test t isa Task && r.busy[] && r.name === :first && r.gen == 1 && r.task === t
         @test AG.start_job!(r, :second, () -> :two) === :busy && r.gen == 1
         notify(go)
         @test fetch(t) === :one && !r.busy[] && seen == [true, false]
+        Obs.off(f)
         # a job that throws is logged, never rethrown, and frees the slot
         @test_logs (:error, "job failed") begin
             t = AG.start_job!(r, :boom, () -> error("simulated failure"))
             wait(t)
         end
         @test !r.busy[] && r.gen == 2 && !istaskfailed(t)
+
+        # a listener that throws as a job starts rolls the start back
+        f = Obs.on(b -> b && error("surface closed"), r.busy)
+        before = (r.gen, r.name, r.task)
+        e = caught(() -> AG.start_job!(r, :refused, () -> :x))
+        @test e isa ErrorException && msg(e) == "surface closed"
+        @test !r.busy[] && (r.gen, r.name, r.task) == before
+        Obs.off(f)
+        t = AG.start_job!(r, :after, () -> :after)
+        @test t isa Task && fetch(t) === :after && r.gen == 3
+        # a listener that throws as a job ends is logged, and cannot keep the slot busy
+        f = Obs.on(b -> b || error("surface closed"), r.busy)
+        @test_logs (:error, "a busy listener failed") begin
+            t = AG.start_job!(r, :ends, () -> :ends)
+            wait(t)
+        end
+        @test fetch(t) === :ends && !r.busy[] && !istaskfailed(t)
+        Obs.off(f)
+        # start_job! returns its own job's task, whatever a listener starts meanwhile
+        started, second = Ref(false), Ref{Any}(nothing)
+        f = Obs.on(r.busy) do b
+            if !b && !started[]
+                started[] = true
+                second[] = AG.start_job!(r, :second, () -> :two)
+            end
+        end
+        t = AG.start_job!(r, :first, () -> :one)
+        @test fetch(t) === :one
+        @test second[] isa Task && second[] !== t && fetch(second[]) === :two
+        Obs.off(f)
+
         r.closed = true
-        @test AG.start_job!(r, :late, () -> :x) === :closed && r.gen == 2
+        @test AG.start_job!(r, :late, () -> :x) === :closed
 
         j = AG.JobRecord(; id=1, name=:scan, args=Dict(:n => 3))
         @test j.state === :running && isnan(j.t1) && j.message == "" && j.args isa Dict{Symbol,Any} && j.t0 <= time()
         @test AG.JobRecord(1, :scan, Dict{Symbol,Any}(), 0.0, 1.0, :done, "").state === :done
     end
 end
+
+end # module AgentCommandsTests

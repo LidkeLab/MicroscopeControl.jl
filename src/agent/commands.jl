@@ -8,8 +8,12 @@
 
 What a command would do, made by its `plan` function without touching hardware. `moves` are human-readable lines of
 what changes; `emits` says whether light leaves the instrument, in the instrument's own judgment (the layer reads
-light only from this flag and infers nothing from device types, powers or names). `needs_confirmation` is set by
-[`run_command`](@ref) from the command's confirm rule; a plan function leaves it `false`.
+light only from this flag and infers nothing from device types, powers or names).
+
+A plan function returns `CommandPlan(; command=<its own name>, moves, emits)`. [`run_command`](@ref) then makes the
+plan it shows and binds from that: `command` and `args` from the request (the converted arguments `execute`
+receives), `needs_confirmation` from the command's confirm rule, and the arguments and moves copied, so nothing a
+caller holds can change a plan afterwards. A plan function that names another command is refused.
 
 A [`Confirmation`](@ref) binds the plan it was given, so `moves` may quote the state a command starts from (a stage
 position), which makes a confirmation stale once that state changes, but never a measured or time-varying value:
@@ -24,23 +28,30 @@ struct CommandPlan
 end
 CommandPlan(; command::Symbol, args::AbstractDict=Dict{Symbol,Any}(), moves::AbstractVector=String[],
         emits::Bool=false, needs_confirmation::Bool=false) =
-    CommandPlan(command, Dict{Symbol,Any}(args), String[string(m) for m in moves], emits, needs_confirmation)
+    CommandPlan(command, Dict{Symbol,Any}(deepcopy(args)), String[string(m) for m in moves], emits, needs_confirmation)
+
+"A copy of `p` that shares no mutable part with it."
+_snapshot(p::CommandPlan) = CommandPlan(p.command, deepcopy(p.args), copy(p.moves), p.emits, p.needs_confirmation)
 
 """
     Confirmation(by, plan)
     Confirmation(; by, plan)
 
-A person's confirmation of one plan: who (`by`), when (`at`, set at construction) and the [`CommandPlan`](@ref)
-they were shown, from a dry run. Pass it as `run_command(sys, name; confirmed=c, args...)`: the command runs only
-if the plan made now names the same command, with the same arguments, moves and emits flag
+A person's confirmation of one plan: who (`by`), when (`at`, set at construction) and a copy of the
+[`CommandPlan`](@ref) they were shown, from a dry run; changing that plan object afterwards changes nothing here.
+Pass it as `run_command(sys, name; confirmed=c, args...)`: the command runs only if the plan made now names the same
+command, with the same arguments (the same types and values, at every level), moves and emits flag
 ([`ConfirmationMismatch`](@ref) otherwise), for confirm-class and free commands alike.
+
+A confirmation can be passed again while the plan stays the same, and `at` is a record, never checked: a caller that
+must confirm once per run builds one per run.
 """
 struct Confirmation
     by::String
     at::DateTime
     plan::CommandPlan
 end
-Confirmation(by::AbstractString, plan::CommandPlan) = Confirmation(String(by), Dates.now(), plan)
+Confirmation(by::AbstractString, plan::CommandPlan) = Confirmation(String(by), Dates.now(), _snapshot(plan))
 Confirmation(; by::AbstractString, plan::CommandPlan) = Confirmation(by, plan)
 
 """
@@ -48,7 +59,8 @@ Confirmation(; by::AbstractString, plan::CommandPlan) = Confirmation(by, plan)
     CommandArg(; name, type, doc="")
 
 One declared keyword argument of a command: its `name`, the `type` a given value must convert to by
-[`convert_arg`](@ref), and a line of `doc` for [`describe_commands`](@ref).
+[`convert_arg`](@ref), and a line of `doc` for [`describe_commands`](@ref). `dry_run` and `confirmed` are
+[`run_command`](@ref)'s own keywords, so no command may declare them.
 """
 struct CommandArg
     name::Symbol
@@ -64,13 +76,16 @@ One command of an instrument.
 
 - `confirm`: `true` (confirm-class: it runs only with a person's [`Confirmation`](@ref)), `false` (free), or a
   function `(sys, args) -> Bool`, which then needs `confirm_rule`, the condition in words.
-- `plan(sys, args)` returns the [`CommandPlan`](@ref). It is pure: no device I/O, and it never yields.
+- `plan(sys, args)` returns the [`CommandPlan`](@ref), naming this command. It is pure: no device I/O, and it never
+  yields.
+- `confirm` and `plan` run at every call, dry runs included, on the body thread: they must have no side effects.
 - `execute(sys, args)` does the work and returns its result. A long command calls [`check_abort`](@ref) at its
-  checkpoints, and before every step that turns light on.
+  checkpoints, and immediately before every step that turns light on.
 - `serialized=false` only for what must run while another command runs (an abort, the grant, a read). It runs past
   the one-command rule, so its plan may never emit ([`check_stopped`](@ref)).
 
-Usually made by [`register_command!`](@ref).
+An argument may not be named `dry_run` or `confirmed` (`ArgumentError`). Usually made by
+[`register_command!`](@ref).
 """
 struct Command
     name::Symbol
@@ -85,6 +100,10 @@ end
 function Command(; name::Symbol, args::AbstractVector{CommandArg}=CommandArg[], doc::AbstractString,
         confirm::Union{Bool,Function}, confirm_rule::Union{Nothing,AbstractString}=nothing,
         plan::Function, execute::Function, serialized::Bool=true)
+    for a in args
+        a.name in (:dry_run, :confirmed) &&
+            throw(ArgumentError("command :$name: an argument may not be named :$(a.name), a keyword of run_command"))
+    end
     if confirm isa Bool
         c = confirm
         rule, f = (c ? "always" : "never"), ((sys, a) -> c)
@@ -99,15 +118,16 @@ end
     CommandTable()
 
 One instrument's commands by name: a `Dict{Symbol,Command}` the instrument's package owns (one `const` table, filled
-at load time by [`register_command!`](@ref)) and its system holds.
+at load time by [`register_command!`](@ref)) and its system holds. Each command is held under its own name;
+[`run_command`](@ref) refuses one held under another.
 """
 const CommandTable = Dict{Symbol,Command}
 
 """
     register_command!(table, name, args, doc, confirm, plan, execute; confirm_rule=nothing, serialized=true) -> Command
 
-Add command `name` to `table`, replacing one of the same name. The arguments are those of [`Command`](@ref)'s
-keyword constructor.
+Add command `name` to `table`, under its own name, replacing one of the same name. The arguments are those of
+[`Command`](@ref)'s keyword constructor.
 """
 function register_command!(table::CommandTable, name::Symbol, args::Vector{CommandArg}, doc::AbstractString,
         confirm::Union{Bool,Function}, plan::Function, execute::Function;
@@ -227,7 +247,7 @@ Base.showerror(io::IO, e::ConfirmationRequired) =
         join(e.plan.moves, "; "))
 function Base.showerror(io::IO, e::ConfirmationMismatch)
     c = e.confirmed
-    if c.command !== e.command || c.args != e.planned.args
+    if c.command !== e.command || !_same_value(c.args, e.planned.args)
         print(io, "the confirmation is for :$(c.command) with $(c.args), not this call to :$(e.command)")
     else
         print(io, "the plan of :$(e.command) changed since it was confirmed; now: ", join(e.planned.moves, "; "),
@@ -353,7 +373,7 @@ heartbeat_tick!(sys::AbstractSystem)::Nothing = nothing
     is_aborted(sys, x) -> Bool
 
 Whether a command's result or exception `x` means it was aborted. Default: `x isa Aborted`; a system whose commands
-report an abort otherwise adds a method.
+report an abort otherwise (a result value) adds a method. Either way an aborted command is made safe.
 """
 is_aborted(sys::AbstractSystem, x)::Bool = x isa Aborted
 
@@ -361,11 +381,12 @@ is_aborted(sys::AbstractSystem, x)::Bool = x isa Aborted
     make_safe!(sys)
 
 Make sure no light leaves the instrument. Required: the fallback throws. The layer's [`run_command`](@ref) calls it
-on the body thread after an aborted command; the instrument's body also calls it at every close and failed boot,
-and from any thread at STOP. It must work in any state (before `initialize`, after `shutdown`, during a command).
-Called off the body thread, it acts through a channel no command holds across a yield or a blocking call (a
-shutter line of its own, a separate device handle), logs nothing, is idempotent and safe to run beside itself, and
-returns promptly.
+on the body thread whenever a serialized command ends abnormally: by any exception (an abort, or a failure such as a
+camera timeout after a light came on) or by a result [`is_aborted`](@ref) reports, before that end is logged. The
+instrument's body also calls it at every close and failed boot, and from any thread at STOP. It must work in any
+state (before `initialize`, after `shutdown`, during a command). Called off the body thread, it acts through a
+channel no command holds across a yield or a blocking call (a shutter line of its own, a separate device handle),
+logs nothing, is idempotent and safe to run beside itself, and returns promptly.
 """
 make_safe!(sys::AbstractSystem) = error("make_safe! not implemented for $(typeof(sys))")
 
@@ -376,7 +397,8 @@ make_safe!(sys::AbstractSystem) = error("make_safe! not implemented for $(typeof
 
 Convert a given argument value `v` to a command argument's declared type `T`, by a closed rule: a value that is
 already a `T` stays; a tuple or vector converts element by element to a `Tuple` or `AbstractVector` type; an `Int`
-or `Float64` converts to an `AbstractFloat` type. A `Bool` converts only to `Bool` and `Any`, never to a number.
+or `Float64` converts to an `AbstractFloat` type. A `Bool` converts only to `Bool` and `Any`, never to a number, and
+the same holds for every element of a tuple or array at every level, whether it converts or is already a `T`.
 Anything else throws `ArgumentError`.
 
 Extensible, for an instrument's own argument types: add a method for the type and the value type it takes, such as
@@ -384,7 +406,7 @@ Extensible, for an instrument's own argument types: add a method for the type an
 `Bool` rule). A method does no I/O: resolve a reference to a file or a device inside the command's `execute`.
 """
 convert_arg(::Type{T}, v::Bool) where {T} = (T === Bool || T === Any) ? v : throw(ArgumentError("a Bool is not a $T"))
-convert_arg(::Type{T}, v) where {T} = v isa T ? v : _convert_arg(T, v)
+convert_arg(::Type{T}, v) where {T} = v isa T ? _bools_fit(T, v) : _convert_arg(T, v)
 function _convert_arg(::Type{T}, v::Union{Tuple,AbstractVector}) where {T<:Tuple}
     n = fieldcount(T)
     length(v) == n || throw(ArgumentError("expected $n values, got $(length(v))"))
@@ -393,6 +415,24 @@ end
 _convert_arg(::Type{T}, v::Union{Tuple,AbstractVector}) where {T<:AbstractVector} = T([convert_arg(eltype(T), x) for x in v])
 _convert_arg(::Type{T}, v::Union{Int,Float64}) where {T<:AbstractFloat} = T(v)
 _convert_arg(::Type{T}, v) where {T} = throw(ArgumentError("a $(typeof(v)) is not a $T"))
+
+# The Bool rule for a value that is already a `T`: every Bool element, at every level, must sit where `T` declares
+# `Bool` or `Any`.
+_bools_fit(::Type{T}, v) where {T} = v
+function _bools_fit(::Type{T}, v::Union{Tuple,AbstractArray}) where {T}
+    for (k, x) in enumerate(v)
+        E = _element_type(T, k)
+        if x isa Bool
+            (E === Bool || E === Any) || throw(ArgumentError("a Bool is not a $E"))
+        else
+            _bools_fit(E, x)
+        end
+    end
+    return v
+end
+_element_type(::Type{T}, k::Int) where {T<:Tuple} = T isa DataType ? fieldtype(T, k) : Any
+_element_type(::Type{T}, k::Int) where {T<:AbstractArray} = eltype(T)
+_element_type(::Type, k::Int) = Any
 
 function _check_args(c::Command, kwargs)::Dict{Symbol,Any}
     given = Dict{Symbol,Any}(kwargs)
@@ -403,7 +443,7 @@ function _check_args(c::Command, kwargs)::Dict{Symbol,Any}
     args = Dict{Symbol,Any}()
     for a in c.args
         args[a.name] = try
-            convert_arg(a.type, given[a.name])
+            deepcopy(convert_arg(a.type, given[a.name]))   # a copy: nothing the caller holds reaches execute
         catch e
             throw(ArgError(:bad_args, "$(a.name) must be $(a.type): $(_first_line(e))"))
         end
@@ -411,18 +451,38 @@ function _check_args(c::Command, kwargs)::Dict{Symbol,Any}
     return args
 end
 
+# The plan the layer shows and binds: the command and the converted arguments from the request, the moves and emits
+# flag from the plan function, all copied.
 function _planned(table::CommandTable, sys, name::Symbol, kwargs)
     c = get(table, name, nothing)
     c === nothing && throw(ArgError(:unknown_command, string(name)))
+    c.name === name || throw(ArgumentError("the table holds command :$(c.name) under the name :$name"))
     args = _check_args(c, kwargs)
     needs = c.confirm(sys, args)::Bool
     p = c.plan(sys, args)::CommandPlan
-    return c, args, CommandPlan(p.command, p.args, p.moves, p.emits, needs)
+    p.command === name || throw(ArgumentError("the plan function of :$name returned a plan for :$(p.command)"))
+    return c, args, CommandPlan(name, deepcopy(args), copy(p.moves), p.emits, needs)
 end
+
+"Whether `a` and `b` are the same value of the same type at every level: `true` is not `1`, nor `0.0` `-0.0`."
+_same_value(a, b) = typeof(a) === typeof(b) && _same_typed(a, b)
+_same_typed(a, b) = isequal(a, b)
+_same_typed(a::Tuple, b) = all(_same_value(x, y) for (x, y) in zip(a, b))
+_same_typed(a::NamedTuple, b) = all(_same_value(x, y) for (x, y) in zip(values(a), values(b)))
+_same_typed(a::AbstractArray, b) = size(a) == size(b) && all(_same_value(x, y) for (x, y) in zip(a, b))
+function _same_typed(a::AbstractDict, b)
+    length(a) == length(b) || return false
+    for (k, v) in a
+        k2 = getkey(b, k, _NO_KEY)
+        (k2 !== _NO_KEY && _same_value(k, k2) && _same_value(v, b[k2])) || return false
+    end
+    return true
+end
+const _NO_KEY = gensym("no key")
 
 "A confirmation binds the requested command, its arguments, its moves and its emits flag as they are now."
 _same_plan(name::Symbol, a::CommandPlan, b::CommandPlan)::Bool =
-    a.command === name && b.command === name && a.args == b.args && a.moves == b.moves && a.emits == b.emits
+    a.command === name && b.command === name && _same_value(a.args, b.args) && a.moves == b.moves && a.emits === b.emits
 
 # ---------------------------------------------------------------- run_command
 
@@ -430,57 +490,67 @@ _same_plan(name::Symbol, a::CommandPlan, b::CommandPlan)::Bool =
     run_command(sys, name::Symbol; dry_run=false, confirmed=nothing, args...)
 
 Run command `name` of the system's table with keyword arguments `args`: exactly the command's declared arguments,
-each converted by [`convert_arg`](@ref) ([`ArgError`](@ref) otherwise).
+each converted by [`convert_arg`](@ref) ([`ArgError`](@ref) otherwise) and copied. Body thread only, dry runs
+included, checked first ([`OffThread`](@ref)): plan and confirm functions read the instrument's state, so they never
+run beside a command on another thread. A handler on another thread hops to the body thread first.
 
-- `dry_run=true` returns the [`CommandPlan`](@ref), with `needs_confirmation` set, and does nothing else. It runs on
-  any thread.
-- Otherwise it runs on the body thread only ([`OffThread`](@ref)), and refuses, logging `:command_refused`: a
-  confirm-class plan without `confirmed` ([`ConfirmationRequired`](@ref)); any `confirmed` that does not bind the
-  plan as it is now ([`ConfirmationMismatch`](@ref)); what [`check_stopped`](@ref) forbids (an unserialized command
-  that emits, and while STOP is latched everything but `:abort`, the grant turning off and reads: [`Stopped`](@ref));
-  a serialized command while another runs ([`CommandBusy`](@ref)).
-- A serialized command clears a stale abort request as it starts (logged `:abort_ignored`), runs, and logs
-  `:command_start`, then `:command_done`, `:command_aborted` (after [`make_safe!`](@ref)) or `:command_failed`, and
-  returns `execute`'s result or rethrows its error. An abort that arrives after its last checkpoint is logged
-  `:abort_ignored` and cleared. An unserialized command runs at once, beside any other.
+- `dry_run=true` returns the [`CommandPlan`](@ref), with `needs_confirmation` set, and does nothing else.
+- Otherwise it refuses, logging `:command_refused`, in this order: what [`check_stopped`](@ref) forbids (an
+  unserialized command that emits, and while STOP is latched everything but `:abort`, the grant turning off and
+  reads: [`Stopped`](@ref)), so nothing asks for a confirmation of a command that cannot run; a confirm-class plan
+  without `confirmed` ([`ConfirmationRequired`](@ref)); any `confirmed` that does not bind the plan as it is now
+  ([`ConfirmationMismatch`](@ref)); a serialized command while another runs ([`CommandBusy`](@ref)).
+- A serialized command clears an abort requested before it was claimed (stale; logged `:abort_ignored`), then
+  publishes itself as running, so an abort aimed at it is never cleared. It logs `:command_start`, runs, and ends
+  `:command_done`; or, ending by any exception or by an aborted result ([`is_aborted`](@ref)), runs
+  [`make_safe!`](@ref) (a failure there is logged `:make_safe_failed`) and then logs `:command_aborted` or
+  `:command_failed`. It returns `execute`'s result or rethrows its error. An abort that arrives after its last
+  checkpoint is logged `:abort_ignored` and cleared.
+- An unserialized command runs at once, beside any other, and never calls `make_safe!` (it cannot emit, and the
+  command beside it may be lighting the sample).
+- A failure to write the event log is reported with `@error` and never stops the command, its abort or its
+  `make_safe!`.
 
 This method serves a system that holds a [`CommandCore`](@ref). A system with its own `run_command` adds a method
-for its type; that method calls `check_stopped(sys, c, args, plan)` before every non-dry command, never clears the
-STOP latch, clears `abort` when it claims a serialized command and when that command ends, and its commands call
-[`check_abort`](@ref) at their checkpoints.
+for its type; that method calls `check_stopped(sys, c, args, plan)` before every non-dry command (which also
+enforces the thread rule) and before asking for a confirmation, binds confirmations as above, never clears the STOP
+latch, clears `abort` before it publishes a serialized command and when that command ends, runs `make_safe!` on
+every abnormal end, and its commands call [`check_abort`](@ref) at their checkpoints.
 """
 function run_command(sys::AbstractSystem, name::Symbol; dry_run::Bool=false,
         confirmed::Union{Nothing,Confirmation}=nothing, kwargs...)
+    _on_thread1("run_command")                    # first, dry runs too: nothing of the instrument's runs elsewhere
     core = command_core(sys)
     c, args, plan = _planned(core.table, sys, name, kwargs)
     dry_run && return plan
-    _on_thread1("run_command")
+    try
+        check_stopped(sys, c, args, plan)         # before any confirmation is asked for
+    catch e
+        _log!(core.events, :command_refused, "$name: $(_first_line(e))")
+        rethrow()
+    end
     if confirmed !== nothing                      # every confirmed plan is bound, free ones too
         if !_same_plan(name, confirmed.plan, plan)
-            log_event!(core.events, :command_refused, "$name: the confirmation does not match the plan now")
+            _log!(core.events, :command_refused, "$name: the confirmation does not match the plan now")
             throw(ConfirmationMismatch(name, confirmed.plan, plan))
         end
     elseif plan.needs_confirmation
-        log_event!(core.events, :command_refused, "$name: confirmation required")
+        _log!(core.events, :command_refused, "$name: confirmation required")
         throw(ConfirmationRequired(name, plan))
     end
     who = confirmed === nothing ? "" : " confirmed by $(confirmed.by) at $(confirmed.at)"
-    # Nothing from entry to `core.running = name` may yield: plan and confirm functions do no I/O.
-    try
-        check_stopped(sys, c, args, plan)         # the STOP latch and the unserialized rule
-    catch e
-        log_event!(core.events, :command_refused, "$name: $(_first_line(e))")
-        rethrow()
-    end
     c.serialized || return _execute(sys, core, c, args, who)
     if core.running !== nothing
-        log_event!(core.events, :command_refused, "$name: busy running :$(core.running)")
+        _log!(core.events, :command_refused, "$name: busy running :$(core.running)")
         throw(CommandBusy(name, core.running))
     end
+    # Nothing from entry to here yields: plan and confirm functions do no I/O. Clear a stale abort BEFORE publishing
+    # the command, so an abort that arrives once it is published is kept for its first checkpoint.
+    stale = Threads.atomic_xchg!(core.flags.abort, false)
     core.running = name
     aborted = false
     try
-        Threads.atomic_xchg!(core.flags.abort, false) && log_event!(core.events, :abort_ignored, "stale, nothing was running")
+        stale && _log!(core.events, :abort_ignored, "stale, nothing was running")
         result = _execute(sys, core, c, args, who)
         aborted = is_aborted(sys, result)
         return result
@@ -488,35 +558,40 @@ function run_command(sys::AbstractSystem, name::Symbol; dry_run::Bool=false,
         aborted = is_aborted(sys, e)
         rethrow()
     finally
-        try
-            Threads.atomic_xchg!(core.flags.abort, false) && !aborted &&
-                log_event!(core.events, :abort_ignored, "arrived after :$name's last checkpoint")
-        finally
-            core.flags.abort[] = false
-            core.running = nothing
-        end
+        late = Threads.atomic_xchg!(core.flags.abort, false)
+        core.running = nothing
+        late && !aborted && _log!(core.events, :abort_ignored, "arrived after :$name's last checkpoint")
     end
 end
 
 function _execute(sys, core::CommandCore, c::Command, args::Dict{Symbol,Any}, who::String)
-    log_event!(core.events, :command_start, string(c.name, " ", args, who))
-    try
-        result = c.execute(sys, args)
-        log_event!(core.events, is_aborted(sys, result) ? :command_aborted : :command_done, string(c.name))
-        return result
+    _log!(core.events, :command_start, string(c.name, " ", args, who))
+    result = try
+        c.execute(sys, args)
     catch e
-        if is_aborted(sys, e)
-            try
-                make_safe!(sys)
-            catch e2
-                log_event!(core.events, :make_safe_failed, string(c.name, ": ", _first_line(e2)))
-            end
-            log_event!(core.events, :command_aborted, string(c.name))
-        else
-            log_event!(core.events, :command_failed, string(c.name, ": ", sprint(showerror, e)))
-        end
+        aborted = is_aborted(sys, e)
+        c.serialized && _make_safe!(sys, core, c)    # every abnormal end: a failure after a light came on too
+        _log!(core.events, aborted ? :command_aborted : :command_failed,
+            aborted ? string(c.name) : string(c.name, ": ", sprint(showerror, e)))
         rethrow()
     end
+    if is_aborted(sys, result)
+        c.serialized && _make_safe!(sys, core, c)
+        _log!(core.events, :command_aborted, string(c.name))
+    else
+        _log!(core.events, :command_done, string(c.name))
+    end
+    return result
+end
+
+"`make_safe!(sys)`, guarded: a throw is logged `:make_safe_failed` and never replaces the command's own end."
+function _make_safe!(sys, core::CommandCore, c::Command)::Nothing
+    try
+        make_safe!(sys)
+    catch e
+        _log!(core.events, :make_safe_failed, string(c.name, ": ", _first_line(e)))
+    end
+    return nothing
 end
 
 # ---------------------------------------------------------------- abort, STOP
@@ -540,31 +615,38 @@ check_abort(sys::AbstractSystem)::Nothing = (f = abort_flags(sys); (f.abort[] ||
 """
     check_stopped(sys, c::Command, args, plan) -> nothing
 
-What may run, checked before any non-dry command: the layer's [`run_command`](@ref) calls it, and a system with its
-own `run_command` calls it the same way. An unserialized command runs beside another and past the one-command rule,
-so its plan may never emit (`ArgumentError`, always). While STOP is latched ([`Stopped`](@ref)): no serialized
-command, and no unserialized one but `:abort`, the grant turning off (`:agent_may_act` with `on=false`), and a read
-(a plan with no moves).
+What may run, checked before any non-dry command and before a confirmation is asked for: the layer's
+[`run_command`](@ref) calls it, and a system with its own `run_command` calls it the same way, so both get the same
+rules.
+
+- The body thread only ([`OffThread`](@ref)).
+- An unserialized command runs beside another and past the one-command rule, so its plan may never emit
+  (`ArgumentError`, always).
+- While STOP is latched ([`Stopped`](@ref)): no serialized command; and of the unserialized ones only `:abort`, the
+  grant turning off (`:agent_may_act` with `on=false`; with `on=true` it is refused whatever its plan), and a read (a
+  plan with no moves).
 """
 function check_stopped(sys::AbstractSystem, c::Command, args::AbstractDict, plan::CommandPlan)::Nothing
+    _on_thread1("run_command")
     !c.serialized && plan.emits &&
         throw(ArgumentError(":$(c.name) is unserialized but its plan emits; register it serialized"))
     abort_flags(sys).stopped[] || return nothing
     c.serialized && throw(Stopped(c.name))
-    (c.name === :abort || (c.name === :agent_may_act && get(args, :on, true) === false) || isempty(plan.moves)) ||
-        throw(Stopped(c.name))
+    c.name === :abort && return nothing
+    c.name === :agent_may_act && return (get(args, :on, nothing) === false ? nothing : throw(Stopped(c.name)))
+    isempty(plan.moves) || throw(Stopped(c.name))
     return nothing
 end
 
 # ---------------------------------------------------------------- the layer's own commands
 
-"The execute of the layer's `:abort`: `on_abort(sys)`, then nothing (so a body can tell it is the layer's)."
+"The execute of the layer's `:abort`: `on_abort(sys)` first, then the log (so a body can tell it is the layer's)."
 struct _AbortExecute <: Function
     on_abort::Function
 end
 function (x::_AbortExecute)(sys, a)
-    x.on_abort(sys)
-    log_event!(event_log(sys), :abort_requested, string(something(running_command(sys), :none)))
+    x.on_abort(sys)                               # first: no failure to log can keep the abort from the command
+    _log!(event_log(sys), :abort_requested, string(something(running_command(sys), :none)))
     return nothing
 end
 
@@ -572,7 +654,8 @@ end
     register_abort_command!(table; on_abort=request_abort!, doc=...) -> Command
 
 Register the layer's `:abort`: no arguments, free and unserialized, so it runs beside the command it aborts and
-while STOP is latched. It calls `on_abort(sys)` and logs `:abort_requested`, naming the running command.
+while STOP is latched. It calls `on_abort(sys)` first, then logs `:abort_requested`, naming the running command; a
+failure to log is reported with `@error` and never keeps the abort from the command.
 """
 function register_abort_command!(table::CommandTable; on_abort::Function=request_abort!,
         doc::AbstractString="Abort the running command at its next checkpoint. Always free, never refused.")::Command

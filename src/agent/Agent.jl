@@ -18,14 +18,15 @@ confirmed and run, one serialized command at a time, with an abort and a STOP la
 
 A system takes part in one of two ways (the system contract): it holds a [`CommandCore`](@ref) and implements
 [`command_core`](@ref), and this layer's `run_command` serves it; or it has its own `run_command` method and
-implements [`abort_flags`](@ref), [`command_table`](@ref), [`event_log`](@ref) and [`running_command`](@ref). Either
-way it implements [`make_safe!`](@ref). Extend the contract by qualified definitions
+implements [`abort_flags`](@ref), [`command_table`](@ref), [`event_log`](@ref) and [`running_command`](@ref), and
+calls [`check_stopped`](@ref) before every command it runs. Either way it implements [`make_safe!`](@ref), which runs
+after every abnormal end of a serialized command. Extend the contract by qualified definitions
 (`MicroscopeControl.Agent.make_safe!(s::MySystem) = ...`): an unqualified one defines a new local function that the
 layer never calls.
 
-The body thread is thread 1 in a sticky task (the main task, an `@async` task, a `Timer` callback). A non-dry
-`run_command`, `start_job!` and `log_event!` run only there and throw [`OffThread`](@ref) anywhere else, including
-a `Threads.@spawn` task that happens to run on thread 1, since it can move at its next yield.
+The body thread is thread 1 in a sticky task (the main task, an `@async` task, a `Timer` callback). `run_command`
+(dry runs too), `check_stopped`, `start_job!` and `log_event!` run only there and throw [`OffThread`](@ref) anywhere
+else, including in a `Threads.@spawn` task that happens to run on thread 1, since it can move at its next yield.
 
 The module is public and not exported: `using MicroscopeControl` gains no name from it, and
 `using MicroscopeControl.Agent` brings in its exports.
