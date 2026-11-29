@@ -327,7 +327,8 @@ end
     end
 
     # The instrument-agent layer is a public submodule, not exported: `using MicroscopeControl` gains no name from
-    # it, its exports resolve beside MicroscopeControl's, and the system contract's required functions throw.
+    # it, its exports resolve beside MicroscopeControl's, the system contract's required functions throw, its hooks
+    # have defaults, and run_command is one path: the layer's one method, which no instrument extends.
     @testset "Agent layer" begin
         AG = MC.Agent
         @test Base.ispublic(MC, :Agent) && !Base.isexported(MC, :Agent)
@@ -338,11 +339,15 @@ end
         @test isempty(Test.detect_ambiguities(AG))
         sys = _ContractDummySystem()
         @test_throws "not implemented" AG.command_core(sys)
-        @test_throws "not implemented" AG.abort_flags(sys)              # through command_core: own run_command implements it
         @test_throws "not implemented" AG.make_safe!(sys)
+        @test_throws "not implemented" AG.run_command(sys, :x)     # every system holds a CommandCore
         @test AG.system_status(sys) == Dict{String,Any}() && isempty(AG.heartbeat_fields(sys))
         @test AG.heartbeat_tick!(sys) === nothing
         @test AG.is_aborted(sys, AG.Aborted()) && !AG.is_aborted(sys, :done)
+        c = AG.Command(; name=:x, doc="", confirm=false, plan=(s, a) -> AG.CommandPlan(; command=:x), execute=(s, a) -> 1)
+        @test AG.after_execute(sys, c, Dict{Symbol,Any}(), :result) === :result
+        @test length(methods(AG.run_command)) == 1
+        @test !any(n -> Base.ispublic(AG, n), (:abort_flags, :check_stopped, :AbortFlags))   # internal, not the contract
     end
 
     @testset "Stub throws" begin
