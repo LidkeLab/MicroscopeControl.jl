@@ -48,7 +48,8 @@ source, not observed. Hardware checks are owed at each instrument's repin.
   refused. An abort is part of the slot: `request_abort!` and the layer's `:abort` return the command they reached,
   the command's end takes the abort in one atomic step, and none is ever left for a later command; the `:abort`'s
   `on_abort` runs only for a command it reached, which keeps its slot until `on_abort` returns, and meanwhile an
-  unserialized command whose plan moves is refused (`AbortInFlight`). A serialized command that ends abnormally (any
+  unserialized command whose plan moves is refused (`AbortInFlight`); one already moving when an `on_abort` begins
+  ends `Aborted`, since the abort's action may have stopped it. A serialized command that ends abnormally (any
   exception, interrupts included, an aborted result, a classifier that throws, an abort or STOP that reached it) is
   made safe before its slot is freed, an aborted result reaches the caller, and a `make_safe!` that fails, or returns
   anything but `nothing`, latches STOP. Interrupts are deferred during the layer's own steps of a command's end, so

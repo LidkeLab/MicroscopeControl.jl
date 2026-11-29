@@ -247,7 +247,8 @@ mutable struct FocusScope <: MC.AbstractSystem
     lamp_fails::Threads.Atomic{Bool}         # the lamp does not answer: make_safe! reports it
     safe_interrupted::Threads.Atomic{Bool}   # make_safe! is interrupted before it acts
     classifier::Symbol                       # is_aborted: :full, :narrow (its own records only), :throws, :interrupts
-    after::Symbol                            # after_execute: :full, or :drops (returns nothing in place of the result)
+    after::Symbol                            # after_execute: :full, :drops (returns nothing in place of the result), or
+                                             # :interrupts (throws an InterruptException)
     classified_after_safe::Vector{Int}       # safe_calls at each is_aborted call
     lit_while_stopped::Threads.Atomic{Int}
 end
@@ -278,6 +279,7 @@ end
 # focusing and is then reported.
 function Agent.after_execute(s::FocusScope, c::Command, args, result)   # as the docs page writes it
     s.after === :drops && return nothing
+    s.after === :interrupts && throw(InterruptException())
     s.phase === :focusing || return result
     try
         check_abort(s)

@@ -1189,6 +1189,160 @@ const GOOD_ARG_TYPES = Any[Bool, Int, Float64, String, Symbol, Tuple{Float64,Flo
         MicroscopeControl.shutdown(sys)
     end
 
+    @testset "A returned Aborted keeps its classification; on_abort's records say what is known" begin
+        # execute returned the layer's Aborted, and an interrupt then ends the command in after_execute: made safe once,
+        # and recorded as the abort it is, with what ended it
+        t = copy(AF.FOCUS_COMMANDS)
+        AG.register_command!(t, :lit_aborted, AG.CommandArg[], "Laser on, then returns an Aborted.", true,
+            (s, a) -> AG.CommandPlan(; command=:lit_aborted, moves=["laser on"], emits=true),
+            (s, a) -> (AF.light_on!(s); AG.Aborted()))
+        fs = AF.focusscope(; table=t)
+        MicroscopeControl.initialize(fs)
+        fs.after = :interrupts
+        safe0, n = fs.safe_calls[], nevents(fs)
+        e = caught(() -> AG.run_command(fs, :lit_aborted; confirmed=confirmed(fs, :lit_aborted)))
+        @test e isa InterruptException && !AF.emitting(fs) && fs.safe_calls[] - safe0 == 1 && !AF.stopped(fs)
+        @test kinds_after(fs, n) == [:command_start, :command_aborted]
+        @test startswith(AG.event_log(fs).events[end].message, "lit_aborted: its result was aborted; then InterruptException")
+        fs.after = :full
+        AF.release!(fs)
+        MicroscopeControl.shutdown(fs)
+
+        # on_abort interrupted (as it was called or while it ran): the layer cannot tell whether it was entered, so
+        # STOP latches and the record says so, never that it threw
+        for (label, act, want) in (("interrupted", s -> throw(InterruptException()), InterruptException),
+                                   ("throw(nothing)", s -> throw(nothing), Nothing))
+            t2 = copy(AF.SIM_COMMANDS)
+            AG.register_abort_command!(t2; on_abort=act)
+            s2 = AF.simscope(; table=t2)
+            MicroscopeControl.initialize(s2)
+            r2 = AG.CommandRunner()
+            jt, g = held_job!(r2, s2, :scan; n=1000)
+            n = nevents(s2)
+            e = try
+                AG.run_command(s2, :abort)
+                :returned
+            catch err
+                err
+            end
+            @test (want === Nothing ? e === nothing : e isa want) && AF.stopped(s2)
+            msg = AG.event_log(s2).events[end].message
+            @test kinds_after(s2, n) == [:abort_requested, :command_failed]
+            @test label == "interrupted" ? occursin("was interrupted as it was called or while it ran (it may not have been entered)", msg) :
+                  occursin("on_abort threw: nothing", msg)
+            notify(g.go)
+            @test fetch(jt) isa AG.Aborted && AG.running_command(s2) === nothing
+            unlatch!(s2)
+            # a thrown nothing whose failure report is interrupted: the caller gets the interrupt
+            if label == "throw(nothing)"
+                jt, g = held_job!(r2, s2, :scan; n=1000)
+                e = with_failing_tee(s2, AtKindLogger(:command_failed, () -> throw(InterruptException()))) do
+                    caught(() -> AG.run_command(s2, :abort))
+                end
+                @test e isa InterruptException && AF.stopped(s2)
+                notify(g.go)
+                @test fetch(jt) isa AG.Aborted
+                unlatch!(s2)
+            end
+            MicroscopeControl.shutdown(s2)
+        end
+    end
+
+    @testset "A movement whose run overlaps an on_abort is treated as reached by it" begin
+        # an on_abort may act on a whole actuator (a stage stop stops every motion of that stage), so an unserialized
+        # movement whose run overlaps one, in either order, never ends with a success record
+        t = copy(AF.SIM_COMMANDS)
+        ab_in, ab_go = Ref(Base.Event()), Ref(Base.Event())
+        AG.register_abort_command!(t; on_abort=s -> (notify(ab_in[]); wait(ab_go[]); nothing))
+        mv_in, mv_go, fail = Ref(Base.Event()), Ref(Base.Event()), Ref(false)
+        AG.register_command!(t, :nudge_wait, AG.CommandArg[], "Stage x + 0.1, after a pause.", false,
+            (s, a) -> AG.CommandPlan(; command=:nudge_wait, moves=["stage x + 0.1"]),
+            function (s, a)
+                notify(mv_in[])
+                wait(mv_go[])
+                fail[] && error("simulated stage fault")
+                return AF._move!(s, s.stage.real_x + 0.1, s.stage.real_y)
+            end; serialized=false)
+        AG.register_command!(t, :peek_wait, AG.CommandArg[], "Where the stage is, after a pause.", false,
+            (s, a) -> AG.CommandPlan(; command=:peek_wait),
+            (s, a) -> (notify(mv_in[]); wait(mv_go[]); (s.stage.real_x, s.stage.real_y)); serialized=false)
+        fresh!() = (ab_in[] = Base.Event(); ab_go[] = Base.Event(); mv_in[] = Base.Event(); mv_go[] = Base.Event())
+        sys = AF.simscope(; table=t)
+        MicroscopeControl.initialize(sys)
+        r = AG.CommandRunner()
+        start_abort() = (at = @async AG.run_command(sys, :abort); waitfor(ab_in[]); at)
+
+        # the movement first: admitted and paused before its stage call, then an abort's on_abort begins; the movement
+        # ends while it is outstanding: Aborted, recorded as such, whatever execute returned
+        fresh!()
+        jt, g = held_job!(r, sys, :scan; n=1000)
+        mt = @async caught(() -> AG.run_command(sys, :nudge_wait))
+        waitfor(mv_in[])
+        at = start_abort()
+        notify(g.go)
+        @test fetch(jt) isa AG.Aborted
+        n = nevents(sys)
+        notify(mv_go[])
+        @test fetch(mt) isa AG.Aborted
+        @test kinds_after(sys, n) == [:command_aborted] &&
+              endswith(AG.event_log(sys).events[end].message, "an abort's on_abort ran while it moved, so it may have been stopped")
+        notify(ab_go[])
+        @test fetch(at) === :scan && AG.running_command(sys) === nothing && !AF.stopped(sys)
+        # ... and the on_abort begins and returns while the movement is paused: its run still overlapped one
+        fresh!()
+        jt, g = held_job!(r, sys, :scan; n=1000)
+        mt = @async caught(() -> AG.run_command(sys, :nudge_wait))
+        waitfor(mv_in[])
+        notify(ab_go[])                           # the on_abort returns at once
+        @test AG.run_command(sys, :abort) === :scan
+        notify(g.go)
+        @test fetch(jt) isa AG.Aborted && AG.running_command(sys) === nothing
+        notify(mv_go[])
+        @test fetch(mt) isa AG.Aborted && AG.event_log(sys).events[end].kind === :command_aborted
+        # ... and one whose execute throws during the overlap keeps its failure record, with the overlap noted
+        fresh!()
+        fail[] = true
+        jt, g = held_job!(r, sys, :scan; n=1000)
+        mt = @async caught(() -> AG.run_command(sys, :nudge_wait))
+        waitfor(mv_in[])
+        at = start_abort()
+        notify(g.go)
+        fetch(jt)
+        notify(mv_go[])
+        @test fetch(mt) isa ErrorException
+        @test AG.event_log(sys).events[end].kind === :command_failed &&
+              endswith(AG.event_log(sys).events[end].message, "(an abort's on_abort ran while it moved)")
+        notify(ab_go[])
+        fetch(at)
+        fail[] = false
+        # ... while a read paused across an on_abort ends as it did
+        fresh!()
+        jt, g = held_job!(r, sys, :scan; n=1000)
+        pt = @async caught(() -> AG.run_command(sys, :peek_wait))
+        waitfor(mv_in[])
+        at = start_abort()
+        notify(g.go)
+        fetch(jt)
+        notify(mv_go[])
+        @test fetch(pt) === nothing && AG.event_log(sys).events[end].kind === :command_done
+        notify(ab_go[])
+        fetch(at)
+
+        # the abort first: a movement is refused while the on_abort is outstanding, and one admitted after it returned
+        # runs and is done
+        fresh!()
+        jt, g = held_job!(r, sys, :scan; n=1000)
+        at = start_abort()
+        notify(g.go)
+        fetch(jt)
+        @test caught(() -> AG.run_command(sys, :nudge)) isa AG.AbortInFlight
+        notify(ab_go[])
+        fetch(at)
+        x0 = sys.stage.real_x
+        @test AG.run_command(sys, :nudge) == (x0 + 0.1, 0.0) && AG.event_log(sys).events[end].kind === :command_done
+        MicroscopeControl.shutdown(sys)
+    end
+
     @testset "The flags and the slot are sequentially consistent atomics" begin
         # a store and a later load of another location may pass each other under acquire and release (a
         # Threads.Atomic's orders): admission and STOP each store one and load the other, so both need seq_cst
