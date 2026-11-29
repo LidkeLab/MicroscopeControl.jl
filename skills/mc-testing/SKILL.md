@@ -79,7 +79,7 @@ Honestly, per device (executed):
   `move(s, 1.0, 2.0, 3.0)`), not the documented tuple; read `real_*`. No motion
   time, no range enforcement (`move(stage, 1e6, 0.0, 0.0)` succeeds), servo and
   drift flags are stored only. `home` zeroes `real_*` but not `targ_*`. Every
-  call `println`s a status line. `move` is `Float64`-only.
+  call logs a status line at `@debug` level, so nothing reaches stdout. `move` is `Float64`-only.
 - **SimLight.** (`modulator = nothing` by default, and it takes a modulator like the diode twin.) `setpower` writes `properties.power` with no clamp;
   `light_on`/`light_off` toggle `is_on`; `initialize` turns it **on**,
   `shutdown` off. 2-arg `light_on(light, power)` is a `MethodError` from 0.2.5
@@ -272,8 +272,8 @@ end
 For rollback, refused `set_state` during acquisition, a recorded missing child
 and an observable shutdown failure, run the `Bench` example in
 `mc-system-design` as a testset; it executed there with the outcomes tabulated.
-Silence the Sim stage's `println` chatter with `redirect_stdout(devnull) do ... end`
-if it bothers CI; it is not an error.
+The Sim stages write nothing to stdout; their status lines go through `@debug`, shown only
+when debug logging is enabled for `MicroscopeControl` (`JULIA_DEBUG=MicroscopeControl`).
 
 ## GUI smoke tests: possible for cameras and lights, not for Sim stages
 

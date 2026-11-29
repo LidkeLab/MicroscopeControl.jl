@@ -256,6 +256,9 @@ Answers to the camera and laser items in 0.2.6's "Known issues" are marked "Answ
 
 ### Changed
 
+- The simulated stages (`SimStage1d`, `SimStage2d`, `SimStage3d`) log their per-call status lines through `@debug` instead of
+  printing them, so a program built on simulated devices writes nothing to stdout or stderr. Set
+  `JULIA_DEBUG=MicroscopeControl` to see them. Checked on simulated devices.
 - Compat entries for the dependencies that had none: `TOML = "1"` (#86; TOML is 1.0.3 on Julia 1.13), `LibSerialPort = "0.5"` (#82) and
   `SHA = "0.7, 1"` (#77; SHA is a standard library, 0.7.0 on Julia 1.11 and 1.0.0 on 1.13, so a
   bound of `"0.7"` alone was ignored with a warning on 1.13).

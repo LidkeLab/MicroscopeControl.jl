@@ -97,6 +97,36 @@ lab_summary("Core") do
         shutdown(s1)
     end
 
+    @testset "Simulated devices write nothing to stdout or stderr" begin
+        function captured(f)
+            path = tempname()
+            open(path, "w") do io
+                redirect_stdout(io) do
+                    redirect_stderr(io) do
+                        f()
+                    end
+                end
+            end
+            out = read(path, String)
+            rm(path; force = true)
+            return out
+        end
+        s1, s2, s3 = SimStage1d(), SimStage2d(), SimStage3d()
+        out = captured() do
+            for (s, pos) in ((s1, (1.0,)), (s2, (1.0, 2.0)), (s3, (1.0, 2.0, 3.0)))
+                initialize(s)
+                move(s, pos...)
+                getposition(s)
+                getrange(s)
+                home(s)
+                stopmotion(s)
+                shutdown(s)
+            end
+            servo(s3, true, false, true)
+        end
+        @test out == ""
+    end
+
     @testset "Simulated Light Source" begin
         light = SimLight()
 
