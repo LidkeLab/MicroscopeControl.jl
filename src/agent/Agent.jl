@@ -26,7 +26,7 @@ The system contract: a system holds a [`CommandCore`](@ref) and implements [`com
 same core at every call, and [`make_safe!`](@ref). It changes what happens around its commands through hooks with
 defaults, dispatched on its type: [`after_execute`](@ref) and [`is_aborted`](@ref), besides
 [`system_status`](@ref), [`heartbeat_fields`](@ref) and [`heartbeat_tick!`](@ref). It defines no method of
-`run_command`, and no hook writes the core's flags or `running`: only the layer, and a person who clears STOP, do.
+`run_command`, and no hook writes the core's STOP latch or its slot: only the layer, and a person who clears STOP, do.
 The instrument's body, a later part of this layer, refuses a system with a method of `run_command` of its own or a
 core that changes between calls. Extend the contract by qualified definitions
 (`MicroscopeControl.Agent.make_safe!(s::MySystem) = ...`): an unqualified one defines a new local function that the

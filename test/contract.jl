@@ -349,7 +349,7 @@ end
         # MC's own methods only: this process loads no instrument. An instrument defines no method of run_command, and
         # the instrument's body, a later part of the layer, checks that per system when it attaches one.
         @test length(methods(AG.run_command)) == 1
-        @test !any(n -> Base.ispublic(AG, n), (:_abort_flags, :_check_stopped, :AbortFlags, :_Flag))   # internal
+        @test !any(n -> Base.ispublic(AG, n), (:_check_stopped, :StopLatch, :_Flag, :_Run, :_End, :_arm_abort!))   # internal
     end
 
     @testset "Stub throws" begin

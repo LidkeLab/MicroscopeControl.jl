@@ -29,10 +29,12 @@ end
 kinds_after(sys, n::Int) = [e.kind for e in AG.event_log(sys).events[n+1:end]]
 nevents(sys) = length(AG.event_log(sys).events)
 flags(sys) = AG.command_core(sys).flags
-"Latch STOP as the body's `stop!` does: both flags, then `make_safe!`."
-latch!(sys) = (f = flags(sys); f.stopped[] = true; f.abort[] = true; AG.make_safe!(sys); nothing)
+"Whether an abort has reached the serialized command in `sys`'s slot."
+armed(sys) = (core = AG.command_core(sys); r = @atomic core.run; r !== nothing && r.abort)
+"Latch STOP as the body's `stop!` does: the latch, an abort of what runs, then `make_safe!`."
+latch!(sys) = (flags(sys).stopped[] = true; AG.request_abort!(sys); AG.make_safe!(sys); nothing)
 "A person clears STOP and resets the inhibit."
-unlatch!(sys) = (f = flags(sys); f.stopped[] = false; f.abort[] = false; AF.release!(sys); nothing)
+unlatch!(sys) = (flags(sys).stopped[] = false; AF.release!(sys); nothing)
 "Confirm the plan `name` has now, as an operator would after its dry run."
 confirmed(sys, name; kw...) = AG.Confirmation("operator", AG.run_command(sys, name; dry_run=true, kw...))
 msg(e) = sprint(showerror, e)
@@ -111,15 +113,15 @@ function failing_tee()
     return open(path, "r"), path
 end
 
-# A logger that records, at each message, whether the abort flag it watches was already set.
+# A logger that records, at each message, whether the abort it watches had already been armed.
 struct FlagLogger <: CL.AbstractLogger
-    flag::AG._Flag
+    probe::Function
     seen::Vector{Bool}
 end
 CL.min_enabled_level(::FlagLogger) = CL.Debug
 CL.shouldlog(::FlagLogger, args...) = true
 CL.catch_exceptions(::FlagLogger) = false
-CL.handle_message(l::FlagLogger, args...; kwargs...) = (push!(l.seen, l.flag[]); nothing)
+CL.handle_message(l::FlagLogger, args...; kwargs...) = (push!(l.seen, l.probe()); nothing)
 
 # A logger that runs `act()` at the event log's report of a failed write of an event of kind `kind`: with a failing tee,
 # a point inside the layer's own logging, where another thread's abort or an interrupt could arrive.
@@ -145,6 +147,12 @@ function with_failing_tee(f, sys, logger)
         rm(path)
     end
 end
+
+# An exception whose showerror throws, or is interrupted.
+struct BadShow <: Exception
+    how::Symbol
+end
+Base.showerror(io::IO, e::BadShow) = e.how === :interrupt ? throw(InterruptException()) : error("showerror failed")
 
 # A vector indexed from `first`, as an offset array is: read by indices 1:n it gives other values, or none.
 struct Shifted <: AbstractVector{Int}
@@ -247,7 +255,7 @@ const GOOD_ARG_TYPES = Any[Bool, Int, Float64, String, Symbol, Tuple{Float64,Flo
         @test t[:agent_may_act] === gr && !gr.serialized && gr.execute === AG._grant_execute
 
         core = AG.CommandCore(; table=t)
-        @test (@atomic core.running) === nothing && !core.flags.abort[] && !core.flags.stopped[] && isempty(core.events.events)
+        @test (@atomic core.run) === nothing && !core.flags.stopped[] && isempty(core.events.events)
         @test AG.CommandCore(; table=t).flags !== core.flags        # every core its own flags
     end
 
@@ -458,24 +466,23 @@ const GOOD_ARG_TYPES = Any[Bool, Int, Float64, String, Symbol, Tuple{Float64,Flo
         @test fetch(t) isa AG.Aborted
         @test sys.frames == 1                                       # stopped at its next checkpoint
         @test sys.safe_calls[] - safe0 == 1
-        @test AG.running_command(sys) === nothing && !flags(sys).abort[] && !r.busy[]
+        @test AG.running_command(sys) === nothing && !armed(sys) && !r.busy[]
         k = kinds_after(sys, n)
         @test k[1] === :command_start && :command_refused in k && k[end] === :command_aborted
         AF.release!(sys)
 
-        # before the claim: an abort requested while nothing runs is stale; the next command clears it and runs
-        AG.request_abort!(sys)
+        # before the claim: an abort requested while nothing runs reaches nothing, and nothing is left for the next
+        # command, which runs
+        @test AG.request_abort!(sys) === nothing && (@atomic AG.command_core(sys).run) === nothing
         n = nevents(sys)
         @test AG.run_command(sys, :count; k=4) == 4
-        @test kinds_after(sys, n) == [:abort_ignored, :command_start, :command_done]
-        @test AG.event_log(sys).events[n+1].message == "stale, nothing was running"
-        @test !flags(sys).abort[]
-        # after the claim: an abort from another task (another thread where there is one), once the command shows as
-        # running and before its next checkpoint, is kept and stops it there
+        @test kinds_after(sys, n) == [:command_start, :command_done]
+        # after the claim: an abort from another task (another thread where there is one), once the command is in the
+        # slot and before its next checkpoint, reaches it and stops it there
         frames = sys.frames
         t, g = held_job!(r, sys, :scan; n=1000)
         @test AG.running_command(sys) === :scan
-        wait(Threads.@spawn AG.request_abort!(sys))
+        @test fetch(Threads.@spawn AG.request_abort!(sys)) === :scan && armed(sys)
         notify(g.go)
         @test fetch(t) isa AG.Aborted && sys.frames == frames + 1
         # an abort requested while the command logs its start, after the slot is claimed: kept, so its first
@@ -486,27 +493,50 @@ const GOOD_ARG_TYPES = Any[Bool, Int, Float64, String, Symbol, Tuple{Float64,Flo
         end
         @test e isa AG.Aborted && sys.frames == frames
         AF.release!(sys)
-        # the boundary itself: three statements that never yield, so no task on this thread can run between them, and
-        # another thread's view of their order cannot be staged; the order is held here, in the source: clear the stale
-        # abort, publish the command, and only then read the STOP latch
+        # the boundaries themselves: steps that never yield, so no task on this thread can run between them, and
+        # another thread's view of their order cannot be staged; the order is held here, in the source. Admission:
+        # claim the slot, and only then read the STOP latch. The end: the ordering point that takes the abort, then
+        # the cleanup and the terminal event, and only then the release.
         src = read(joinpath(pkgdir(MicroscopeControl), "src", "agent", "commands.jl"), String)
-        body = src[findfirst("function _run_serialized(", src).start:end]
-        clear = findfirst("stale = _swap!(flags.abort, false)", body)
-        publish = findfirst("@atomic core.running = name", body)
+        body = src[findfirst("function _serialized!(", src).start:findfirst("_is_abort(sys, x)::Bool =", src).start]
+        claim = findfirst("@atomicreplace core.run nothing => _Run(name, false, false)", body)
         stopread = findfirst("if flags.stopped[]", body)
-        @test clear !== nothing && publish !== nothing && stopread !== nothing
-        @test clear.stop < publish.start && publish.stop < stopread.start
+        point = findfirst("fin = @atomicswap core.run = _Run(name, false, true)", body)
+        cleanup = findfirst("st.cleaned = _make_safe!(sys, core, c, st)", body)
+        terminal = findfirst("_log!(core.events, aborted ? :command_aborted : :command_done", body)
+        abnormal = findfirst("_abnormal_end!(sys, core, c, e, st)", body)
+        releases = findall(r"@atomic core\.run = nothing +# the release", body)
+        @test all(!isnothing, (claim, stopread, point, cleanup, terminal, abnormal)) && length(releases) == 2
+        @test claim.stop < stopread.start && point.stop < cleanup.start && cleanup.stop < terminal.start
+        @test terminal.stop < releases[1].start && abnormal.stop < releases[1].start
+        ae = src[findfirst("function _abnormal_end!(", src).start:end]
+        @test findfirst("@atomicswap core.run = _Run(c.name, false, true)", ae).stop < findfirst("_make_safe!(", ae).start
 
-        # an abort still pending when a command ends normally is cleared, not carried to the next command, and the
-        # layer makes the instrument safe: it cannot tell whether the command honored it
+        # an abort that reached a command which then ended normally, unreported: the layer makes the instrument safe at
+        # its end (it cannot tell whether the command honored it), and nothing is left for the next command
         late = copy(AF.SIM_COMMANDS)
         AG.register_command!(late, :late, AG.CommandArg[], "Its abort arrives after its last checkpoint.", false,
             (s, a) -> AG.CommandPlan(; command=:late), (s, a) -> (AG.request_abort!(s); :finished))
         s2 = AF.simscope(; table=late)
         @test AG.run_command(s2, :late) === :finished
-        @test kinds_after(s2, 0) == [:command_start, :command_done, :abort_ignored] && s2.safe_calls[] == 1
-        @test AG.event_log(s2).events[end].message == "pending at the end of :late; made safe"
-        @test !flags(s2).abort[] && AG.running_command(s2) === nothing
+        @test kinds_after(s2, 0) == [:command_start, :abort_ignored, :command_done] && s2.safe_calls[] == 1
+        @test AG.event_log(s2).events[end-1].message == "pending at the end of :late; made safe"
+        @test !armed(s2) && AG.running_command(s2) === nothing
+        # a STOP latched with no abort (as a failed cleanup elsewhere latches it) before a command's end: made safe there
+        AG.register_command!(late, :stop_late, AG.CommandArg[], "STOP latches during it, with no abort.", false,
+            (s, a) -> AG.CommandPlan(; command=:stop_late), (s, a) -> (flags(s).stopped[] = true; :finished))
+        s3 = AF.simscope(; table=late)
+        @test AG.run_command(s3, :stop_late) === :finished && s3.safe_calls[] == 1 && !armed(s3)
+        @test kinds_after(s3, 0) == [:command_start, :abort_ignored, :command_done]
+        unlatch!(s3)
+        # the slot is freed only after the end's cleanup: a serialized command tried during make_safe! is refused,
+        # at a normal end and at an abnormal one
+        inner = Any[]
+        s2.safe_hook = s -> push!(inner, caught(() -> AG.run_command(s, :count; k=1)))
+        @test AG.run_command(s2, :late) === :finished
+        @test caught(() -> AG.run_command(s2, :lit_fail; confirmed=confirmed(s2, :lit_fail))) isa ErrorException
+        @test length(inner) == 2 && all(e -> e isa AG.CommandBusy, inner)
+        s2.safe_hook = nothing
 
         # one core per call: run_command asks the system for its core once, and uses that core throughout
         s4 = AF.simscope()
@@ -542,13 +572,8 @@ const GOOD_ARG_TYPES = Any[Bool, Int, Float64, String, Symbol, Tuple{Float64,Flo
             armed[] = false
             @test e isa AG.Stopped && e.command === name
             @test s.stage.real_x == 0.0 && :command_start ∉ kinds_after(s, n) && :command_done ∉ kinds_after(s, n)
-            @test AG.running_command(s) === nothing && kinds_after(s, n)[end] === :command_refused
+            @test AG.running_command(s) === nothing && kinds_after(s, n)[end] === :command_refused   # the slot free
             @test occursin("STOP is latched", AG.event_log(s).events[end].message)
-            if name === :quick_move   # unserialized: refused at its admission check, before anything was cleared
-                @test flags(s).abort[]
-            else                      # serialized: refused by the read after its claim, which it released
-                @test !flags(s).abort[] && :abort_ignored ∉ kinds_after(s, n)
-            end
             unlatch!(s)
         end
         @test AG.run_command(s, :free_move) == (1.0, 0.0)           # unarmed, it runs
@@ -613,7 +638,7 @@ const GOOD_ARG_TYPES = Any[Bool, Int, Float64, String, Symbol, Tuple{Float64,Flo
         notify(g.go)
         @test fetch(t) isa AG.Aborted
         @test fs.phase === :idle && !fs.lamp.properties.is_on && fs.safe_calls[] - safe0 == 1
-        @test kinds_after(fs, n) == [:command_aborted] && !flags(fs).abort[]
+        @test kinds_after(fs, n) == [:command_aborted] && !armed(fs)
         AF.release!(fs)
         @test AG.run_command(fs, :focus; n=2) === :focusing         # no abort: the focus lock runs on
         @test AG.run_command(fs, :unfocus) === nothing && fs.phase === :idle
@@ -658,16 +683,19 @@ const GOOD_ARG_TYPES = Any[Bool, Int, Float64, String, Symbol, Tuple{Float64,Flo
             AF.release!(fs)
         end
         fs.classifier = :full
-        # after_execute cannot undo it: the result is classified before the hook, which here returns nothing
+        # after_execute cannot undo it: the result is classified before the hook, which here returns nothing, and the
+        # aborted result is what the caller gets, the layer's Aborted or the instrument's own record
         fs.after = :drops
-        t, g = held_job!(r, fs, :lit_return; n=1000, confirmed=lit(fs, :lit_return; n=1000))
-        safe0, n = fs.safe_calls[], nevents(fs)
-        AG.request_abort!(fs)
-        notify(g.go)
-        @test fetch(t) === nothing
-        @test !AF.emitting(fs) && fs.safe_calls[] - safe0 == 1 && kinds_after(fs, n) == [:command_aborted]
+        for (name, want) in ((:lit_return, r -> r isa AG.Aborted), (:acquire, r -> r == (status=:aborted, steps=fs.steps)))
+            t, g = held_job!(r, fs, name; n=1000, confirmed=lit(fs, name; n=1000))
+            safe0, n = fs.safe_calls[], nevents(fs)
+            AG.request_abort!(fs)
+            notify(g.go)
+            @test want(fetch(t))
+            @test !AF.emitting(fs) && fs.safe_calls[] - safe0 == 1 && kinds_after(fs, n) == [:command_aborted]
+            AF.release!(fs)
+        end
         fs.after = :full
-        AF.release!(fs)
 
         # a make_safe! that fails part way: every step tried, one error, logged; the command's own end still is; and
         # STOP latches, so nothing but the layer's :abort, the grant turning off and reads runs until a person clears it
@@ -714,38 +742,161 @@ const GOOD_ARG_TYPES = Any[Bool, Int, Float64, String, Symbol, Tuple{Float64,Flo
         notify(g.go)
         @test fetch(t) == (partial=1,)
         @test !AF.emitting(sys) && sys.safe_calls[] - safe0 == 1 && sys.safe_at == n    # made safe, then the end logged
-        @test kinds_after(sys, n) == [:command_done, :abort_ignored]
-        @test AG.event_log(sys).events[end].message == "pending at the end of :partial; made safe"
-        @test !flags(sys).abort[]
+        @test kinds_after(sys, n) == [:abort_ignored, :command_done]
+        @test AG.event_log(sys).events[end-1].message == "pending at the end of :partial; made safe"
+        @test !armed(sys)
         AF.release!(sys)
         @test !AF.emitting(sys)
-        # an abort that arrives as the command's end is logged, after the layer last looked: made safe at the end
+        # an abort that arrives after the end's ordering point (here, as its end is logged) finds the command ended:
+        # request_abort! says it reached nothing, the layer's :abort logs that it arrived after the end, and nothing is
+        # left for the next command. The light the command turned on is its result
+        got = Any[]
         safe0, n = sys.safe_calls[], nevents(sys)
-        with_failing_tee(sys, AtKindLogger(:command_done, () -> AG.request_abort!(sys))) do
+        once = Ref(true)                          # the nested :abort logs a :command_done of its own
+        with_failing_tee(sys, AtKindLogger(:command_done, () -> once[] && (once[] = false;
+                push!(got, AG.request_abort!(sys)); AG.run_command(sys, :abort)))) do
             AG.run_command(sys, :laser_on; confirmed=lit(sys, :laser_on))
         end
-        @test !AF.emitting(sys) && sys.safe_calls[] - safe0 == 1 && !flags(sys).abort[]
-        @test kinds_after(sys, n) == [:command_start, :command_done, :abort_ignored]
-        AF.release!(sys)
+        @test got == [nothing] && AF.emitting(sys) && sys.safe_calls[] == safe0
+        @test kinds_after(sys, n) == [:command_start, :command_done, :abort_requested, :command_done]
+        @test AG.event_log(sys).events[n+3].message == "arrived after :laser_on ended"
+        @test AG.running_command(sys) === nothing && (@atomic AG.command_core(sys).run) === nothing
+        frames, n = sys.frames, nevents(sys)
+        @test AG.run_command(sys, :scan; n=2) === nothing && sys.frames == frames + 2   # the next command is not aborted
+        @test kinds_after(sys, n) == [:command_start, :command_done]
+        AF.light_off!(sys)
         MicroscopeControl.shutdown(sys)
+
+        # an abort that reached a command which ended normally, with a make_safe! that fails: the record says so
+        tl = copy(AF.FOCUS_COMMANDS)
+        AG.register_command!(tl, :late, AG.CommandArg[], "Its abort arrives after its last checkpoint.", false,
+            (s, a) -> AG.CommandPlan(; command=:late), (s, a) -> (AG.request_abort!(s); :finished))
+        fl = AF.focusscope(; table=tl)
+        MicroscopeControl.initialize(fl)
+        fl.lamp_fails[] = true
+        @test AG.run_command(fl, :late) === :finished
+        @test kinds_after(fl, 0) == [:command_start, :make_safe_failed, :abort_ignored, :command_done]
+        @test AG.event_log(fl).events[end-1].message == "pending at the end of :late; make_safe! failed; STOP latched"
+        @test AF.stopped(fl)
+        fl.lamp_fails[] = false
+        unlatch!(fl)
+        MicroscopeControl.shutdown(fl)
+    end
+
+    @testset "Terminal records: one per call, and an exception that cannot be shown" begin
+        t = copy(AF.SIM_COMMANDS)
+        for (name, how) in ((:bad_show, :error), (:bad_interrupt, :interrupt))
+            AG.register_command!(t, name, AG.CommandArg[], "Light on, then a failure whose showerror fails.", true,
+                (s, a) -> AG.CommandPlan(; command=name, moves=["light on"], emits=true),
+                (s, a) -> (AF.light_on!(s); throw(BadShow(how))))
+        end
+        sys = AF.simscope(; table=t)
+        MicroscopeControl.initialize(sys)
+        for (name, want, text) in ((:bad_show, BadShow, "BadShow (its showerror failed)"),
+                                   (:bad_interrupt, InterruptException, "BadShow (its showerror was interrupted)"))
+            safe0, n = sys.safe_calls[], nevents(sys)
+            e = caught(() -> AG.run_command(sys, name; confirmed=confirmed(sys, name)))
+            @test e isa want && !AF.emitting(sys) && sys.safe_calls[] - safe0 == 1
+            @test kinds_after(sys, n) == [:command_start, :command_failed] && occursin(text, AG.event_log(sys).events[end].message)
+            @test AG.running_command(sys) === nothing
+            AF.release!(sys)
+        end
+        MicroscopeControl.shutdown(sys)
+    end
+
+    @testset "A real interrupt (SIGINT) at each point of a serialized command's end" begin
+        # the signal Ctrl-C sends, to this process: Julia's signal thread takes it and has it thrown on thread 1 at a
+        # safepoint where interrupts are not deferred
+        sigint() = ccall(:kill, Cint, (Cint, Cint), getpid(), 2)
+        spin() = for _ in 1:100                   # long enough for the signal to be taken; a safepoint at each step
+            Libc.systemsleep(0.001)
+            GC.safepoint()
+        end
+        exits = !isinteractive()                  # a script exits at SIGINT unless told otherwise
+        Base.exit_on_sigint(false)
+        try
+            t = copy(AF.SIM_COMMANDS)
+            AG.register_command!(t, :lit_sigint, AG.CommandArg[], "Light on, then a SIGINT.", true,
+                (s, a) -> AG.CommandPlan(; command=:lit_sigint, moves=["light on"], emits=true),
+                (s, a) -> (AF.light_on!(s); sigint(); spin(); :not_reached))
+            AG.register_command!(t, :lit_sigint_fail, AG.CommandArg[], "Light on, a SIGINT, then a camera timeout.", true,
+                (s, a) -> AG.CommandPlan(; command=:lit_sigint_fail, moves=["light on"], emits=true),
+                (s, a) -> (AF.light_on!(s); sigint(); error("simulated camera timeout")))
+            sys = AF.simscope(; table=t)
+            MicroscopeControl.initialize(sys)
+            free(s) = AG.running_command(s) === nothing
+
+            # in execute, where interrupts are enabled: thrown there, and the end makes the instrument safe
+            safe0, n = sys.safe_calls[], nevents(sys)
+            e = caught(() -> AG.run_command(sys, :lit_sigint; confirmed=confirmed(sys, :lit_sigint)))
+            @test e isa InterruptException && !AF.emitting(sys) && sys.safe_calls[] - safe0 == 1
+            @test kinds_after(sys, n) == [:command_start, :command_failed] && free(sys) && !AF.stopped(sys)
+            AF.release!(sys)
+            # as execute fails, before the cleanup: the cleanup runs with interrupts deferred (its wait lets the signal
+            # be taken there), and the interrupt is delivered after it
+            sys.safe_hook = s -> spin()
+            safe0, n = sys.safe_calls[], nevents(sys)
+            e = caught(() -> AG.run_command(sys, :lit_sigint_fail; confirmed=confirmed(sys, :lit_sigint_fail)))
+            @test e isa InterruptException && !AF.emitting(sys) && sys.safe_calls[] - safe0 == 1
+            @test kinds_after(sys, n) == [:command_start, :command_failed] && free(sys) && !AF.stopped(sys)
+            AF.release!(sys)
+            # inside make_safe!: deferred, so make_safe! is not cut short (the inhibit it sets after its wait is set), and
+            # the interrupt is delivered after it
+            sys.safe_hook = s -> (sigint(); spin())
+            safe0, n = sys.safe_calls[], nevents(sys)
+            e = caught(() -> AG.run_command(sys, :lit_fail; confirmed=confirmed(sys, :lit_fail)))
+            @test e isa InterruptException && !AF.emitting(sys) && sys.safe_calls[] - safe0 == 1
+            @test kinds_after(sys, n) == [:command_start, :command_failed] && free(sys) && !AF.stopped(sys)
+            AF.release!(sys)
+            # inside make_safe!, which then fails (a stuck shutter): STOP latched all the same, and the next move refused
+            sys.safe_hook = s -> (sigint(); spin(); error("simulated shutter stuck"))
+            n = nevents(sys)
+            e = caught(() -> AG.run_command(sys, :lit_fail; confirmed=confirmed(sys, :lit_fail)))
+            @test e isa InterruptException && AF.stopped(sys) && free(sys)
+            @test kinds_after(sys, n) == [:command_start, :make_safe_failed, :command_failed]
+            @test caught(() -> AG.run_command(sys, :move; xy=(1.0, 1.0))) isa AG.Stopped && sys.stage.real_x == 0.0
+            sys.safe_hook = nothing
+            unlatch!(sys)
+            # in the last steps of a command that needed no cleanup (as its end is logged): delivered once the slot is
+            # free, and the layer makes the instrument safe before it lets the interrupt through
+            once = Ref(true)
+            safe0, n = sys.safe_calls[], nevents(sys)
+            e = with_failing_tee(sys, AtKindLogger(:command_done, () -> once[] && (once[] = false; sigint(); spin()))) do
+                caught(() -> AG.run_command(sys, :laser_on; confirmed=confirmed(sys, :laser_on)))
+            end
+            @test e isa InterruptException && !AF.emitting(sys) && sys.safe_calls[] - safe0 == 1
+            @test kinds_after(sys, n) == [:command_start, :command_done, :interrupted] && free(sys)
+            @test AG.event_log(sys).events[end].message == "laser_on: interrupted after its end; made safe"
+            AF.release!(sys)
+            @test caught(spin) === nothing                      # no interrupt left over
+            MicroscopeControl.shutdown(sys)
+        finally
+            exits && Base.exit_on_sigint(true)
+        end
     end
 
     @testset "The flags and the slot are sequentially consistent atomics" begin
         # a store and a later load of another location may pass each other under acquire and release (a
         # Threads.Atomic's orders): admission and STOP each store one and load the other, so both need seq_cst
         ORD = (:sequentially_consistent, :acquire, :release, :acquire_release, :monotonic, :unordered, :not_atomic)
-        orders(f, T) = [x.value for st in Base.code_lowered(f, T)[1].code if st isa Expr
-                        for x in st.args if x isa QuoteNode && x.value in ORD]
-        @test fieldtype(AG.AbortFlags, :abort) === AG._Flag && fieldtype(AG.AbortFlags, :stopped) === AG._Flag
-        @test Base.isfieldatomic(AG._Flag, :value) && Base.isfieldatomic(AG.CommandCore, :running)
-        for (f, T) in ((getindex, (AG._Flag,)), (setindex!, (AG._Flag, Bool)), (AG._swap!, (AG._Flag, Bool)),
-                       (AG.running_command, (MicroscopeControl.AbstractSystem,)))
+        function orders(f, T)                     # the memory orders named anywhere in f's lowered code
+            found = Symbol[]
+            walk(x) = x isa QuoteNode ? (x.value in ORD && push!(found, x.value); nothing) :
+                      x isa Expr ? foreach(walk, x.args) : nothing
+            foreach(walk, Base.code_lowered(f, T)[1].code)
+            return found
+        end
+        @test fieldtype(AG.StopLatch, :stopped) === AG._Flag && !hasfield(AG.StopLatch, :abort)
+        @test Base.isfieldatomic(AG._Flag, :value) && Base.isfieldatomic(AG.CommandCore, :run)
+        for (f, T) in ((getindex, (AG._Flag,)), (setindex!, (AG._Flag, Bool)), (AG._arm_abort!, (AG.CommandCore,)),
+                       (AG.running_command, (MicroscopeControl.AbstractSystem,)),
+                       (AG.check_abort, (MicroscopeControl.AbstractSystem,)))
             @test orders(f, T) == [:sequentially_consistent]
         end
         # every access of the slot in the layer's source is atomic, in the default (sequentially consistent) order
         src = read(joinpath(pkgdir(MicroscopeControl), "src", "agent", "commands.jl"), String)
-        uses = collect(eachmatch(r"(@atomic )?core\.running", src))
-        @test length(uses) >= 5 && all(m -> m.captures[1] !== nothing, uses)
+        uses = collect(eachmatch(r"(@atomic(?:swap|replace)? )?core\.run\b", src))
+        @test length(uses) >= 10 && all(m -> m.captures[1] !== nothing, uses)
     end
 
     for build in (AF.simscope, AF.focusscope)
@@ -769,16 +920,14 @@ const GOOD_ARG_TYPES = Any[Bool, Int, Float64, String, Symbol, Tuple{Float64,Flo
 
             latch!(sys)
             @test AF.stopped(sys) && !AF.emitting(sys)
-            @test_throws AG.Aborted AG.check_abort(sys)
-            flags(sys).abort[] = false                              # the latch alone stops a checkpoint
-            @test_throws AG.Aborted AG.check_abort(sys)
-            flags(sys).abort[] = true
-            # every serialized command is refused, one with no moves too, and the stale-abort clear is never reached
+            @test !armed(sys) && (@atomic AG.command_core(sys).run) === nothing   # nothing ran for its abort to reach
+            @test_throws AG.Aborted AG.check_abort(sys)             # the latch alone stops a checkpoint
+            # every serialized command is refused, one with no moves too, before it claims the slot
             n = nevents(sys)
             e = caught(() -> AG.run_command(sys, role.serialized; n=1))
             @test e isa AG.Stopped && e.command === role.serialized
             @test caught(() -> AG.run_command(sys, role.quiet; role.quiet_args...)) isa AG.Stopped
-            @test flags(sys).abort[] && :abort_ignored ∉ kinds_after(sys, n) && :command_start ∉ kinds_after(sys, n)
+            @test :command_start ∉ kinds_after(sys, n) && AG.running_command(sys) === nothing
             # a confirm-class command: Stopped, with or without a confirmation; none is asked for
             @test caught(() -> AG.run_command(sys, role.lit; n=1)) isa AG.Stopped
             @test caught(() -> AG.run_command(sys, role.lit; n=1, confirmed=confirmed(sys, role.lit; n=1))) isa AG.Stopped
@@ -846,7 +995,7 @@ const GOOD_ARG_TYPES = Any[Bool, Int, Float64, String, Symbol, Tuple{Float64,Flo
             @test fetch(t) isa AG.Aborted
             @test sys.lit_while_stopped[] == 0                      # its next checkpoint stopped it: no light after
             @test !AF.emitting(sys) && sys.safe_calls[] - safe0 == 2   # the latch's make_safe!, and the abort's
-            @test AF.stopped(sys) && !flags(sys).abort[]            # its end cleared only the abort
+            @test AF.stopped(sys) && AG.running_command(sys) === nothing && !armed(sys)   # the latch stays
             @test :command_aborted in kinds_after(sys, 0)
             @test caught(() -> AG.run_command(sys, role.serialized; n=1)) isa AG.Stopped
             unlatch!(sys)
@@ -883,29 +1032,27 @@ const GOOD_ARG_TYPES = Any[Bool, Int, Float64, String, Symbol, Tuple{Float64,Flo
             role = AF.roles(sys)
             MicroscopeControl.initialize(sys)
             r = AG.CommandRunner()
-            t, g = held_job!(r, sys, role.serialized; n=1000)
             log = AG.event_log(sys)
             io, path = failing_tee()
-            log.tee[] = io                                          # every write now fails and reports an @error
-            seen = FlagLogger(flags(sys).abort, Bool[])
-            CL.with_logger(() -> AG.run_command(sys, :abort), seen)
-            @test !isempty(seen.seen) && all(seen.seen)             # the flag was set before the first message
-            flags(sys).abort[] = false
-            seen = FlagLogger(flags(sys).abort, Bool[])
-            CL.with_logger(() -> AG.run_command(sys, :revoke), seen)
-            @test !isempty(seen.seen) && all(seen.seen)
-            log.tee[] = nothing
+            for name in (:abort, :revoke)
+                t, g = held_job!(r, sys, role.serialized; n=1000)
+                log.tee[] = io                                      # every write now fails and reports an @error
+                seen = FlagLogger(() -> armed(sys), Bool[])
+                CL.with_logger(() -> AG.run_command(sys, name), seen)
+                @test !isempty(seen.seen) && all(seen.seen)         # armed before the first message
+                log.tee[] = nothing
+                notify(g.go)
+                @test fetch(t) isa AG.Aborted
+            end
             close(io)
             rm(path)
-            notify(g.go)
-            @test fetch(t) isa AG.Aborted
             MicroscopeControl.shutdown(sys)
         end
 
         @testset "The layer's :abort sets the flag itself, before its instrument's on_abort ($label)" begin
             seen = Bool[]
             t = copy(AG.command_table(build()))
-            AG.register_abort_command!(t; on_abort=s -> push!(seen, flags(s).abort[]))
+            AG.register_abort_command!(t; on_abort=s -> push!(seen, armed(s)))
             sys = build(; table=t)
             MicroscopeControl.initialize(sys)
             r = AG.CommandRunner()
@@ -914,11 +1061,11 @@ const GOOD_ARG_TYPES = Any[Bool, Int, Float64, String, Symbol, Tuple{Float64,Flo
             @test AG.run_command(sys, :abort) === nothing && seen == [true]
             notify(g.go)
             @test fetch(jt) isa AG.Aborted
-            # an on_abort that throws: the flag is already set, and the failure is logged
+            # an on_abort that throws: the abort is already armed, and the failure is logged
             AG.register_abort_command!(t; on_abort=s -> error("simulated on_abort failure"))
             jt, g = held_job!(r, sys, role.serialized; n=1000)
             n = nevents(sys)
-            @test caught(() -> AG.run_command(sys, :abort)) isa ErrorException && flags(sys).abort[]
+            @test caught(() -> AG.run_command(sys, :abort)) isa ErrorException && armed(sys)
             @test kinds_after(sys, n) == [:command_failed]
             notify(g.go)
             @test fetch(jt) isa AG.Aborted
@@ -958,14 +1105,15 @@ const GOOD_ARG_TYPES = Any[Bool, Int, Float64, String, Symbol, Tuple{Float64,Flo
         close(io)
         rm(path)
         AF.light_off!(sys)
-        # an interrupt while the layer logs a command's end: the command made safe, its end recorded, and the interrupt
-        # rethrown, with the slot free
+        # an interrupt thrown while the layer logs a command's end: the command made safe, one terminal event and a
+        # note of the interrupt, the interrupt rethrown, and the slot free
         safe0, n = sys.safe_calls[], nevents(sys)
         e = with_failing_tee(sys, AtKindLogger(:command_done, () -> throw(InterruptException()))) do
             caught(() -> AG.run_command(sys, :laser_on; confirmed=confirmed(sys, :laser_on)))
         end
         @test e isa InterruptException && !AF.emitting(sys) && sys.safe_calls[] - safe0 == 1
-        @test kinds_after(sys, n) == [:command_start, :command_done, :command_failed] && AG.running_command(sys) === nothing
+        @test kinds_after(sys, n) == [:command_start, :command_done, :interrupted] && AG.running_command(sys) === nothing
+        @test AG.event_log(sys).events[end].message == "laser_on: interrupted as its end was recorded; made safe"
         AF.release!(sys)
         # a failure to write is reported; an interrupt is never swallowed
         @test_logs (:error, "event log write failed") AG._log!(log, :x, Thrower(ErrorException("disk full")))
@@ -991,7 +1139,6 @@ const GOOD_ARG_TYPES = Any[Bool, Int, Float64, String, Symbol, Tuple{Float64,Flo
                  "run_command" => () -> AG.run_command(sys, :nope),      # refused before the arguments are looked at
                  "start_job!" => () -> AG.start_job!(r, :count, () -> nothing))
         @test AG._on_body_thread() && fetch(@async AG._on_body_thread())
-        AG.request_abort!(sys)                                      # a pending abort, which a refusal must keep
         for (what, f) in calls
             # a spawned task is never sticky: whether it runs on another thread or on thread 1, it is refused
             e = fetch(Threads.@spawn caught(f))
@@ -1007,24 +1154,26 @@ const GOOD_ARG_TYPES = Any[Bool, Int, Float64, String, Symbol, Tuple{Float64,Flo
         end
         @test isempty(ran)                                          # no callback of the instrument ran elsewhere
         @test isempty(log.events) && r.gen == 0 && !r.busy[] && AG.running_command(sys) === nothing
-        @test flags(sys).abort[]                                    # kept: no refused call claimed the slot
-        flags(sys).abort[] = false
+        @test (@atomic AG.command_core(sys).run) === nothing         # no refused call claimed the slot
         @test AG.run_command(sys, :probe) === :probed && all(==(1), ran)   # on the body thread, it runs
     end
 
     @testset "request_abort! from another thread beside logging on thread 1" begin
         sys = AF.simscope()
+        MicroscopeControl.initialize(sys)
         log = AG.event_log(sys)
-        tk = Threads.@spawn for _ in 1:20000
-            AG.request_abort!(sys)
-        end
+        r = AG.CommandRunner()
+        t, g = held_job!(r, sys, :scan; n=1000)
+        n = nevents(sys)
+        tk = Threads.@spawn [AG.request_abort!(sys) for _ in 1:20000]
         for _ in 1:20000
             AG.log_event!(log, :body_side, "y")
         end
-        wait(tk)
-        @test length(log.events) == 20000 && all(e -> e.kind === :body_side, log.events)
-        @test flags(sys).abort[]
-        flags(sys).abort[] = false
+        @test all(==(:scan), fetch(tk))                             # every one reached the command in the slot
+        @test length(log.events) == n + 20000 && all(e -> e.kind === :body_side, log.events[n+1:end]) && armed(sys)
+        notify(g.go)
+        @test fetch(t) isa AG.Aborted && !armed(sys)
+        MicroscopeControl.shutdown(sys)
     end
 
     @testset "showerror of every exception" begin

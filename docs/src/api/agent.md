@@ -34,14 +34,19 @@ register_command!(COMMANDS, :light_on, CommandArg[], "Light on.", true,
 register_abort_command!(COMMANDS)
 
 struct Scope <: MC.AbstractSystem
-    core::CommandCore
+    core::CommandCore                     # immutable struct: the same core at every call (in a mutable one, `const`)
     cam::SimCamera
     light::SimLight
+    inhibit::Threads.Atomic{Bool}         # the beam-safe line: light leaves only while it is clear; no command clears it
 end
 MicroscopeControl.Agent.command_core(s::Scope) = s.core
-MicroscopeControl.Agent.make_safe!(s::Scope) = (MC.light_off(s.light); nothing)
+# Set the inhibit: one atomic store, safe from any thread and beside a command that is switching the source, so a
+# light-on step that runs after it lets no light out. On hardware it drives a shutter or interlock line of its own.
+MicroscopeControl.Agent.make_safe!(s::Scope) = (s.inhibit[] = true; nothing)
+# A person's reset, never a command: the source off first, so clearing the inhibit lets no light out.
+reset_inhibit!(s::Scope) = (MC.light_off(s.light); s.inhibit[] = false; nothing)
 
-sys = Scope(CommandCore(; table=COMMANDS), SimCamera(; exposure_time=0.0), SimLight())
+sys = Scope(CommandCore(; table=COMMANDS), SimCamera(; exposure_time=0.0), SimLight(), Threads.Atomic{Bool}(false))
 frame = run_command(sys, :snap)                      # free: it runs
 plan = run_command(sys, :light_on; dry_run=true)     # confirm-class: show this plan to a person
 run_command(sys, :light_on; confirmed=Confirmation("operator", plan))
@@ -59,9 +64,11 @@ instrument promises, and the hooks below say what each promise is.
 ## One path, and hooks
 
 Every system holds a [`CommandCore`](@ref) and implements [`command_core`](@ref), returning that same core at every
-call, and [`make_safe!`](@ref). Every command runs through the layer's [`run_command`](@ref), which asks for the core
-once per call. An instrument defines no method of `run_command`, and nothing of its own reads or writes the core's
-flags or its `running` slot: only the layer, and a person who clears STOP, do. Julia cannot seal a function, so these
+call (a mutable system holds it in a `const` field), and [`make_safe!`](@ref). `command_core` is a read that never
+blocks and is safe from any thread: an abort sent from another thread reaches its command only after it returns.
+Every command runs through the layer's [`run_command`](@ref), which asks for the core once per call. An instrument
+defines no method of `run_command`, and nothing of its own writes the core's STOP latch or its slot: only the layer,
+and a person who clears STOP, do. Julia cannot seal a function, so these
 two rules are the instrument's to keep; the instrument's body, a later part of this layer, refuses a system with a
 method of `run_command` of its own or a core that changes between calls.
 
@@ -72,7 +79,8 @@ An instrument changes what happens around its commands through hooks with defaul
   classified what `execute` returned, so it cannot turn an aborted result into a normal one.
 - [`is_aborted`](@ref), for an abort a command reports by its result. A classifier has no side effects: it reads the
   value it is given and nothing else. The layer counts its own `Aborted` whatever the classifier says.
-- [`make_safe!`](@ref) itself, which must work in any state and leaves the flags alone.
+- [`make_safe!`](@ref) itself, which must work in any state, leaves the latch and the slot alone, and runs with
+  interrupts deferred, so it must return promptly.
 
 No hook runs a serialized command (it would be refused [`CommandBusy`](@ref)). A plan that depends on the
 instrument's state, such as a relative move, binds what the person saw only if the command then acts on the absolute
@@ -127,13 +135,24 @@ thread while no command runs sets the inhibit and leaves the lamp on and the pha
 STOP and ends the phase, since STOP refuses the serialized command that would.
 
 When a serialized command ends, the layer runs `make_safe!` on any exception from `execute` or `after_execute`
-(interrupts included), on an aborted result, on a classifier that throws, and on an abort or STOP still pending at a
-normal end, since it cannot tell whether the command honored it. On an exception it runs first, before anything is
-classified or logged. A returned result is classified first, since that is how the layer knows the end is abnormal,
-and `make_safe!` then runs after `after_execute`, the last of the instrument's code to touch the hardware. So if a
-serialized command throws after its `execute` began, `make_safe!` has run. A `make_safe!` that fails, or is
-interrupted, latches STOP. An unserialized command never calls it: it cannot emit, and the command beside it may be
-lighting the sample.
+(interrupts included), on an aborted result, on a classifier that throws, and on an abort that reached the command or
+a STOP latched before its end, since it cannot tell whether the command honored them. On an exception it runs first,
+before anything is classified or logged. A returned result is classified first, since that is how the layer knows the
+end is abnormal, and `make_safe!` then runs after `after_execute`, the last of the instrument's code to touch the
+hardware; an aborted result is what `run_command` returns, whatever `after_execute` returns. So if a serialized
+command throws after its `execute` began, `make_safe!` has run. A `make_safe!` that fails latches STOP, and the log
+says so: no record claims the instrument was made safe when it was not. Each call records one terminal event,
+`:command_done`, `:command_aborted` or `:command_failed`, where the log can be written; an exception whose `showerror`
+fails is recorded by its type's name. An unserialized command never calls `make_safe!`: it cannot emit, and the
+command beside it may be lighting the sample.
+
+Interrupts (Ctrl-C) are deferred from the moment a serialized command claims the slot until it frees it, except
+inside its `execute` and the hooks that classify or follow it. An interrupt there ends the command abnormally, as any
+exception does; one that arrives during the layer's own steps (the cleanup, the STOP latch after a failed cleanup, the
+terminal event, the release) is delivered once they are done. One that arrives after the end of a command that
+needed no cleanup makes the layer run `make_safe!` (logged `:interrupted`) before it is let through. `make_safe!`
+itself runs with interrupts deferred: it must return promptly and never block indefinitely, since only a repeated
+Ctrl-C, which Julia forces through, can cut it short.
 
 ## STOP, abort and the body thread
 
@@ -144,13 +163,18 @@ turning the grant on is refused. The two exemptions are the commands [`register_
 refuses both names. An unserialized command whose plan emits is always refused, since it would run beside another
 command. A command calls `check_abort(sys)` at its checkpoints and immediately before every step that turns light on.
 
-`run_command` checks STOP before any confirmation is asked for. A serialized command is then admitted by publish,
-then check: it clears an abort left from before it, claims the slot, and only then reads the STOP latch, with
-sequentially consistent atomics, so a STOP on another thread either refuses it or finds it running, and STOP's
-abort, set after the clear, stops it at its next checkpoint. A command admitted before STOP latched runs to that
-checkpoint. The layer's `:abort` sets the abort flag itself, before any instrument code and before anything is logged,
-and a failure to write the event log is reported with `@error` without stopping a command, its abort or its
-`make_safe!`.
+`run_command` checks STOP before any confirmation is asked for. A serialized command is then admitted by claim, then
+check: it claims the slot, in one atomic step that is also the busy check, and only then reads the STOP latch, with
+sequentially consistent atomics, so a STOP on another thread either refuses it or finds it in the slot and stops it at
+its next checkpoint. A command admitted before STOP latched runs to that checkpoint; so does an unserialized one,
+which runs to its end. An abort is part of the slot: [`request_abort!`](@ref) and the layer's `:abort` mark the
+command in the slot in one atomic step, and the command's end takes that mark in another, its ordering point, after
+which no abort reaches it. So an abort either reaches the command before its end, which then makes the instrument
+safe, or finds it ended (`request_abort!` returns `nothing`, and `:abort` logs that it arrived after the end); an
+abort sent while nothing runs reaches nothing, and no abort is ever left for a later command. The slot is freed only
+after the end's cleanup, so no other serialized command starts in between. The layer's `:abort` arms the abort before
+its `on_abort` runs and before anything is logged, and a failure to write the event log is reported with `@error`
+without stopping a command, its abort or its `make_safe!`.
 
 The body thread is thread 1 in a sticky task: the main task, an `@async` task or a `Timer` callback.
 `run_command`, dry runs included (plan and confirm functions read the instrument's state, so they never run beside a

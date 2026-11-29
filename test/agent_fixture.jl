@@ -69,11 +69,18 @@ mutable struct SimScope <: MC.AbstractSystem
     safe_at::Int                             # events logged when make_safe! last ran on the body thread
     lit_while_stopped::Threads.Atomic{Int}   # light-on steps begun while STOP was latched
     core_calls::Threads.Atomic{Int}          # command_core calls, from any thread
+    safe_hook::Union{Nothing,Function}       # a test's action at the start of make_safe! (body thread only)
 end
 
 Agent.command_core(s::SimScope) = (Threads.atomic_add!(s.core_calls, 1); s.core)
 # make_safe!: the inhibit, an atomic, so it is safe from any thread, beside a command that switches the source.
-Agent.make_safe!(s::SimScope) = (s.inhibit[] = true; _note_safe!(s); nothing)
+function Agent.make_safe!(s::SimScope)
+    h = s.safe_hook
+    h === nothing || h(s)
+    s.inhibit[] = true
+    _note_safe!(s)
+    return nothing
+end
 Agent.system_status(s::SimScope) =
     Dict{String,Any}("x" => s.stage.real_x, "y" => s.stage.real_y, "emitting" => emitting(s))
 function MC.initialize(s::SimScope)
@@ -222,7 +229,7 @@ register_grant_command!(SIM_COMMANDS)
 simscope(; table::CommandTable=SIM_COMMANDS) =
     SimScope(CommandCore(; table), SimCamera(; exposure_time=0.0, roi=CameraROI(1, 1, 40, 30)), SimStage2d(), SimLight(),
         Threads.Atomic{Bool}(false), 0, nothing, nothing, Threads.Atomic{Int}(0), 0, Threads.Atomic{Int}(0),
-        Threads.Atomic{Int}(0))
+        Threads.Atomic{Int}(0), nothing)
 
 # ---------------------------------------------------------------- FocusScope: an instrument with a focusing phase
 
