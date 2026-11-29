@@ -36,6 +36,16 @@ module _ShadowFixture
     gui(::S) = :shadow
 end
 
+# A system with no methods of its own, for the agent layer's contract stubs (MicroscopeControl.Agent).
+struct _ContractDummySystem <: MicroscopeControl.AbstractSystem end
+
+# A module that loads both MicroscopeControl and MicroscopeControl.Agent, as an instrument package does: an exported
+# name of either that the other also exports, as another object, would be ambiguous (undefined) here.
+module _AgentUsingBoth
+    using MicroscopeControl
+    using MicroscopeControl.Agent
+end
+
 # true iff the most specific method for these argument types is defined on T itself
 function has_specific_method(f, T, argtypes...)
     sig = Tuple{T, argtypes...}
@@ -314,6 +324,25 @@ end
         end
         # Not an instrument: no panel, no shared lifecycle stubs.
         @test !(MC.AbstractModulationControl <: MC.AbstractInstrument)
+    end
+
+    # The instrument-agent layer is a public submodule, not exported: `using MicroscopeControl` gains no name from
+    # it, its exports resolve beside MicroscopeControl's, and the system contract's required functions throw.
+    @testset "Agent layer" begin
+        AG = MC.Agent
+        @test Base.ispublic(MC, :Agent) && !Base.isexported(MC, :Agent)
+        @test all(n -> isdefined(AG, n), names(AG))                      # every public name is defined
+        exported(m) = [n for n in names(m) if Base.isexported(m, n) && n !== nameof(m)]
+        @test isempty(intersect(exported(AG), exported(MC)))
+        @test isempty([n for n in union(exported(AG), exported(MC)) if !isdefined(_AgentUsingBoth, n)])
+        @test isempty(Test.detect_ambiguities(AG))
+        sys = _ContractDummySystem()
+        @test_throws "not implemented" AG.command_core(sys)
+        @test_throws "not implemented" AG.abort_flags(sys)              # through command_core: own run_command implements it
+        @test_throws "not implemented" AG.make_safe!(sys)
+        @test AG.system_status(sys) == Dict{String,Any}() && isempty(AG.heartbeat_fields(sys))
+        @test AG.heartbeat_tick!(sys) === nothing
+        @test AG.is_aborted(sys, AG.Aborted()) && !AG.is_aborted(sys, :done)
     end
 
     @testset "Stub throws" begin
