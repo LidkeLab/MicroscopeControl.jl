@@ -26,6 +26,21 @@ source, not observed. Hardware checks are owed at each instrument's repin.
 
 ### Added
 
+- **Instrument-agent layer, part 1: the command machinery**, in the new submodule `MicroscopeControl.Agent`, public and
+  not exported (`using MicroscopeControl` gains no name; `using MicroscopeControl.Agent` brings in its exports). An
+  instrument declares its commands in a `CommandTable` it owns with `register_command!`, each with a pure `plan` (a
+  `CommandPlan`: what it would move, and whether light leaves the instrument) and an `execute`, plus the layer's own
+  `:abort` and `:agent_may_act` (`register_abort_command!`, `register_grant_command!`). `run_command` dry-runs a
+  command to its plan, refuses a confirm-class command without a person's `Confirmation`, binds every confirmation
+  (of free commands too) to the requested command, its arguments, moves and emits flag as they are now, runs one
+  serialized command at a time, and logs to an `EventLog`. Arguments convert by a closed rule (`convert_arg`, public;
+  a `Bool` is never a number). `AbortFlags` holds the abort and STOP-latch atomics, used from any thread by
+  `request_abort!` and `check_abort`; `check_stopped` refuses an unserialized command whose plan emits, and while STOP
+  is latched everything but `:abort`, the grant turning off and reads. A non-dry `run_command`, `log_event!` and
+  `start_job!` run only on thread 1 in a sticky task (`OffThread` elsewhere). A system takes part by holding a
+  `CommandCore`, or with its own `run_command` and `abort_flags`; either way it implements `make_safe!`. The body that
+  holds the operator's grant and STOP, and the call surface, follow in later changes; until then `:agent_may_act`
+  throws. Tested on simulated devices, in both modes. New dependency: Observables (already loaded through Makie).
 - Stage exports include `position_fresh::Bool`: true when this export read every exported axis successfully
   (always true for simulated stages); false when falling back to the last-read position.
 - `lights_off(lights)` and `lights_off(l1, l2, ...)` attempt every light even
