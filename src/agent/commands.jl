@@ -276,11 +276,11 @@ end
 """
     ReentryRefused(command)
 
-`run_command(sys, command)` refused because it was called from inside the layer's own steps: from `make_safe!`, or
-from a report of the event log (its tee, or the logger an `@error` reaches), where the layer defers interrupts. A
-command started there would run with that deferral still in force, so one Ctrl-C would not stop it. `make_safe!` and
-`on_abort` call the instrument's drivers directly, and a reporter never runs a command; an `execute` may run another
-command.
+`run_command(sys, command)` refused because it was called from inside the layer's own steps, where the layer defers
+interrupts: from `make_safe!`, or from a report of the event log made there (its tee, or the logger an `@error`
+reaches). A command started there would run with that deferral still in force, so one Ctrl-C would not stop it.
+`make_safe!` and `on_abort` call the instrument's drivers directly, and a reporter never runs a command, wherever it
+reports (this refusal checks only the deferred steps); an `execute` may run another command.
 """
 struct ReentryRefused <: Exception
     command::Symbol
@@ -730,11 +730,12 @@ end
 # slot, then the counter. The `:abort` counts its `on_abort` in the slot and, in its `finally`, changes the counter,
 # then uncounts. Which step covers which window: an `on_abort` counted before the movement's admission read is refused
 # at the slot check; one still counted at the movement's end, while it runs or after a forced interrupt between the
-# slot count and `counted =` left the slot counted for good, is seen by the slot read; and one uncounted before the
-# movement's end changed the counter before its uncount, which preceded the end's slot read, so the counter read that
-# follows sees it. A forced interrupt between the counter's change and the uncount leaves the slot counted, which
-# fails closed. All of these are sequentially consistent atomics, so the argument holds on any thread; `run_command`
-# also runs only on the body thread, in a task that does not move.
+# slot count and `counted =`, or in the `:abort`'s `finally` before the counter's change, left the slot counted for
+# good, is seen by the slot read; and one uncounted before the movement's end changed the counter before its uncount,
+# which preceded the end's slot read, so the counter read that follows sees it. A forced interrupt between the
+# counter's change and the uncount leaves the slot counted, which fails closed. All of these are sequentially
+# consistent atomics, so the argument holds on any thread; `run_command` also runs only on the body thread, in a task
+# that does not move.
 _watches_on_abort(c::Command, plan::CommandPlan) = !isempty(plan.moves) && !_is_layer_abort(c) && !_is_layer_grant(c)
 _overlapped(core::CommandCore, begun::Int)::Bool =
     (r = @atomic core.run; r isa _Run && r.aborting > 0) || (@atomic core.on_aborts) != begun
@@ -757,8 +758,8 @@ instrument adds its own behavior through hooks dispatched on its system type, [`
 [`is_aborted`](@ref) and [`make_safe!`](@ref), and defines no method of `run_command` (the instrument's body, a later
 part of this layer, refuses a system that does).
 
-Before anything else, it refuses a call from inside the layer's own steps (`make_safe!`, or a report of the event
-log), where interrupts are deferred ([`ReentryRefused`](@ref), not logged).
+Before anything else, it refuses a call from inside the layer's own deferred steps (`make_safe!`, or a report of the
+event log made in them) ([`ReentryRefused`](@ref), not logged).
 
 `args` are exactly the command's declared arguments, each converted by [`convert_arg`](@ref) ([`ArgError`](@ref)
 otherwise). Body thread only, dry runs included, checked next ([`OffThread`](@ref)): plan and confirm functions read
@@ -834,11 +835,8 @@ function run_command(sys::AbstractSystem, name::Symbol; dry_run::Bool=false,
     end
     who = confirmed === nothing ? "" : " confirmed by $(confirmed.by) at $(confirmed.at)"
     if !c.serialized
-        if _is_layer_abort(c)
-            _refusing(() -> _check_stopped(flags, c, canon, plan), core, name)  # admission (the :abort passes STOP)
-            return _run_layer_abort(sys, core, c, canon, who)
-        end
-        return _run_unserialized(sys, core, c, canon, who, plan)               # admission inside its region
+        _is_layer_abort(c) && return _run_layer_abort(sys, core, c, canon, who, plan)   # admission inside its region
+        return _run_unserialized(sys, core, c, canon, who, plan)                         # admission inside its region
     end
     return _run_serialized(sys, core, c, canon, who)
 end
@@ -880,8 +878,9 @@ _in_layer_step()::Bool = get(task_local_storage(), _LAYER_STEP, false)::Bool
 function _layer_step(f, inside::Bool)
     tls = task_local_storage()
     was = get(tls, _LAYER_STEP, false)
-    tls[_LAYER_STEP] = inside
     try
+        tls[_LAYER_STEP] = inside                 # inside the try whose finally restores it
+        _test_point(:flag_set)
         return f()
     finally
         tls[_LAYER_STEP] = was
@@ -910,9 +909,11 @@ which passes the deferral) could land: `:claimed` (after admission's claim, befo
 an end calls `make_safe!`), `:latch` (after a `make_safe!` threw, before STOP is latched), `:decided` (after a normal
 end decided its cleanup, before its terminal event), `:release` (before the slot is released), `:counted` (after the
 layer's `:abort` counted its `on_abort` in the slot), `:returned` (after `on_abort` returned, before the layer reads
-what it returned), `:abort_caught` (as the `:abort`'s `catch` is entered) `:admitted` (after an unserialized command's
-final admission checks), `:arguments` (before its arguments are prepared) and `:moved` (after its `execute` ended,
-before its overlap decision and terminal record). A no-op, inlined away; the tests redefine it to act there.
+what it returned), `:abort_caught` (as the `:abort`'s `catch` is entered), `:abort_admitted` (after the `:abort`'s
+final admission check, inside its deferred region), `:admitted` (after an unserialized command's final admission
+checks), `:arguments` (before its arguments are prepared), `:moved` (after its `execute` ended, before its overlap
+decision and terminal record) and `:flag_set` (after a layer step set the per-task flag [`ReentryRefused`](@ref)
+reads, before its body). A no-op, inlined away; the tests redefine it to act there.
 """
 @inline _test_point(::Symbol) = nothing
 
@@ -1097,20 +1098,24 @@ function _run_unserialized(sys, core::CommandCore, c::Command, canon::Dict{Symbo
 end
 _reached_text(r) = r === nothing ? "none" : r.ending ? "arrived after :$(r.name) ended" : string(r.name)
 
-# The layer's `:abort`, with interrupts deferred but in `on_abort`. One atomic step marks the command running and, when
-# the instrument registered an `on_abort` of its own, counts this call's against its slot, inside the region whose
-# `finally` changes the counter `on_aborts` and then uncounts it (see `_watches_on_abort`). The default `on_abort` has no action, so nothing is counted for it. The arrival
-# is recorded; `on_abort` runs only for a command the step reached. From its call until the layer has read that it
-# returned `nothing`, its action is outstanding: the layer cannot know that an `on_abort` that throws, returns anything
-# else (a task, say), or whose return an interrupt kept the layer from reading, has finished its action, so the
-# `finally` latches STOP before anything formats the failure, then records why, before the uncount. A failure is
-# recorded before the uncount, a success after it, so a slow report cannot hold the slot. An interrupt held while
-# reporting reaches the caller. What the step reached is what it returns, as `request_abort!` does.
-function _run_layer_abort(sys, core::CommandCore, c::Command, canon::Dict{Symbol,Any}, who::String)
+# The layer's `:abort`, with interrupts deferred, from its final admission check on, but in `on_abort`, so an admitted
+# `:abort` always leaves its record and an interrupt that arrived meanwhile reaches the caller after it. One atomic
+# step marks the command running and, when the instrument registered an `on_abort` of its own, counts this call's
+# against its slot, inside the region whose `finally` changes the counter `on_aborts` and then uncounts it (see
+# `_watches_on_abort`). The default `on_abort` has no action, so nothing is counted for it. The arrival is recorded;
+# `on_abort` runs only for a command the step reached. From its call until the layer has read that it returned
+# `nothing`, its action is outstanding: the layer cannot know that an `on_abort` that throws, returns anything else (a
+# task, say), or whose return an interrupt kept the layer from reading, has finished its action, so the `finally`
+# latches STOP before anything formats the failure, then records why, before the uncount. A failure is recorded before
+# the uncount, a success after it, so a slow report cannot hold the slot. An interrupt held while reporting reaches
+# the caller. What the step reached is what it returns, as `request_abort!` does.
+function _run_layer_abort(sys, core::CommandCore, c::Command, canon::Dict{Symbol,Any}, who::String, plan::CommandPlan)
     st = _End()
     on_abort = (c.execute::_AbortExecute).on_abort
     step = on_abort === _no_abort_action ? _armed : _armed_counted
     return _deferred() do
+        _refusing(() -> _check_stopped(core.flags, c, canon, plan), core, c.name)   # admission; :abort passes STOP
+        _test_point(:abort_admitted)
         found, counted, outstanding, back, threw, thrown = nothing, false, false, nothing, false, nothing
         try
             found, _ = @atomic core.run step nothing

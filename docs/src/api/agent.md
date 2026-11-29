@@ -83,17 +83,19 @@ An instrument changes what happens around its commands through hooks with defaul
 - [`make_safe!`](@ref) itself, which must work in any state, leaves the latch and the slot alone, returns `nothing`
   once the instrument is safe, and runs with interrupts deferred, so it must return promptly.
 
-`make_safe!` and the `:abort`'s `on_abort` call the instrument's drivers directly, never `run_command`, and a
-reporter (the event log's tee, or a logger an `@error` reaches) never runs a command: the layer runs these inside its
-own deferred steps, and `run_command` refuses there, before it does anything else, with [`ReentryRefused`](@ref). A
-command started there would run with the layer's deferral still in force, so one Ctrl-C would not stop it. An
-`execute` may run another command, and so may a task spawned from inside those steps, which inherits neither the
-deferral nor the refusal. No hook runs a serialized command (it would be refused [`CommandBusy`](@ref)). A plan that depends on the
-instrument's state, such as a relative move, binds what the person saw only if the command then acts on the absolute
-target its plan quoted, or checks that state again at the hardware action: an unserialized command can change it
-between the confirmation and the move. Extend the hooks by qualified definitions
-(`MicroscopeControl.Agent.make_safe!(s::Scope) = ...`): an unqualified one defines a new function that the layer
-never calls.
+`make_safe!` and the `:abort`'s `on_abort` call the instrument's drivers directly, never `run_command`, and a reporter
+(the event log's tee, or a logger an `@error` reaches) never runs a command. `make_safe!`, and a report of what the
+layer records in its own deferred steps, run inside those steps, where `run_command` refuses, before it does anything
+else, with [`ReentryRefused`](@ref): a command started there would run with the layer's deferral still in force, so
+one Ctrl-C would not stop it. The refusal is enforced only inside those steps: the report of a refusal made before
+them (STOP before any confirmation, an unserialized command whose plan emits, a confirmation required or not matching)
+is not checked by it, and the rule holds there all the same. An `execute` may run another command, and so may a task
+spawned from inside those steps, which inherits neither the deferral nor the refusal. No hook runs a serialized
+command (it would be refused [`CommandBusy`](@ref)). A plan that depends on the instrument's state, such as a relative
+move, binds what the person saw only if the command then acts on the absolute target its plan quoted, or checks that
+state again at the hardware action: an unserialized command can change it between the confirmation and the move.
+Extend the hooks by qualified definitions (`MicroscopeControl.Agent.make_safe!(s::Scope) = ...`): an unqualified one
+defines a new function that the layer never calls.
 
 Take an instrument with a focusing phase: its focus command turns a transmitted-light lamp on, runs a focus routine
 that cannot stop part way (no checkpoints), and leaves a focus lock running. An abort that arrives during the
@@ -192,7 +194,11 @@ layer's own code, either the slot is held, or STOP is latched, or the cleanup th
 
 It can leave the instrument unsafe, or a slot held after its call has unwound (the instrument's body, a later part of
 this layer, gives a person a way to clear one), but never the layer accepting commands with a needed cleanup missing.
-Inside the instrument's own code (`execute`, the hooks, `make_safe!`, `on_abort`) it is the instrument's.
+Inside the instrument's own code (`execute`, the hooks, `make_safe!`, `on_abort`) it is the instrument's. The per-task
+flag behind [`ReentryRefused`](@ref) is set inside the `try` whose `finally` restores it; a forced interrupt inside
+that `finally` can leave it set, so that task refuses every later command until the restart below, or, in the restore
+that ends an `execute` or another interruptible step, leave it clear while the layer's steps around it unwind, which
+matters only to a reporter that also breaks the rule above and runs a command.
 
 After a forced interrupt, restart the Julia process before the instrument is used again: in Julia 1.13 a later
 Ctrl-C can end the process with a segmentation fault, in plain Julia with no package loaded, when the forced
@@ -223,26 +229,32 @@ command; one that marks a command STOP then refuses at admission is recorded. Th
 cleanup, so no other serialized command starts in between.
 
 The layer's `:abort` arms the abort before its `on_abort` runs and before anything is logged, records its arrival
-before `on_abort` runs, and returns the name of the command it reached, or `nothing`. Its `on_abort` (an
-instrument's own action, stopping an actuator, say) runs only for a command the abort reached, and that command's
-slot is not freed to another command while it runs; nor does an unserialized command whose plan moves start
-meanwhile: it is refused [`AbortInFlight`](@ref), since the abort's action could stop it (reads, the `:abort` and the
-grant turning off still run). An `on_abort` may act on a whole actuator (a stage stop stops every motion of that
-stage), and the layer cannot know which, so an unserialized movement whose run overlaps an `on_abort` in the other
-order, admitted before it was counted, is treated as reached by it: whatever its `execute` returns, `run_command`
-throws `Aborted` for it and records `:command_aborted`, saying an abort's `on_abort` was counted while it moved and it
-may have been stopped; one whose `execute` throws keeps its failure record, with the overlap noted. The run ends where
-`execute` returns, so a movement returns from `execute` only when its motion has ended (or has been stopped), and
-checks the driver's status, throwing when completion is unknown: this package's N-472 `move` waits until every axis is
-on target, but returns `FALSE` when its on-target query fails while the motion may continue, so a movement that calls
-it checks that status. One that returned while its stage still moved could be stopped short and recorded done. The default `on_abort` has no action: with it, the `:abort` counts
-nothing, refuses no movement and treats none as reached. A movement's own steps after its `execute` (the overlap
-decision and its terminal record), and its final admission checks before them, run with interrupts deferred, as a
-serialized command's end does: an admitted movement always leaves its record, and a Ctrl-C there is delivered after
-the record, in the task running then (the command's caller, or another task if a reporter yielded in those steps). So `on_abort` returns only when its action has completed or can no longer affect a
-later command, returns `nothing`, and returns promptly. One that throws (an acknowledgement that timed out) or
-returns anything else (a `Task` still running) latches STOP before its failure is formatted, and is logged, since the
-layer cannot know its action is done. End it with `nothing` even when the driver call returns a value:
+before `on_abort` runs, and returns the name of the command it reached, or `nothing`. Its final admission check is
+made inside its deferred region, so an admitted `:abort` always arms the abort of the command it reaches, if any, and
+records its arrival: a Ctrl-C there reaches the caller after that record (as interrupts reopen for its `on_abort`,
+before that is entered, when the instrument registered one). Its `on_abort` (an instrument's own action, stopping an
+actuator, say) runs only for a command the abort reached, and that command's slot is not freed to another command
+while it runs; nor does an unserialized command whose plan moves start meanwhile: it is refused
+[`AbortInFlight`](@ref), since the abort's action could stop it (reads, the `:abort` and the grant turning off still
+run). An `on_abort` may act on a whole actuator (a stage stop stops every motion of that stage), and the layer cannot
+know which, so an unserialized movement whose run overlaps an `on_abort` in the other order, admitted before it was
+counted, is treated as reached by it: whatever its `execute` returns, `run_command` throws `Aborted` for it and
+records `:command_aborted`, saying an abort's `on_abort` was counted while it moved and it may have been stopped; one
+whose `execute` throws keeps its failure record, with the overlap noted. The run ends where `execute` returns, so a
+movement returns from `execute` only when its motion has ended (or has been stopped), and checks the driver's status,
+throwing when completion is unknown: this package's N-472 `move` waits until every axis is on target, but returns
+`FALSE` when its on-target query fails while the motion may continue, so a movement that calls it checks that status.
+One that returned while its stage still moved could be stopped short and recorded done. The default `on_abort` has no
+action: with it, the `:abort` counts nothing, refuses no movement and treats none as reached. A movement's own steps
+after its `execute` (the overlap decision and its terminal record), and its final admission checks before them, run
+with interrupts deferred, as a serialized command's end does: an admitted movement always leaves its record, and a
+Ctrl-C there is delivered after the record, in the task running then (the command's caller, or another task if a
+reporter yielded in those steps), except that when formatting a failure (an exception's `showerror`) or a report
+yields before the record is appended, it can reach another task before the record exists. So `on_abort` returns only
+when its action has completed or can no longer affect a later command, returns `nothing`, and returns promptly. One
+that throws (an acknowledgement that timed out) or returns anything else (a `Task` still running) latches STOP before
+its failure is formatted, and is logged, since the layer cannot know its action is done. End it with `nothing` even
+when the driver call returns a value:
 
 ```julia
 register_abort_command!(COMMANDS; on_abort = sys -> (MC.stopmotion(sys.stage); nothing))

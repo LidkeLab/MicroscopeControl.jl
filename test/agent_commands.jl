@@ -872,7 +872,7 @@ const GOOD_ARG_TYPES = Any[Bool, Int, Float64, String, Symbol, Tuple{Float64,Flo
             wait(p)
             lines = readlines(out)
             checks = [split(l, '\t') for l in lines if startswith(l, "CHECK\t")]
-            @test !timedout && success(p) && "DONE" in lines && length(checks) == 22
+            @test !timedout && success(p) && "DONE" in lines && length(checks) == 24
             for c in checks
                 @testset "$(c[2])" begin
                     @test c[3] == "true"
@@ -1215,6 +1215,18 @@ const GOOD_ARG_TYPES = Any[Bool, Int, Float64, String, Symbol, Tuple{Float64,Flo
         notify(g.go)
         @test fetch(jt) isa AG.Aborted && AG.running_command(s5) === nothing
         unlatch!(s5)
+        # its final admission check is made inside its deferred region (inside the layer's steps), so an interrupt that
+        # arrives after the check is held until the abort has taken its step and recorded it (a real SIGINT there is
+        # checked in the child process)
+        jt, g = held_job!(r5, s5, :scan; n=1000)
+        n = nevents(s5)
+        inside = Bool[]
+        got = at_point(:abort_admitted, () -> push!(inside, AG._in_layer_step())) do
+            AG.run_command(s5, :abort)
+        end
+        @test got === :scan && inside == [true] && kinds_after(s5, n) == [:abort_requested, :command_done]
+        notify(g.go)
+        @test fetch(jt) isa AG.Aborted && AG.running_command(s5) === nothing && !AF.stopped(s5)
         MicroscopeControl.shutdown(s5)
         MicroscopeControl.shutdown(sys)
     end
@@ -1308,7 +1320,7 @@ const GOOD_ARG_TYPES = Any[Bool, Int, Float64, String, Symbol, Tuple{Float64,Flo
         end
         @test e isa ErrorException && kinds_after(sys, n) == [:command_failed] &&
               occursin("simulated argument fault", AG.event_log(sys).events[end].message)
-                # an execute that runs another command is not inside the layer's steps: it is unaffected
+        # an execute that runs another command is not inside the layer's steps: it is unaffected
         @test AG.run_command(sys, :peek_twice) == (0.0, 0.0)
         # a task spawned from inside those steps is not inside them either: its command runs
         spawned, once = Ref{Any}(nothing), Ref(true)
@@ -1317,6 +1329,24 @@ const GOOD_ARG_TYPES = Any[Bool, Int, Float64, String, Symbol, Tuple{Float64,Flo
             AG.run_command(sys, :count; k=2)
         end
         @test fetch(spawned[]) == (0.0, 0.0)
+        # the per-task flag is set inside the try whose finally restores it: a forced interrupt just after it is set
+        # (stood in for at its seam, in a task of its own) leaves the task unmarked, at the set that opens the layer's
+        # steps, and at the one that opens the execute, where the steps around it still see the flag as they unwind
+        e, inside = at_point(:flag_set, () -> throw(InterruptException())) do
+            fetch(@async (caught(() -> Base.invokelatest(AG.run_command, sys, :peek)), AG._in_layer_step()))
+        end
+        @test e isa InterruptException && !inside
+        hits, seen = Ref(0), Bool[]
+        @eval AG _test_point(s::Symbol) = (s === :flag_set && ($hits[] += 1) == 2 && throw(InterruptException());
+                                           s === :moved && push!($seen, _in_layer_step()); nothing)
+        n = nevents(sys)
+        e, inside = try
+            fetch(@async (caught(() -> Base.invokelatest(AG.run_command, sys, :peek)), AG._in_layer_step()))
+        finally
+            @eval AG @inline _test_point(::Symbol) = nothing
+        end
+        @test e isa InterruptException && seen == [true] && !inside && kinds_after(sys, n) == [:command_failed]
+        @test AG.run_command(sys, :peek) == (0.0, 0.0)
         MicroscopeControl.shutdown(sys)
     end
 

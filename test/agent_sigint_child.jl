@@ -250,6 +250,28 @@ function main()
     check("a SIGINT at admission: InterruptException, and the admitted command's record kept",
         e isa InterruptException && kinds_after(sys, n) == [:command_failed] && sys.stage.real_x == x0)
 
+    cooldown()
+    # a SIGINT as the layer's :abort passes its final admission check, with a command held: the check runs inside the
+    # abort's deferred region, so the abort still arms the command's abort and records it, and the interrupt reaches
+    # the caller after the abort's records (with the default on_abort, after its success record); the command stops
+    AG.register_abort_command!(t)
+    once = Ref(true)
+    MOVED_HOOK[] = () -> once[] && (once[] = false; sigint(); spin(0.3))
+    @eval AG _test_point(s::Symbol) = (s === :abort_admitted && Main.MOVED_HOOK[](); nothing)
+    g = AF.hold!(sys)
+    job = AG.start_job!(r, :scan, () -> caught(() -> Base.invokelatest(AG.run_command, sys, :scan; n=1000)))
+    wait(g.reached)
+    n = nevents(sys)
+    e = caught(() -> Base.invokelatest(AG.run_command, sys, :abort))
+    @eval AG _test_point(::Symbol) = nothing
+    check("a SIGINT at the abort's admission: InterruptException, after the abort armed and recorded",
+        e isa InterruptException && AG.running_command(sys) === :scan &&
+        kinds_after(sys, n) == [:abort_requested, :command_done] && AG.event_log(sys).events[n+1].message == "scan")
+    notify(g.go)
+    check("a SIGINT at the abort's admission: the command stops, its slot is freed, STOP clear",
+        fetch(job) isa AG.Aborted && free(sys) && !AF.stopped(sys))
+    AF.release!(sys)
+
     check("no interrupt left over", caught(() -> spin(0.3)) === nothing)
     println("DONE")
     flush(stdout)
