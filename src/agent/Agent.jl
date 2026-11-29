@@ -46,8 +46,8 @@ using Dates: Dates, DateTime, @dateformat_str
 using Observables: Observable
 
 export CommandArg, CommandPlan, Confirmation, Command, CommandTable, CommandCore, EventLog,
-    ConfirmationRequired, ConfirmationMismatch, CommandBusy, AbortInFlight, Aborted, Stopped, OffThread, ConfirmRefused,
-    ChatRefused,
+    ConfirmationRequired, ConfirmationMismatch, CommandBusy, AbortInFlight, ReentryRefused, Aborted, Stopped, OffThread,
+    ConfirmRefused, ChatRefused,
     register_command!, register_abort_command!, register_grant_command!, describe_commands, run_command,
     request_abort!, check_abort, log_event!, CommandRunner, start_job!
 public command_core, command_table, event_log, running_command, system_status, heartbeat_fields, heartbeat_tick!,

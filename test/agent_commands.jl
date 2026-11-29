@@ -563,14 +563,25 @@ const GOOD_ARG_TYPES = Any[Bool, Int, Float64, String, Symbol, Tuple{Float64,Flo
         @test AG.run_command(s3, :stop_late) === :finished && s3.safe_calls[] == 1 && !armed(s3)
         @test kinds_after(s3, 0) == [:command_start, :abort_ignored, :command_done]
         unlatch!(s3)
-        # the slot is freed only after the end's cleanup: a serialized command tried during make_safe! is refused,
-        # at a normal end and at an abnormal one
+        # the slot is freed only after the end's cleanup: during make_safe! the slot still holds the command, at a
+        # normal end and at an abnormal one
         inner = Any[]
-        s2.safe_hook = s -> push!(inner, caught(() -> AG.run_command(s, :count; k=1)))
+        s2.safe_hook = s -> push!(inner, AG.running_command(s))
         @test AG.run_command(s2, :late) === :finished
         @test caught(() -> AG.run_command(s2, :lit_fail; confirmed=confirmed(s2, :lit_fail))) isa ErrorException
-        @test length(inner) == 2 && all(e -> e isa AG.CommandBusy, inner)
+        @test inner == [:late, :lit_fail]
+        AF.release!(s2)
+        # a make_safe! that calls run_command is refused (it runs inside the layer's own steps): it fails, so STOP
+        # latches, and the record says why; no command started from it
+        s2.safe_hook = s -> AG.run_command(s, :count; k=1)
+        n = nevents(s2)
+        @test caught(() -> AG.run_command(s2, :lit_fail; confirmed=confirmed(s2, :lit_fail))) isa ErrorException
+        @test AF.stopped(s2) && AG.running_command(s2) === nothing && !any(ev -> startswith(ev.message, "count"),
+            AG.event_log(s2).events[n+1:end])
+        @test any(ev -> ev.kind === :make_safe_failed && occursin("run_command(:count) refused: called from inside", ev.message),
+            AG.event_log(s2).events[n+1:end])
         s2.safe_hook = nothing
+        unlatch!(s2)
 
         # one core per call: run_command asks the system for its core once, and uses that core throughout
         s4 = AF.simscope()
@@ -784,16 +795,19 @@ const GOOD_ARG_TYPES = Any[Bool, Int, Float64, String, Symbol, Tuple{Float64,Flo
         # an abort that arrives after the end's ordering point (here, as its end is logged) finds the command ended:
         # request_abort! says it reached nothing, the layer's :abort logs that it arrived after the end, and nothing is
         # left for the next command. The light the command turned on is its result
-        got = Any[]
+        got, at_end, go_on2 = Any[], Base.Event(), Base.Event()
         safe0, n = sys.safe_calls[], nevents(sys)
-        once = Ref(true)                          # the nested :abort logs a :command_done of its own
-        with_failing_tee(sys, AtKindLogger(:command_done, () -> once[] && (once[] = false;
-                push!(got, AG.request_abort!(sys)); AG.run_command(sys, :abort)))) do
-            AG.run_command(sys, :laser_on; confirmed=lit(sys, :laser_on))
+        conf = lit(sys, :laser_on)
+        at_point(:decided, () -> (push!(got, AG.request_abort!(sys)); notify(at_end); wait(go_on2))) do
+            ct = @async AG.run_command(sys, :laser_on; confirmed=conf)
+            waitfor(at_end)                       # the command's end is in its last steps, held there
+            push!(got, AG.run_command(sys, :abort))   # from another task
+            notify(go_on2)
+            fetch(ct)
         end
-        @test got == [nothing] && AF.emitting(sys) && sys.safe_calls[] == safe0
-        @test kinds_after(sys, n) == [:command_start, :command_done, :abort_requested, :command_done]
-        @test AG.event_log(sys).events[n+3].message == "arrived after :laser_on ended"
+        @test got == [nothing, nothing] && AF.emitting(sys) && sys.safe_calls[] == safe0
+        @test kinds_after(sys, n) == [:command_start, :abort_requested, :command_done, :command_done]
+        @test AG.event_log(sys).events[n+2].message == "arrived after :laser_on ended"
         @test AG.running_command(sys) === nothing && (@atomic AG.command_core(sys).run) === nothing
         frames, n = sys.frames, nevents(sys)
         @test AG.run_command(sys, :scan; n=2) === nothing && sys.frames == frames + 2   # the next command is not aborted
@@ -858,7 +872,7 @@ const GOOD_ARG_TYPES = Any[Bool, Int, Float64, String, Symbol, Tuple{Float64,Flo
             wait(p)
             lines = readlines(out)
             checks = [split(l, '\t') for l in lines if startswith(l, "CHECK\t")]
-            @test !timedout && success(p) && "DONE" in lines && length(checks) == 19
+            @test !timedout && success(p) && "DONE" in lines && length(checks) == 22
             for c in checks
                 @testset "$(c[2])" begin
                     @test c[3] == "true"
@@ -1264,6 +1278,48 @@ const GOOD_ARG_TYPES = Any[Bool, Int, Float64, String, Symbol, Tuple{Float64,Flo
         end
     end
 
+    @testset "No command runs from inside the layer's own steps" begin
+        # a reporter (the logger an event's failed tee write reaches) that calls run_command, on each path: refused at
+        # once, typed, and nothing of the command starts; the command being reported ends as it would
+        t = copy(AF.SIM_COMMANDS)
+        AG.register_abort_command!(t; on_abort=s -> nothing)
+        AG.register_command!(t, :peek_twice, AG.CommandArg[], "Where the stage is, read through another command.", false,
+            (s, a) -> AG.CommandPlan(; command=:peek_twice), (s, a) -> AG.run_command(s, :peek); serialized=false)
+        sys = AF.simscope(; table=t)
+        MicroscopeControl.initialize(sys)
+        conf = confirmed(sys, :laser_on)
+        for (label, kind, call) in (("unserialized", :command_done, () -> AG.run_command(sys, :peek)),
+                                    ("serialized", :command_done, () -> AG.run_command(sys, :count; k=1)),
+                                    (":abort", :abort_requested, () -> AG.run_command(sys, :abort)))
+            got, once = Any[], Ref(true)
+            n = nevents(sys)
+            out = with_failing_tee(sys, AtKindLogger(kind, () -> once[] &&
+                    (once[] = false; push!(got, caught(() -> AG.run_command(sys, :laser_on; confirmed=conf)))))) do
+                caught(call)
+            end
+            @test length(got) == 1 && got[1] isa AG.ReentryRefused && got[1].command === :laser_on
+            @test !AF.emitting(sys) && !any(ev -> startswith(ev.message, "laser_on"), AG.event_log(sys).events[n+1:end])
+            @test out === nothing && AG.running_command(sys) === nothing && !AF.stopped(sys)
+        end
+        # an error while an unserialized command's arguments are prepared (stood in for at its seam) is recorded
+        n = nevents(sys)
+        e = at_point(:arguments, () -> error("simulated argument fault")) do
+            caught(() -> AG.run_command(sys, :nudge))
+        end
+        @test e isa ErrorException && kinds_after(sys, n) == [:command_failed] &&
+              occursin("simulated argument fault", AG.event_log(sys).events[end].message)
+                # an execute that runs another command is not inside the layer's steps: it is unaffected
+        @test AG.run_command(sys, :peek_twice) == (0.0, 0.0)
+        # a task spawned from inside those steps is not inside them either: its command runs
+        spawned, once = Ref{Any}(nothing), Ref(true)
+        with_failing_tee(sys, AtKindLogger(:command_done, () -> once[] &&
+                (once[] = false; spawned[] = @async AG.run_command(sys, :peek)))) do
+            AG.run_command(sys, :count; k=2)
+        end
+        @test fetch(spawned[]) == (0.0, 0.0)
+        MicroscopeControl.shutdown(sys)
+    end
+
     @testset "A movement whose run overlaps an on_abort is treated as reached by it" begin
         # an on_abort may act on a whole actuator (a stage stop stops every motion of that stage), so an unserialized
         # movement whose run overlaps one, in either order, never ends with a success record
@@ -1406,17 +1462,19 @@ const GOOD_ARG_TYPES = Any[Bool, Int, Float64, String, Symbol, Tuple{Float64,Flo
         # a slow success report of the :abort does not hold the slot: it comes after the uncount
         fresh!()
         jt, g = held_job!(r, sys, :scan; n=1000)
-        seen, once = Any[], Ref(true)
-        with_failing_tee(sys, AtKindLogger(:command_done, () -> once[] && (once[] = false;
-                push!(seen, (AG.running_command(sys), caught(() -> AG.run_command(sys, :nudge))))))) do
+        rep_in, rep_go, once = Base.Event(), Base.Event(), Ref(true)
+        with_failing_tee(sys, AtKindLogger(:command_done, () -> once[] && (once[] = false; notify(rep_in); wait(rep_go)))) do
             at = @async AG.run_command(sys, :abort)
             waitfor(ab_in[])
             notify(g.go)
             fetch(jt)
             notify(ab_go[])
+            waitfor(rep_in)                       # the :abort is reporting its success, held there
+            @test AG.running_command(sys) === nothing                     # the slot is free
+            @test AG.run_command(sys, :nudge) isa Tuple                   # and a movement is admitted, from this task
+            notify(rep_go)
             @test fetch(at) === :scan
         end
-        @test length(seen) == 1 && seen[1][1] === nothing && seen[1][2] === nothing   # slot free, a movement admitted
         MicroscopeControl.shutdown(sys)
 
         # with no on_abort of the instrument's (the default), :abort counts nothing: a movement beside it is done
@@ -1750,6 +1808,7 @@ const GOOD_ARG_TYPES = Any[Bool, Int, Float64, String, Symbol, Tuple{Float64,Flo
         @test msg(AG.ConfirmationMismatch(:laser_on, r, q)) == "the confirmation is for :move with $(r.args), not this call to :laser_on"
         @test msg(AG.CommandBusy(:move, :scan)) == "command :move refused: busy running :scan"
         @test msg(AG.AbortInFlight(:nudge, :scan)) == "command :nudge refused: the on_abort of an abort of :scan has not returned"
+        @test msg(AG.ReentryRefused(:laser_on)) == "run_command(:laser_on) refused: called from inside the layer's own steps (make_safe!, or a report of the event log); call the instrument's drivers directly"
         @test msg(AG.Aborted()) == "aborted"
         @test msg(AG.Stopped(:scan)) == "command :scan refused: STOP is latched; a person clears it with clear_stop!"
         @test msg(AG.OffThread("log_event!")) == "log_event! runs only on thread 1, the body's thread; use on_body_thread"
@@ -1757,7 +1816,7 @@ const GOOD_ARG_TYPES = Any[Bool, Int, Float64, String, Symbol, Tuple{Float64,Flo
         @test msg(AG.ConfirmRefused(3, "it is gone; #2 is pending")) == "proposal #3 not confirmed: it is gone; #2 is pending"
         @test msg(AG.ChatRefused(:rate_limited, "6 lines a minute")) == "chat refused (rate_limited): 6 lines a minute"
         for e in (AG.ConfirmationRequired(:a, p), AG.ConfirmationMismatch(:a, p, q), AG.CommandBusy(:a, :b), AG.AbortInFlight(:a, :b),
-                  AG.Aborted(), AG.Stopped(:a), AG.OffThread("f"), AG.ArgError(:k, "d"), AG.ConfirmRefused(1, "w"), AG.ChatRefused(:r, "d"))
+                  AG.ReentryRefused(:a), AG.Aborted(), AG.Stopped(:a), AG.OffThread("f"), AG.ArgError(:k, "d"), AG.ConfirmRefused(1, "w"), AG.ChatRefused(:r, "d"))
             @test e isa Exception && !occursin('\n', msg(e))
         end
     end

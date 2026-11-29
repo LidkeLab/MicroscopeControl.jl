@@ -213,6 +213,43 @@ function main()
     @eval AG _test_point(::Symbol) = nothing
     AF.release!(sys)
 
+    cooldown()
+    # a reporter that calls run_command from inside an unserialized command's end: refused, so the confirmed light-on
+    # never starts and the light never comes on; a SIGINT sent meanwhile reaches the caller after the record
+    once = Ref(true)
+    got = Any[]
+    conf = confirmed(sys, :laser_on)
+    path = tempname()
+    touch(path)
+    io = open(path, "r")
+    log.tee[] = io
+    n = nevents(sys)
+    e = CL.with_logger(AtKindLogger(:command_done, () -> once[] && (once[] = false;
+            push!(got, caught(() -> AG.run_command(sys, :laser_on; confirmed=conf))); sigint(); spin(0.3)))) do
+        caught(() -> AG.run_command(sys, :peek))
+    end
+    log.tee[] = nothing
+    close(io)
+    rm(path)
+    check("a reporter's run_command: refused, and the light never came on",
+        length(got) == 1 && got[1] isa AG.ReentryRefused && !AF.emitting(sys))
+    check("a reporter's run_command: the reported command's record kept, the interrupt after it",
+        e isa InterruptException && kinds_after(sys, n) == [:command_done] && !AF.stopped(sys) && free(sys))
+
+    cooldown()
+    # a SIGINT as an unserialized command passes its final admission checks: they run inside its deferred region, so
+    # it is delivered as its execute is entered, and the command leaves its record before the interrupt reaches the
+    # caller
+    once = Ref(true)
+    MOVED_HOOK[] = () -> once[] && (once[] = false; sigint(); spin(0.3))
+    @eval AG _test_point(s::Symbol) = (s === :admitted && Main.MOVED_HOOK[](); nothing)
+    n = nevents(sys)
+    x0 = sys.stage.real_x
+    e = caught(() -> Base.invokelatest(AG.run_command, sys, :nudge))
+    @eval AG _test_point(::Symbol) = nothing
+    check("a SIGINT at admission: InterruptException, and the admitted command's record kept",
+        e isa InterruptException && kinds_after(sys, n) == [:command_failed] && sys.stage.real_x == x0)
+
     check("no interrupt left over", caught(() -> spin(0.3)) === nothing)
     println("DONE")
     flush(stdout)
