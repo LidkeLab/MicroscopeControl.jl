@@ -51,13 +51,16 @@ source, not observed. Hardware checks are owed at each instrument's repin.
   that ends abnormally (any exception, interrupts included, an aborted result, a classifier that throws, an abort or
   STOP that reached it) is made safe before its slot is freed, an aborted result reaches the caller, and a
   `make_safe!` that fails latches STOP. Interrupts are deferred during the layer's own steps of a command's end, so
-  one cannot land between a failure and its cleanup. The slot is freed once the cleanup step is settled, whatever the
-  event log's reporting does; a forced interrupt (a repeated Ctrl-C) that cuts the end short leaves STOP latched or
-  the slot held, never the layer accepting commands. `run_command` (dry runs too), `log_event!` and `start_job!` run
-  only on thread 1 in a sticky task (`OffThread` elsewhere). The event log is a record, not an interlock: a failure to
-  write it never stops a command. The body that holds the operator's grant and STOP, and the call surface, follow in
-  later changes; until then `:agent_may_act` throws. Tested on simulated devices. New dependency: Observables (already
-  loaded through Makie).
+  one cannot land between a failure and its cleanup. The slot is released once the end has settled its cleanup,
+  whatever the event log's reporting does, and nothing after that decision (a failing report, a late interrupt) makes
+  a new cleanup. A forced interrupt (a repeated Ctrl-C, which passes the deferral) can land at any instruction, and
+  the layer fails closed: at every step of its own code the slot is held, STOP is latched, or the cleanup the command
+  needed has returned; it can leave the instrument unsafe, never the layer accepting commands. An `on_abort` that
+  throws or returns anything but `nothing` latches STOP. `run_command` (dry runs too), `log_event!` and `start_job!`
+  run only on thread 1 in a sticky task (`OffThread` elsewhere). The event log is a record, not an interlock: a
+  failure to write it never stops a command. The body that holds the operator's grant and STOP, and the call surface,
+  follow in later changes; until then `:agent_may_act` throws. Tested on simulated devices. New dependency:
+  Observables (already loaded through Makie).
 - Stage exports include `position_fresh::Bool`: true when this export read every exported axis successfully
   (always true for simulated stages); false when falling back to the last-read position.
 - `lights_off(lights)` and `lights_off(l1, l2, ...)` attempt every light even

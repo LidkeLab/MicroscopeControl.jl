@@ -111,7 +111,7 @@ function main()
 
     cooldown()
     # in the last steps of a command that needed no cleanup (as its end is logged): delivered once the slot is free,
-    # and the layer makes the instrument safe before it lets the interrupt through
+    # after the end decided its cleanup, so it reaches the caller and the command's result and terminal event stand
     once = Ref(true)
     log = AG.event_log(sys)
     path = tempname()
@@ -125,14 +125,15 @@ function main()
     log.tee[] = nothing
     close(io)
     rm(path)
-    check("after the end: InterruptException, dark, made safe once", e isa InterruptException && !AF.emitting(sys) &&
-        sys.safe_calls[] - safe0 == 1)
-    check("after the end: noted, slot free", kinds_after(sys, n) == [:command_start, :command_done, :interrupted] &&
-        free(sys) && AG.event_log(sys).events[end].message == "laser_on: interrupted after its end; made safe")
+    check("after the end: InterruptException, the command's result stands, no new cleanup",
+        e isa InterruptException && AF.emitting(sys) && sys.safe_calls[] == safe0)
+    check("after the end: one terminal event, slot free", kinds_after(sys, n) == [:command_start, :command_done] &&
+        free(sys) && !AF.stopped(sys))
     AF.release!(sys)
 
-    # as the layer's :abort records its arrival (deferred): the abort is armed, its on_abort is not run, the call is
-    # recorded as failed, and its count is undone, so the command's end frees the slot
+    # as the layer's :abort records its arrival (deferred): the abort is armed; the interrupt lands as on_abort is
+    # called, so the layer cannot tell whether it began, and latches STOP; the call is recorded as failed, and its count
+    # is undone, so the command's end frees the slot
     cooldown()
     r = AG.CommandRunner()
     g = AF.hold!(sys)
@@ -154,9 +155,9 @@ function main()
         e isa InterruptException && AG.running_command(sys) === :scan)
     check("abort, interrupted at its arrival: recorded as failed", kinds_after(sys, n) == [:abort_requested, :command_failed])
     notify(g.go)
-    check("abort, interrupted at its arrival: the command stops, and its slot is freed",
-        fetch(job) isa AG.Aborted && free(sys))
-    AF.release!(sys)
+    check("abort, interrupted at its arrival: the command stops, its slot is freed, STOP latched",
+        fetch(job) isa AG.Aborted && free(sys) && AF.stopped(sys))
+    unlatch!(sys)
 
     check("no interrupt left over", caught(() -> spin(0.3)) === nothing)
     println("DONE")
