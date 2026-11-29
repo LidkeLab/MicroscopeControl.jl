@@ -58,6 +58,9 @@ function main()
     AG.register_command!(t, :lit_sigint_fail, AG.CommandArg[], "Light on, a SIGINT, then a camera timeout.", true,
         (s, a) -> AG.CommandPlan(; command=:lit_sigint_fail, moves=["light on"], emits=true),
         (s, a) -> (AF.light_on!(s); sigint(); error("simulated camera timeout")))
+    AG.register_command!(t, :lit_abort, AG.CommandArg[], "Light on, then the layer's own abort is thrown.", true,
+        (s, a) -> AG.CommandPlan(; command=:lit_abort, moves=["light on"], emits=true),
+        (s, a) -> (AF.light_on!(s); throw(AG.Aborted())))
     sys = AF.simscope(; table=t)
     MicroscopeControl.initialize(sys)
 
@@ -110,6 +113,19 @@ function main()
     unlatch!(sys)
 
     cooldown()
+    # inside make_safe! after execute threw the layer's own Aborted: the layer recognizes it with interrupts still
+    # deferred, so the end is recorded as the abort it is, and the interrupt is delivered after it
+    sys.safe_hook = s -> (sigint(); spin(0.3))
+    safe0, n = sys.safe_calls[], nevents(sys)
+    e = caught(() -> AG.run_command(sys, :lit_abort; confirmed=confirmed(sys, :lit_abort)))
+    check("an Aborted, interrupted in make_safe!: InterruptException, dark, made safe once",
+        e isa InterruptException && !AF.emitting(sys) && sys.safe_calls[] - safe0 == 1)
+    check("an Aborted, interrupted in make_safe!: recorded as aborted, slot free, STOP clear",
+        kinds_after(sys, n) == [:command_start, :command_aborted] && free(sys) && !AF.stopped(sys))
+    sys.safe_hook = nothing
+    AF.release!(sys)
+
+    cooldown()
     # in the last steps of a command that needed no cleanup (as its end is logged): delivered once the slot is free,
     # after the end decided its cleanup, so it reaches the caller and the command's result and terminal event stand
     once = Ref(true)
@@ -131,9 +147,9 @@ function main()
         free(sys) && !AF.stopped(sys))
     AF.release!(sys)
 
-    # as the layer's :abort records its arrival (deferred): the abort is armed; the interrupt lands as on_abort is
-    # called, so the layer cannot tell whether it began, and latches STOP; the call is recorded as failed, and its count
-    # is undone, so the command's end frees the slot
+    # as the layer's :abort records its arrival (deferred): the abort is armed; the interrupt is delivered as
+    # interrupts reopen for on_abort, before it is entered, so it is not marked outstanding and STOP stays clear; the
+    # call is recorded as failed by the interrupt, and its count is undone, so the command's end frees the slot
     cooldown()
     r = AG.CommandRunner()
     g = AF.hold!(sys)
@@ -153,11 +169,13 @@ function main()
     rm(path)
     check("abort, interrupted at its arrival: InterruptException, the abort armed",
         e isa InterruptException && AG.running_command(sys) === :scan)
-    check("abort, interrupted at its arrival: recorded as failed", kinds_after(sys, n) == [:abort_requested, :command_failed])
+    check("abort, interrupted at its arrival: recorded as failed by the interrupt, not by on_abort",
+        kinds_after(sys, n) == [:abort_requested, :command_failed] &&
+        !occursin("on_abort", AG.event_log(sys).events[end].message))
     notify(g.go)
-    check("abort, interrupted at its arrival: the command stops, its slot is freed, STOP latched",
-        fetch(job) isa AG.Aborted && free(sys) && AF.stopped(sys))
-    unlatch!(sys)
+    check("abort, interrupted at its arrival: the command stops, its slot is freed, STOP clear",
+        fetch(job) isa AG.Aborted && free(sys) && !AF.stopped(sys))
+    AF.release!(sys)
 
     check("no interrupt left over", caught(() -> spin(0.3)) === nothing)
     println("DONE")

@@ -70,6 +70,7 @@ mutable struct SimScope <: MC.AbstractSystem
     lit_while_stopped::Threads.Atomic{Int}   # light-on steps begun while STOP was latched
     core_calls::Threads.Atomic{Int}          # command_core calls, from any thread
     safe_hook::Union{Nothing,Function}       # a test's action at the start of make_safe! (body thread only)
+    safe_return::Any                         # what make_safe! returns: `nothing`, as the contract asks, unless a test sets it
 end
 
 Agent.command_core(s::SimScope) = (Threads.atomic_add!(s.core_calls, 1); s.core)
@@ -79,7 +80,7 @@ function Agent.make_safe!(s::SimScope)
     h === nothing || h(s)
     s.inhibit[] = true
     _note_safe!(s)
-    return nothing
+    return s.safe_return
 end
 Agent.system_status(s::SimScope) =
     Dict{String,Any}("x" => s.stage.real_x, "y" => s.stage.real_y, "emitting" => emitting(s))
@@ -229,7 +230,7 @@ register_grant_command!(SIM_COMMANDS)
 simscope(; table::CommandTable=SIM_COMMANDS) =
     SimScope(CommandCore(; table), SimCamera(; exposure_time=0.0, roi=CameraROI(1, 1, 40, 30)), SimStage2d(), SimLight(),
         Threads.Atomic{Bool}(false), 0, nothing, nothing, Threads.Atomic{Int}(0), 0, Threads.Atomic{Int}(0),
-        Threads.Atomic{Int}(0), nothing)
+        Threads.Atomic{Int}(0), nothing, nothing)
 
 # ---------------------------------------------------------------- FocusScope: an instrument with a focusing phase
 

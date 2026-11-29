@@ -270,6 +270,18 @@ struct CommandBusy <: Exception
 end
 
 """
+    AbortInFlight(command, aborting)
+
+An unserialized `command` whose plan moves, refused while an `on_abort` of the layer's `:abort` for the serialized
+command `aborting` has not returned: that action (stopping an actuator, say) could stop it. Reads, the layer's
+`:abort` and the grant turning off are not refused.
+"""
+struct AbortInFlight <: Exception
+    command::Symbol
+    aborting::Symbol
+end
+
+"""
     Aborted()
 
 Thrown by [`check_abort`](@ref) at a command's checkpoint when an abort was requested or STOP is latched, and by an
@@ -348,6 +360,8 @@ function Base.showerror(io::IO, e::ConfirmationMismatch)
     end
 end
 Base.showerror(io::IO, e::CommandBusy) = print(io, "command :$(e.command) refused: busy running :$(e.running)")
+Base.showerror(io::IO, e::AbortInFlight) =
+    print(io, "command :$(e.command) refused: the on_abort of an abort of :$(e.aborting) has not returned")
 Base.showerror(io::IO, ::Aborted) = print(io, "aborted")
 Base.showerror(io::IO, e::Stopped) = print(io, "command :$(e.command) refused: STOP is latched; a person clears it with clear_stop!")
 Base.showerror(io::IO, e::OffThread) = print(io, e.what, " runs only on thread 1, the body's thread; use on_body_thread")
@@ -548,12 +562,14 @@ thread, first, whenever a serialized command ends abnormally: any exception from
 [`after_execute`](@ref) (an abort, a failure such as a camera timeout after a light came on, an interrupt), an
 aborted result, a classifier that throws, or an abort or STOP that reached the command before its end. So if
 `run_command` throws after `execute` began and before its end settled its cleanup, `make_safe!` has run, or STOP is
-latched. It runs with interrupts deferred, so a Ctrl-C cannot cut it short: it must return promptly and never block
-indefinitely, and each device call in it needs a timeout of its own (Julia forces an interrupt through only when
-Ctrl-C is pressed repeatedly). If it throws, or does not return, the layer latches STOP and logs `:make_safe_failed`,
-so nothing but the layer's `:abort`, its grant turning off and reads runs until a person clears it; it does not call
-it again. A method that makes several devices safe tries every one and then throws one error naming the failures. The instrument's body also calls it at
-every close and failed boot, and from any thread at STOP. It must work in any state (before `initialize`, after
+latched. It returns `nothing`, and only once the instrument is safe: a method that starts its cleanup and returns the
+task doing it has not made the instrument safe. It runs with interrupts deferred, so a Ctrl-C cannot cut it short:
+it must return promptly and never block indefinitely, and each device call in it needs a timeout of its own (see
+[Forced interrupts](@ref) for a Ctrl-C pressed repeatedly). If it throws, does not return, or returns anything but
+`nothing`, the layer latches STOP and logs `:make_safe_failed`, so nothing but the layer's `:abort`, its grant
+turning off and reads runs until a person clears it; it does not call it again. A method that makes several devices
+safe tries every one and then throws one error naming the failures. The instrument's body also calls it at every
+close and failed boot, and from any thread at STOP. It must work in any state (before `initialize`, after
 `shutdown`, during a command), and it leaves the core's latch and slot alone.
 Called off the body thread, it acts through a channel no command holds across a yield or a blocking call (a shutter
 line of its own, a separate device handle), logs nothing, is idempotent and safe to run beside itself, and returns
@@ -672,6 +688,17 @@ function _check_stopped(flags::StopLatch, c::Command, args::AbstractDict, plan::
     isempty(plan.moves) || throw(Stopped(c.name))
     return nothing
 end
+# An unserialized command whose plan moves is refused while the slot shows an `on_abort` outstanding: the abort's
+# instrument action (stopping an actuator, say) could stop it, so it would stop a later movement. The layer's
+# `:abort`, the grant turning off and reads are not affected.
+function _check_on_abort(core::CommandCore, c::Command, args::AbstractDict, plan::CommandPlan)::Nothing
+    isempty(plan.moves) && return nothing
+    _is_layer_abort(c) && return nothing
+    _is_layer_grant(c) && get(args, :on, nothing) === false && return nothing
+    r = @atomic core.run
+    r isa _Run && r.aborting > 0 && throw(AbortInFlight(c.name, r.name))
+    return nothing
+end
 function _refusing(f, core::CommandCore, name::Symbol)
     try
         f()
@@ -701,7 +728,9 @@ the body thread first. [`command_core`](@ref) is called once, and that core is u
   (`ArgumentError`); while STOP is latched, everything but the layer's `:abort`, its grant turning off and reads
   ([`Stopped`](@ref)), so nothing asks for a confirmation of a command that cannot run; a confirm-class plan without
   `confirmed` ([`ConfirmationRequired`](@ref)); any `confirmed` that does not bind the plan as it is now
-  ([`ConfirmationMismatch`](@ref)); a serialized command while another runs ([`CommandBusy`](@ref)).
+  ([`ConfirmationMismatch`](@ref)); a serialized command while another runs ([`CommandBusy`](@ref)); an
+  unserialized command whose plan moves while an `on_abort` of the layer's `:abort` has not returned
+  ([`AbortInFlight`](@ref)).
 - An unserialized command runs at once, beside any other, after the STOP rules are checked again (one admitted just
   before STOP latched still runs, as a serialized one runs to its next checkpoint): its `execute` before anything is
   logged on its path (the layer's `:abort` arms its abort before even that), then one event, `:command_done` or
@@ -722,17 +751,14 @@ the body thread first. [`command_core`](@ref) is called once, and that core is u
   frees the slot. So if a serialized command throws after its `execute` began and before its end settled its
   cleanup, `make_safe!` has run, or STOP is latched, and a terminal event is recorded where it can be.
 - Interrupts are deferred from the claim to the release, except inside `execute` and the hooks that classify or
-  follow it, so an interrupt in the layer's own steps arrives after the end is done, in the task running then: the
-  command's caller, or another task if a logger yielded in those steps. Either way the command's result and its
-  terminal event stand, as for an abort that arrives after the end. `make_safe!` runs with interrupts deferred. The host process must make Ctrl-C catchable (`Base.exit_on_sigint(false)`): a script that is
+  follow it, so an interrupt in the layer's own steps arrives after the end is done, as an ordinary throw, in the
+  task running then: the command's caller, or another task if a logger yielded in those steps. Either way the
+  command's result and its terminal event stand, as for an abort that arrives after the end. `make_safe!` runs with
+  interrupts deferred. The host process must make Ctrl-C catchable (`Base.exit_on_sigint(false)`): a script that is
   not interactive exits on it by default, with no cleanup.
-- The slot is released in a `finally` once the end has settled its cleanup, whatever the event log's reporting does.
-  A forced interrupt (Julia's repeated Ctrl-C, which passes the deferral) can land at any instruction; the layer's
-  promise for it is to fail closed: at every instruction boundary of its own code, the slot is held, or STOP is
-  latched, or the cleanup the command needed has returned. An end it cuts short latches STOP as the slot is freed,
-  and that is recorded. It can leave the instrument unsafe, or the slot held after the call has unwound (the
-  instrument's body, a later part of this layer, gives a person a way to clear it); inside the instrument's own code
-  it is the instrument's.
+- The slot is released in a `finally` once the end has settled its cleanup, whatever the event log's reporting does;
+  an interrupt the reporting meets reaches the caller after it. A forced interrupt (a Ctrl-C pressed repeatedly)
+  fails closed, as [Forced interrupts](@ref) states.
 - The event log is a record, not an interlock: a failure to write it is reported with `@error` and never stops a
   command, its abort or its `make_safe!`; the event stays in memory. The instrument's body, a later part of this
   layer, counts these failures in its heartbeat.
@@ -764,6 +790,7 @@ function run_command(sys::AbstractSystem, name::Symbol; dry_run::Bool=false,
     who = confirmed === nothing ? "" : " confirmed by $(confirmed.by) at $(confirmed.at)"
     if !c.serialized
         _refusing(() -> _check_stopped(flags, c, canon, plan), core, name)      # admission
+        _refusing(() -> _check_on_abort(core, c, canon, plan), core, name)
         return _run_unserialized(sys, core, c, canon, who)
     end
     return _run_serialized(sys, core, c, canon, who)
@@ -794,6 +821,18 @@ _cleanup_text(st::_End) = st.cleaned ? "made safe" : "make_safe! failed; STOP la
 # layer's own steps around it, make_safe! included, run with them deferred.
 _interruptible(f) = Base.reenable_sigint(f)
 
+# `f` with interrupts deferred, and one that arrived meanwhile thrown as `f` exits, a throw included, where the caller's
+# `catch` sees it. `Base.disable_sigint` leaves an exceptional exit to the handler that catches it, which delivers a
+# pending interrupt as it is entered, past that handler.
+function _deferred(f)
+    Base.sigatomic_begin()
+    try
+        return f()
+    finally
+        Base.sigatomic_end()
+    end
+end
+
 """
     _test_point(step::Symbol)
 
@@ -806,32 +845,46 @@ before the layer reads what it returned). A no-op, inlined away; the tests redef
 """
 @inline _test_point(::Symbol) = nothing
 
-# The release, in the `finally` of the region that holds the claim. A command whose `execute` may have begun and whose
-# end did not settle its cleanup (a forced interrupt cut it short) latches STOP first, so the layer refuses every
-# serialized command until a person clears it, and that is recorded; before that store the slot is still held. Then
-# the slot is freed, or left to the last `on_abort` still running for this command. An abort that marked a claim STOP
-# refused at admission is recorded here, from the same atomic step that frees it.
+# The release, in the `finally` of the region that holds the claim; the slot is held until its last step. A command
+# whose `execute` may have begun and whose end did not settle its cleanup (a forced interrupt cut it short) latches
+# STOP first, so the layer refuses every serialized command until a person clears it, and the record says whether
+# make_safe! was left unreturned. A claim never admitted is first closed to further aborts, and its mark read: an abort that reached it was
+# acknowledged (`request_abort!` returned its name), so the layer owes it. If STOP refused the claim, that is recorded;
+# if not (a forced interrupt cut admission short), STOP is latched and recorded. Then the slot is freed, or left to the
+# last `on_abort` still running for this command.
 function _release!(core::CommandCore, st::_End, name::Symbol)::Nothing
     _test_point(:release)
-    if st.admitted && !st.decided
-        core.flags.stopped[] = true
-        _note!(core, st, :make_safe_failed, "$name: its end was cut short before its cleanup settled; STOP latched")
+    if st.admitted
+        if !st.decided
+            core.flags.stopped[] = true
+            st.attempted && !st.cleaned ?
+                _note!(core, st, :make_safe_failed, "$name: make_safe! did not return; STOP latched") :
+                _note!(core, st, :stop_latched, "$name: its end was cut short before it settled its cleanup; STOP latched")
+        end
+    else
+        seen, _ = @atomic core.run _ending nothing
+        if seen isa _Run && seen.abort
+            if core.flags.stopped[]
+                _note!(core, st, :abort_ignored, "an abort reached :$name, which STOP refused before it ran")
+            else
+                core.flags.stopped[] = true
+                _note!(core, st, :stop_latched, "an abort reached :$name, whose admission was cut short; STOP latched")
+            end
+        end
     end
-    found, _ = @atomic core.run _freed nothing
-    !st.admitted && found isa _Run && found.abort &&
-        _note!(core, st, :abort_ignored, "an abort reached :$name, which STOP refused before it ran")
+    @atomic core.run _freed nothing
     return nothing
 end
 
-# Interrupts are deferred from the claim to the release (`Base.disable_sigint`), except inside the instrument's
-# execute and hooks: an interrupt that arrives in the layer's steps is delivered once the slot is free, after the
-# cleanup the end decided, to the caller (or another task, if a logger yielded); the command's result and its terminal
-# event stand.
+# Interrupts are deferred from the claim to the release, except inside the instrument's execute and hooks: an
+# interrupt that arrives in the layer's steps is delivered once the slot is free, after the cleanup the end decided,
+# to the caller (or another task, if a logger yielded); the command's result and its terminal event stand.
 _run_serialized(sys, core::CommandCore, c::Command, canon::Dict{Symbol,Any}, who::String) =
-    Base.disable_sigint(() -> _serialized!(sys, core, c, canon, who, _End()))
+    _deferred(() -> _serialized!(sys, core, c, canon, who, _End()))
 
 function _serialized!(sys, core::CommandCore, c::Command, canon::Dict{Symbol,Any}, who::String, st::_End)
     name, flags = c.name, core.flags
+    thrown = nothing
     out = try
         # Admission: claim, then check. Claim the slot (one atomic step that is also the busy check), then read the
         # STOP latch. A STOP latched before that read refuses the command; one latched after it finds the command in
@@ -852,9 +905,9 @@ function _serialized!(sys, core::CommandCore, c::Command, canon::Dict{Symbol,Any
         args = _values(c, canon)
         _log!(core.events, :command_start, string(name, " ", canon, who))
         result = _interruptible(() -> c.execute(sys, args))
-        returned_abort = _interruptible(() -> _is_abort(sys, result))     # before after_execute, which cannot undo it
+        returned_abort = _is_abort(sys, result)   # before after_execute, which cannot undo it
         shown = _interruptible(() -> after_execute(sys, c, args, result))
-        aborted = returned_abort || _interruptible(() -> _is_abort(sys, shown))
+        aborted = returned_abort || _is_abort(sys, shown)
         # The end's ordering point: one atomic step takes any abort that reached the command and closes the slot to
         # further aborts. An abort before it is honored here; one after it finds the command ended.
         fin, _ = @atomic core.run _ending nothing
@@ -870,18 +923,20 @@ function _serialized!(sys, core::CommandCore, c::Command, canon::Dict{Symbol,Any
         _note!(core, st, aborted ? :command_aborted : :command_done, string(name))
         returned_abort ? result : shown           # an aborted result reaches the caller, whatever after_execute returns
     catch e
+        thrown = e
         st.admitted && _abnormal_end!(sys, core, c, e, st)
-        st.held === nothing || st.held === e || throw(st.held)
         rethrow()
     finally
         st.claimed && _release!(core, st, name)  # after the cleanup step, whatever the reporting did
+        st.held === nothing || st.held === thrown || throw(st.held)  # an interrupt held while reporting, release too
     end
-    st.held === nothing || throw(st.held)
     return out
 end
 
-# A result's classification: an `Aborted` always counts, whatever the instrument's `is_aborted` says.
-_is_abort(sys, x)::Bool = x isa Aborted || is_aborted(sys, x)::Bool
+# A result's or an exception's classification. An `Aborted` always counts, whatever the instrument's `is_aborted`
+# says, and the layer recognizes it itself, with interrupts deferred; only anything else goes to the instrument's
+# `is_aborted`, with interrupts enabled.
+_is_abort(sys, x)::Bool = x isa Aborted || _interruptible(() -> is_aborted(sys, x)::Bool)
 
 # Log an event the layer adds at a command's end. It never throws: an interrupt thrown there (by a logger) is held.
 function _note!(core::CommandCore, st::_End, kind::Symbol, message::AbstractString)::Nothing
@@ -913,7 +968,7 @@ function _abnormal_end!(sys, core::CommandCore, c::Command, e, st::_End)::Nothin
     st.decided = true
     aborted, note = false, ""
     try
-        aborted = _interruptible(() -> _is_abort(sys, e))
+        aborted = _is_abort(sys, e)
     catch e2
         if e2 isa InterruptException
             _hold!(st, e2)
@@ -947,35 +1002,39 @@ _reached_text(r) = r === nothing ? "none" : r.ending ? "arrived after :$(r.name)
 # recorded; `on_abort` runs only for a command the step reached. From its call until it has returned `nothing`, its
 # action is outstanding: the layer cannot know that an `on_abort` that throws, returns anything else (a task, say), or
 # whose return a forced interrupt kept the layer from reading, has finished its action, so the `finally` latches STOP
-# and records why before the uncount. Then the terminal event. An interrupt held while reporting reaches the caller,
-# after the uncount. What the step reached is what it returns, as `request_abort!` does.
+# before anything formats the failure, then records why, before the uncount. Then the terminal event. An interrupt
+# held while reporting reaches the caller, after the uncount. What the step reached is what it returns, as
+# `request_abort!` does.
 function _run_layer_abort(sys, core::CommandCore, c::Command, canon::Dict{Symbol,Any}, who::String)
     st = _End()
-    return Base.disable_sigint() do
-        found, counted, outstanding, why, threw = nothing, false, false, "was cut short", false
+    return _deferred() do
+        found, counted, outstanding, back, thrown = nothing, false, false, nothing, nothing
         try
             found, _ = @atomic core.run _armed_counted nothing
             counted = _running(found)
             _test_point(:counted)
             _note!(core, st, :abort_requested, _reached_text(found))
             if counted
-                outstanding = true
-                back = _interruptible(() -> c.execute(sys, _values(c, canon)))   # on_abort
+                # outstanding from inside the call: an interrupt delivered as interrupts reopen, before on_abort is
+                # entered, leaves it unmarked
+                back = _interruptible(() -> (outstanding = true; c.execute(sys, _values(c, canon))))   # on_abort
                 _test_point(:returned)
-                back === nothing ? (outstanding = false) : (why = "returned a $(typeof(back)), not nothing")
+                back === nothing && (outstanding = false)
             end
         catch e
-            threw = true
-            outstanding ? (why = "threw: $(_first_line(e, st))") :
-                _note!(core, st, :command_failed, string(c.name, ": ", _describe(e, st)))
+            thrown = e
+            outstanding || _note!(core, st, :command_failed, string(c.name, ": ", _describe(e, st)))
             rethrow()
         finally
-            if outstanding                        # its action may outlive it: STOP latched before the uncount
+            if outstanding                        # its action may outlive it: STOP first, then the record of why
                 core.flags.stopped[] = true
+                why = thrown !== nothing ? "threw: $(_first_line(thrown, st))" :
+                      back !== nothing ? "returned a $(typeof(back)), not nothing (end on_abort with `nothing`)" :
+                      "was cut short"
                 _note!(core, st, :command_failed, "$(c.name): on_abort $why, so its action may not be done; STOP latched")
             end
             counted && (@atomic core.run _uncounted nothing)
-            threw && st.held !== nothing && throw(st.held)   # an interrupt held while reporting a throw
+            thrown === nothing || st.held === nothing || st.held === thrown || throw(st.held)  # held while reporting
         end
         outstanding || _note!(core, st, :command_done, string(c.name, " ", canon, who))
         st.held === nothing || throw(st.held)
@@ -984,22 +1043,28 @@ function _run_layer_abort(sys, core::CommandCore, c::Command, canon::Dict{Symbol
 end
 
 # `make_safe!(sys)`, guarded, called with interrupts deferred. The attempt is marked first, so an end that finds it
-# did not return knows. A throw, an interrupt included, latches STOP first, so nothing that moves or emits starts until
-# a person clears it, and is logged `:make_safe_failed`; an interrupt is held for the end to rethrow, and no error
-# replaces the command's own end. Whether it returned.
-function _make_safe!(sys, core::CommandCore, c::Command, st::_End)::Bool
+# did not return knows. It settles the cleanup only by returning `nothing`. A throw, an interrupt included, or any
+# other return (a pending task, say) latches STOP first, so nothing that moves or emits starts until a person clears
+# it, and is logged `:make_safe_failed`; an interrupt is held for the end to rethrow, and no error replaces the
+# command's own end.
+function _make_safe!(sys, core::CommandCore, c::Command, st::_End)::Nothing
     st.attempted = true
-    try
+    back = try
         make_safe!(sys)
-        st.cleaned = true
-        return true
     catch e
         _test_point(:latch)
         core.flags.stopped[] = true
         e isa InterruptException && _hold!(st, e)
         _note!(core, st, :make_safe_failed, string(c.name, ": ", _first_line(e, st), "; STOP latched"))
-        return false
+        return nothing
     end
+    if back === nothing
+        st.cleaned = true
+    else
+        core.flags.stopped[] = true               # before the return is formatted
+        _note!(core, st, :make_safe_failed, "$(c.name): make_safe! returned a $(typeof(back)), not nothing; STOP latched")
+    end
+    return nothing
 end
 
 # ---------------------------------------------------------------- abort
@@ -1054,11 +1119,17 @@ that name, or `nothing`, as `request_abort!` does.
 
 `on_abort(sys)`, an instrument's optional extra action (stopping an actuator, say), runs only for a command the
 abort reached, never for an empty slot or a command that has reached its end. While it runs, that command's slot is
-not freed to another command. So `on_abort` returns only when its action has completed, or can no longer affect a
-later command, and returns `nothing`; it must return promptly, since a blocking one keeps every serialized command
-refused. The layer cannot know that an `on_abort` that throws (an acknowledgement that timed out, say), or returns
-anything else (a `Task` still running), has finished its action: either latches STOP, and is logged. Only this command (and the grant turning off) passes STOP, and
-only this registration makes it: [`register_command!`](@ref) refuses the name.
+not freed to another command, and an unserialized command whose plan moves is refused [`AbortInFlight`](@ref). So
+`on_abort` returns only when its action has completed, or can no longer affect a later command, and returns
+`nothing`; it must return promptly, since a blocking one keeps every serialized command refused. The layer cannot
+know that an `on_abort` that throws (an acknowledgement that timed out, say), or returns anything else (a `Task`
+still running), has finished its action: either latches STOP, and is logged. End it with `nothing` even when the
+driver call returns a value (a stage's `stopmotion` may return its status), or every abort latches STOP:
+
+    register_abort_command!(table; on_abort = sys -> (stopmotion(sys.stage); nothing))
+
+Only this command (and the grant turning off) passes STOP, and only this registration makes it:
+[`register_command!`](@ref) refuses the name.
 """
 function register_abort_command!(table::CommandTable; on_abort::Function=_no_abort_action,
         doc::AbstractString="Abort the running command at its next checkpoint. Always free, never refused.")::Command

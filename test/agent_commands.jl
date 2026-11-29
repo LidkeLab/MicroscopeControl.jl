@@ -173,6 +173,11 @@ struct BadShow <: Exception
     how::Symbol
 end
 Base.showerror(io::IO, e::BadShow) = e.how === :interrupt ? throw(InterruptException()) : error("showerror failed")
+# An exception whose message says whether STOP is latched at the moment it is shown.
+struct ShowsStop <: Exception
+    sys::Any
+end
+Base.showerror(io::IO, e::ShowsStop) = print(io, "STOP latched when shown: ", AF.stopped(e.sys))
 
 # A vector indexed from `first`, as an offset array is: read by indices 1:n it gives other values, or none.
 struct Shifted <: AbstractVector{Int}
@@ -536,6 +541,8 @@ const GOOD_ARG_TYPES = Any[Bool, Int, Float64, String, Symbol, Tuple{Float64,Flo
         @test findfirst("core.flags.stopped[] = true", ae).stop < findfirst("@atomic core.run _ending nothing", ae).start
         rl = src[findfirst("function _release!(", src).start:end]
         @test findfirst("core.flags.stopped[] = true", rl).stop < findfirst("@atomic core.run _freed nothing", rl).start
+        # a claim never admitted is closed to aborts, and its mark read, while the slot is still held
+        @test findfirst("seen, _ = @atomic core.run _ending nothing", rl).stop < findfirst("@atomic core.run _freed nothing", rl).start
         # the claim is taken inside the region whose finally releases it
         @test findfirst("out = try", body).stop < claim.start
 
@@ -851,7 +858,7 @@ const GOOD_ARG_TYPES = Any[Bool, Int, Float64, String, Symbol, Tuple{Float64,Flo
             wait(p)
             lines = readlines(out)
             checks = [split(l, '\t') for l in lines if startswith(l, "CHECK\t")]
-            @test !timedout && success(p) && "DONE" in lines && length(checks) == 15
+            @test !timedout && success(p) && "DONE" in lines && length(checks) == 17
             for c in checks
                 @testset "$(c[2])" begin
                     @test c[3] == "true"
@@ -921,16 +928,20 @@ const GOOD_ARG_TYPES = Any[Bool, Int, Float64, String, Symbol, Tuple{Float64,Flo
         end
         @test e isa InterruptException && AF.stopped(fs) && AG.running_command(fs) === nothing
         @test AF.emitting(fs)                     # the limit: the instrument can be left unsafe, STOP latched
-        @test kinds_after(fs, n)[end] === :make_safe_failed &&
-              AG.event_log(fs).events[end].message == "lit_fail: its end was cut short before its cleanup settled; STOP latched"
+        @test kinds_after(fs, n)[end] === :stop_latched &&
+              AG.event_log(fs).events[end].message == "lit_fail: its end was cut short before it settled its cleanup; STOP latched"
         @test caught(() -> AG.run_command(fs, :tally)) isa AG.Stopped
         unlatch!(fs)
-        # after a make_safe! that threw, before STOP is latched, in an abnormal end: STOP latches all the same
+        # after a make_safe! that threw, before STOP is latched, in an abnormal end: the release latches STOP all the
+        # same, and records that make_safe! did not return
         fs.lamp_fails[] = true
+        n = nevents(fs)
         e = at_point(:latch, () -> throw(InterruptException())) do
             caught(() -> AG.run_command(fs, :lit_fail; confirmed=confirmed(fs, :lit_fail)))
         end
         @test e isa InterruptException && AF.stopped(fs) && AG.running_command(fs) === nothing
+        @test kinds_after(fs, n)[end] === :make_safe_failed &&
+              AG.event_log(fs).events[end].message == "lit_fail: make_safe! did not return; STOP latched"
         @test caught(() -> AG.run_command(fs, :tally)) isa AG.Stopped
         unlatch!(fs)
         # ... and at a normal end: the end finds a make_safe! that did not return, latches STOP first, records it, and
@@ -990,6 +1001,46 @@ const GOOD_ARG_TYPES = Any[Bool, Int, Float64, String, Symbol, Tuple{Float64,Flo
         @test kinds_after(sys, n) == [:command_refused, :abort_ignored]
         @test AG.event_log(sys).events[end].message == "an abort reached :count, which STOP refused before it ran"
         unlatch!(sys)
+        # ... and the same, with the report of that abort interrupted: the caller gets the interrupt, not the refusal
+        e = with_failing_tee(sys, AtKindLogger(:abort_ignored, () -> throw(InterruptException()))) do
+            at_point(:claimed, () -> (AG.request_abort!(sys); flags(sys).stopped[] = true)) do
+                caught(() -> AG.run_command(sys, :count; k=1))
+            end
+        end
+        @test e isa InterruptException && AG.running_command(sys) === nothing && AF.stopped(sys)
+        unlatch!(sys)
+        # an abort that marks a claim whose admission a forced interrupt then cuts short: the abort was acknowledged,
+        # so the layer owes it; STOP was not latched, so the release latches it and says why, and the next serialized
+        # command is refused
+        got = Any[]
+        n = nevents(sys)
+        e = at_point(:claimed, () -> (push!(got, AG.request_abort!(sys)); throw(InterruptException()))) do
+            caught(() -> AG.run_command(sys, :count; k=1))
+        end
+        @test e isa InterruptException && got == [:count] && AG.running_command(sys) === nothing && AF.stopped(sys)
+        @test kinds_after(sys, n) == [:stop_latched] &&
+              AG.event_log(sys).events[end].message == "an abort reached :count, whose admission was cut short; STOP latched"
+        @test caught(() -> AG.run_command(sys, :count; k=2)) isa AG.Stopped
+        unlatch!(sys)
+        # a make_safe! that returns anything but nothing (a pending task, say) has not settled the cleanup: STOP
+        # latched and recorded, and nothing records the instrument as made safe
+        sys.safe_return = @async nothing
+        n = nevents(sys)
+        e = caught(() -> AG.run_command(sys, :lit_fail; confirmed=confirmed(sys, :lit_fail)))
+        @test e isa ErrorException && AF.stopped(sys) && AG.running_command(sys) === nothing
+        @test kinds_after(sys, n) == [:command_start, :make_safe_failed, :command_failed]
+        @test AG.event_log(sys).events[n+2].message == "lit_fail: make_safe! returned a Task, not nothing; STOP latched"
+        @test caught(() -> AG.run_command(sys, :count; k=3)) isa AG.Stopped
+        unlatch!(sys)
+        # ... and at a normal end that needed it: the record of the pending abort says so
+        sys.safe_return = 1
+        n = nevents(sys)
+        e = caught(() -> AG.run_command(sys, :late))  # its abort arrives after its last checkpoint
+        @test e === nothing && AF.stopped(sys)
+        @test any(ev -> ev.kind === :abort_ignored && endswith(ev.message, "make_safe! failed; STOP latched"),
+                  AG.event_log(sys).events[n+1:end])
+        sys.safe_return = nothing
+        unlatch!(sys)
         MicroscopeControl.shutdown(sys)
     end
 
@@ -1014,9 +1065,23 @@ const GOOD_ARG_TYPES = Any[Bool, Int, Float64, String, Symbol, Tuple{Float64,Flo
         notify(g.go)
         @test fetch(jt) isa AG.Aborted && AG.running_command(sys) === :scan
         @test caught(() -> AG.run_command(sys, :count; k=1)) isa AG.CommandBusy
+        # ... nor does an unserialized movement start, which the abort's action could stop: refused, typed and logged.
+        # A read, the layer's :abort and the grant turning off are not refused
+        n = nevents(sys)
+        e = caught(() -> AG.run_command(sys, :nudge))
+        @test e isa AG.AbortInFlight && e.command === :nudge && e.aborting === :scan && sys.stage.real_x == 0.0
+        @test kinds_after(sys, n) == [:command_refused]
+        @test AG.run_command(sys, :peek) == (0.0, 0.0)
+        block[] = false                           # the held on_abort still waits; a later one would not
+        @test AG.run_command(sys, :abort) === nothing && calls[] == 1   # it finds the command ended: no on_abort
+        e = caught(() -> AG.run_command(sys, :agent_may_act; on=false))   # past admission: PR 1 has no body for it
+        @test e isa ErrorException && e.msg == "no body holds this system"
+        @test caught(() -> AG.run_command(sys, :agent_may_act; on=true,
+            confirmed=confirmed(sys, :agent_may_act; on=true))) isa AG.AbortInFlight          # turning it on is
         notify(go_on)
         @test fetch(at) === :scan                 # what the abort reached, as request_abort! returns
         @test AG.running_command(sys) === nothing && AG.run_command(sys, :count; k=2) == 2 && !AF.stopped(sys)
+        @test AG.run_command(sys, :nudge) == (0.1, 0.0)        # once on_abort has returned, it runs
         AF.release!(sys)
 
         # two :abort calls whose on_aborts are held, released in either order: the slot is freed only after both and
@@ -1066,6 +1131,19 @@ const GOOD_ARG_TYPES = Any[Bool, Int, Float64, String, Symbol, Tuple{Float64,Flo
             unlatch!(s3)
             MicroscopeControl.shutdown(s3)
         end
+        # an on_abort that throws: STOP is latched before its failure is formatted (a showerror that reads it)
+        tp = copy(AF.SIM_COMMANDS)
+        AG.register_abort_command!(tp; on_abort=s -> throw(ShowsStop(s)))
+        sp = AF.simscope(; table=tp)
+        MicroscopeControl.initialize(sp)
+        rp = AG.CommandRunner()
+        jt, g = held_job!(rp, sp, :scan; n=1000)
+        @test caught(() -> AG.run_command(sp, :abort)) isa ShowsStop && AF.stopped(sp)
+        @test occursin("STOP latched when shown: true", AG.event_log(sp).events[end].message)
+        notify(g.go)
+        @test fetch(jt) isa AG.Aborted && AG.running_command(sp) === nothing
+        unlatch!(sp)
+        MicroscopeControl.shutdown(sp)
         # an on_abort that throws, whose failure report is interrupted: the caller gets the interrupt
         t4 = copy(AF.SIM_COMMANDS)
         AG.register_abort_command!(t4; on_abort=s -> error("simulated actuator timeout"))
@@ -1422,14 +1500,15 @@ const GOOD_ARG_TYPES = Any[Bool, Int, Float64, String, Symbol, Tuple{Float64,Flo
               "the plan of :laser_on changed since it was confirmed; now: light on at 5 mW [emits]"
         @test msg(AG.ConfirmationMismatch(:laser_on, r, q)) == "the confirmation is for :move with $(r.args), not this call to :laser_on"
         @test msg(AG.CommandBusy(:move, :scan)) == "command :move refused: busy running :scan"
+        @test msg(AG.AbortInFlight(:nudge, :scan)) == "command :nudge refused: the on_abort of an abort of :scan has not returned"
         @test msg(AG.Aborted()) == "aborted"
         @test msg(AG.Stopped(:scan)) == "command :scan refused: STOP is latched; a person clears it with clear_stop!"
         @test msg(AG.OffThread("log_event!")) == "log_event! runs only on thread 1, the body's thread; use on_body_thread"
         @test msg(AG.ArgError(:bad_args, "n must be Int")) == "bad_args: n must be Int"
         @test msg(AG.ConfirmRefused(3, "it is gone; #2 is pending")) == "proposal #3 not confirmed: it is gone; #2 is pending"
         @test msg(AG.ChatRefused(:rate_limited, "6 lines a minute")) == "chat refused (rate_limited): 6 lines a minute"
-        for e in (AG.ConfirmationRequired(:a, p), AG.ConfirmationMismatch(:a, p, q), AG.CommandBusy(:a, :b), AG.Aborted(),
-                  AG.Stopped(:a), AG.OffThread("f"), AG.ArgError(:k, "d"), AG.ConfirmRefused(1, "w"), AG.ChatRefused(:r, "d"))
+        for e in (AG.ConfirmationRequired(:a, p), AG.ConfirmationMismatch(:a, p, q), AG.CommandBusy(:a, :b), AG.AbortInFlight(:a, :b),
+                  AG.Aborted(), AG.Stopped(:a), AG.OffThread("f"), AG.ArgError(:k, "d"), AG.ConfirmRefused(1, "w"), AG.ChatRefused(:r, "d"))
             @test e isa Exception && !occursin('\n', msg(e))
         end
     end
