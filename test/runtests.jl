@@ -97,7 +97,7 @@ lab_summary("Core") do
         shutdown(s1)
     end
 
-    @testset "Simulated stages log status lines at debug level, never to stdout or stderr" begin
+    @testset "Simulated stages are quiet by default and log status lines at debug level" begin
         # Every method of the three simulated stages that has a status line, each with its dimension's arguments.
         # Each call runs under its own test logger (so the result does not depend on JULIA_DEBUG or on the logger
         # the process holds), with stdout and stderr redirected to a file.
