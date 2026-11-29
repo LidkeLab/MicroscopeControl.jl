@@ -11,7 +11,8 @@ with the default shown in the struct; positions are plain numbers in whatever un
 - `getrange(stage)` returns `(range_x, range_y, range_z)`.
 - `servo` and `driftcorrection` record their flags in `servostatus` and `driftcorrectionstatus`; `stopmotion` does
   nothing.
-- Every method prints a line describing what it did.
+- Every method logs a line describing what it did, at debug level (`@debug`), so it prints nothing; set
+  `JULIA_DEBUG=MicroscopeControl` to see the lines.
 - `[limitation]` `getposition` returns only `real_z`, not the `(x, y, z)` tuple the `Stage` interface describes;
   read `real_x`, `real_y` and `real_z` after calling it.
 - `[limitation]` `home` sets `real_x`, `real_y` and `real_z` to 0 but leaves the targets, so the next

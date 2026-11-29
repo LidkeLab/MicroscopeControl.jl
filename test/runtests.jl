@@ -97,34 +97,41 @@ lab_summary("Core") do
         shutdown(s1)
     end
 
-    @testset "Simulated devices write nothing to stdout or stderr" begin
-        function captured(f)
-            path = tempname()
-            open(path, "w") do io
+    @testset "Simulated stages log status lines at debug level, never to stdout or stderr" begin
+        # Every method of the three simulated stages that has a status line, each with its dimension's arguments.
+        # Each call runs under its own test logger (so the result does not depend on JULIA_DEBUG or on the logger
+        # the process holds), with stdout and stderr redirected to a file.
+        Debug, Info = Base.CoreLogging.Debug, Base.CoreLogging.Info
+        calls(s, pos, flags) = (
+            "initialize" => () -> initialize(s),
+            "move" => () -> move(s, pos...),
+            "getposition" => () -> getposition(s),
+            "getrange" => () -> getrange(s),
+            "home" => () -> home(s),
+            "stopmotion" => () -> stopmotion(s),
+            "servo" => () -> servo(s, flags...),
+            "driftcorrection" => () -> driftcorrection(s, flags...),
+            "shutdown" => () -> shutdown(s),
+        )
+        stages = ((SimStage1d(), (1.0,), (true,)),
+            (SimStage2d(), (1.0, 2.0), (true, false)),
+            (SimStage3d(), (1.0, 2.0, 3.0), (true, false, true)))
+        for (s, pos, flags) in stages, (name, f) in calls(s, pos, flags)
+            label = "$(nameof(typeof(s))) $name"
+            logger = Test.TestLogger(min_level = Debug)
+            out = mktemp() do path, io
                 redirect_stdout(io) do
                     redirect_stderr(io) do
-                        f()
+                        Base.CoreLogging.with_logger(f, logger)
                     end
                 end
+                flush(io)
+                read(path, String)
             end
-            out = read(path, String)
-            rm(path; force = true)
-            return out
+            @test (label, out) == (label, "")                                                  # nothing printed
+            @test (label, any(r -> r.level == Debug, logger.logs)) == (label, true)            # its line, at debug
+            @test (label, all(r -> r.level < Info, logger.logs)) == (label, true)              # nothing at info or above
         end
-        s1, s2, s3 = SimStage1d(), SimStage2d(), SimStage3d()
-        out = captured() do
-            for (s, pos) in ((s1, (1.0,)), (s2, (1.0, 2.0)), (s3, (1.0, 2.0, 3.0)))
-                initialize(s)
-                move(s, pos...)
-                getposition(s)
-                getrange(s)
-                home(s)
-                stopmotion(s)
-                shutdown(s)
-            end
-            servo(s3, true, false, true)
-        end
-        @test out == ""
     end
 
     @testset "Simulated Light Source" begin
