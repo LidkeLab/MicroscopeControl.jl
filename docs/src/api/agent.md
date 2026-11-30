@@ -55,11 +55,11 @@ run_command(sys, :light_on; confirmed=Confirmation("operator", plan))
 ## The trust boundary
 
 What arrives from a mind (a Claude session, through the call surface a later part of this layer adds) is untrusted,
-and the layer defends against anything it can send: an unknown command or keyword, a value of the wrong type (a
-`Bool` is never a number), a confirmation of another plan, a command that STOP forbids. The instrument's own code
-(its plans, `execute`s, hooks and [`command_core`](@ref)) is trusted, but it may fail: the layer survives its throws
-and interrupts, and makes the instrument safe when a command ends abnormally. What the layer cannot check, the
-instrument promises, and the hooks below say what each promise is.
+and the layer defends against anything it can send: an unknown command or keyword, a value of the wrong type (a `Bool`
+is never a number), a confirmation of another plan, a command that STOP forbids. The instrument's own code (its plans,
+`execute`s, hooks and [`command_core`](@ref)) is trusted, but it may fail: the layer survives its throws and
+interrupts, and when a command ends abnormally it makes the instrument safe, or latches STOP when `make_safe!` fails.
+What the layer cannot check, the instrument promises, and the hooks below say what each promise is.
 
 ## One path, and hooks
 
@@ -150,14 +150,15 @@ a STOP latched before its end, since it cannot tell whether the command honored 
 before anything is classified or logged. A returned result is classified first, since that is how the layer knows the
 end is abnormal, and `make_safe!` then runs after `after_execute`, the last of the instrument's code to touch the
 hardware; an aborted result is what `run_command` returns, whatever `after_execute` returns. The layer recognizes its
-own `Aborted` itself, with interrupts still deferred, and asks the instrument's `is_aborted` only about anything
-else, so a Ctrl-C cannot turn a known abort into a failure. That settles the end's cleanup: nothing after it, a
-report that fails or an interrupt delivered late, makes a new one. `make_safe!` settles it only by returning
-`nothing`: one that throws, or returns anything else (a pending `Task`, say), latches STOP, is not called again, and
-the log says so: no record claims the instrument was made safe when it was not. Each call records one terminal
-event, `:command_done`, `:command_aborted` or `:command_failed`, where the log can be written; an exception whose
-`showerror` fails is recorded by its type's name. An unserialized command never calls `make_safe!`: it cannot emit,
-and the command beside it may be lighting the sample.
+own `Aborted` itself, with interrupts still deferred, and asks the instrument's `is_aborted` only about anything else,
+so a Ctrl-C cannot turn a known abort into a failure. That settles the end's cleanup: nothing after it, a report that
+fails or an interrupt delivered late, makes a new one. `make_safe!` settles it only by returning `nothing`: one that
+throws, or returns anything else (a pending `Task`, say), latches STOP, is not called again, and the log says so: no
+record claims the instrument was made safe when it was not. Each admitted execution records one terminal event,
+`:command_done`, `:command_aborted` or `:command_failed`, where the log can be written (a dry run and an unknown
+command record nothing, and a refusal records `:command_refused`); an exception whose `showerror` fails is recorded by
+its type's name. An unserialized command never calls `make_safe!`: it cannot emit, and the command beside it may be
+lighting the sample.
 
 Interrupts (Ctrl-C) are deferred from the moment a serialized command claims the slot until its release step, except
 inside its `execute` and the hooks that classify or follow it. An interrupt that escapes from there ends the command
@@ -166,14 +167,15 @@ lands](@ref) says where it is delivered. One still pending as interrupts reopen 
 `execute` never runs: the command fails, with its cleanup; one delivered earlier, at a yield in a report, may reach
 another task, and the command then runs on. Once the end has decided its cleanup, no new cleanup is made, as for an
 abort that arrives after the end (a `laser_on` that ended normally leaves the light on, as it was asked to; STOP is
-the way to make the instrument dark at any time); the terminal event's kind still comes from classification, which the
-instrument's `is_aborted` decides; an interrupt that escapes the classification of an exception records the command as
-failed. An interrupt that escapes into the layer (from `execute`, a hook, `make_safe!` or a report of the event log)
-is caught, saved and thrown to the caller after the release step; instrument code that catches its own interrupt
-decides what follows. The host process must make Ctrl-C catchable, with `Base.exit_on_sigint(false)`: a Julia script
-that is not interactive exits on Ctrl-C by default, with no cleanup at all (the instrument's body, a later part of
-this layer, does this at its startup). `make_safe!` itself runs with interrupts deferred: it must return promptly and
-never block indefinitely, since only a repeated Ctrl-C, which Julia forces through, can cut it short.
+the way to make the instrument dark at any time); the terminal event's kind still comes from classification (the layer
+classifies its own `Aborted`, and the instrument's `is_aborted` classifies anything else); an interrupt that escapes
+the classification of an exception records the command as failed. An interrupt that escapes into the layer (from
+`execute`, a hook, `make_safe!` or a report of the event log) is caught, saved and thrown to the caller after the
+release step; instrument code that catches its own interrupt decides what follows. The host process must make Ctrl-C
+catchable, with `Base.exit_on_sigint(false)`: a Julia script that is not interactive exits on Ctrl-C by default, with
+no cleanup at all (the instrument's body, a later part of this layer, does this at its startup). `make_safe!` itself
+runs with interrupts deferred: it must return promptly and never block indefinitely, since only a repeated Ctrl-C,
+which Julia forces through, can cut it short.
 
 The release step runs in a `finally` once the end has settled its cleanup (no cleanup was needed, `make_safe!`
 returned, or it did not and STOP is latched), whatever the event log's reporting does: a tee or a logger that fails
@@ -246,12 +248,13 @@ sequentially consistent atomics, so a STOP on another thread either refuses it o
 its next checkpoint. A command admitted before STOP latched runs to that checkpoint; so does an unserialized one,
 which runs to its end. An abort is part of the slot: [`request_abort!`](@ref) and the layer's `:abort` mark the
 command in the slot in one atomic step, and the command's end takes that mark in another, its ordering point, after
-which no abort reaches it. So an abort either reaches the command before its end, which then makes the instrument
-safe, or finds it ended (`request_abort!` returns `nothing`, and `:abort` logs that it arrived after the end, and the
-command's result stands); an interrupt delivered after the end's decision is the same: the layer makes no new cleanup
-for it ([Where an interrupt lands](@ref)). An abort sent while nothing runs reaches nothing, and no abort is ever left
-for a later command; one that marks a command STOP then refuses at admission is recorded. The slot is freed only after
-the end's cleanup, so no other serialized command starts in between.
+which no abort reaches it. So an abort either reaches the command before its end, which then makes the instrument safe
+(or latches STOP when `make_safe!` fails), or finds it ended (`request_abort!` returns `nothing`, and `:abort` logs
+that it arrived after the end, and the command's result stands); an interrupt delivered after the end's decision is
+the same: the layer makes no new cleanup for it ([Where an interrupt lands](@ref)). An abort sent while nothing runs
+reaches nothing, and no abort is ever left for a later command; one that marks a command STOP then refuses at
+admission is recorded. The slot is freed only after the end's cleanup, so no other serialized command starts in
+between.
 
 The layer's `:abort` arms the abort before its `on_abort` runs and before anything is logged, records its arrival
 before `on_abort` runs, and returns the name of the command it reached, or `nothing`. Its final admission check is
@@ -259,28 +262,30 @@ made inside its deferred region, so an admitted `:abort` always arms the abort o
 records its arrival before a Ctrl-C that arrives meanwhile can be delivered ([Where an interrupt lands](@ref)); if
 that interrupt reaches another task, the `:abort` runs on, `on_abort` included. Its `on_abort` (an instrument's own
 action, stopping an actuator, say) runs only for a command the abort reached. The `:abort`'s count is defined here:
-when the instrument registered an `on_abort`, the `:abort` is counted against the command's slot from before its
-arrival report until its `on_abort` has returned and any failure of the `:abort` is recorded, and the count is undone
-before its success report. While it is counted, that command's slot is not freed to another command, nor does an
-unserialized command whose plan moves start: it is refused [`AbortInFlight`](@ref), since the abort's action could
-stop it (reads, the `:abort` and the grant turning off still run). An `on_abort` may act on a whole actuator (a stage
-stop stops every motion of that stage), and the layer cannot know which, so an unserialized movement whose run
-overlaps an `on_abort` in the other order, admitted before it was counted, is treated as reached by it: whatever its
-`execute` returns, it is recorded `:command_aborted`, saying an abort's `on_abort` was counted while it moved and it
-may have been stopped, and `run_command` throws `Aborted` for it, or a Ctrl-C that arrived while its end ran ([Where
-an interrupt lands](@ref)); one whose `execute` throws keeps its failure record, with the overlap noted. The run ends
-where `execute` returns, so a movement returns from `execute` only when its motion has ended (or has been stopped),
-and checks the driver's status, throwing when completion is unknown: this package's N-472 `move` waits until every
-axis is on target, but returns `FALSE` when its on-target query fails while the motion may continue, so a movement
-that calls it checks that status. One that returned while its stage still moved could be stopped short and recorded
-done. The default `on_abort` has no action: with it, the `:abort` counts nothing, refuses no movement and treats none
-as reached. A movement's own steps after its `execute` (the overlap decision and its terminal record), and its final
-admission checks before them, run with interrupts deferred, as a serialized command's end does: an admitted movement
-always leaves its record, wherever a Ctrl-C that arrives meanwhile is delivered ([Where an interrupt lands](@ref)). So
-`on_abort` returns only when its action has completed or can no longer affect a later command, returns `nothing`, and
-returns promptly. One that throws (an acknowledgement that timed out) or returns anything else (a `Task` still
-running) latches STOP before its failure is formatted, and is logged, since the layer cannot know its action is done.
-End it with `nothing` even when the driver call returns a value:
+when the instrument supplied an `on_abort` (any, even one that does nothing), the `:abort` is counted against the
+command's slot from before its arrival report until its `on_abort` has returned and any failure of the `:abort` is
+recorded, and the count is undone before its success report. While it is counted, that command's slot is not freed to
+another command, nor does an unserialized command whose plan moves start: it is refused [`AbortInFlight`](@ref), since
+the abort's action could stop it (reads, the `:abort` and the grant turning off still run). STOP is checked first:
+while it is latched a movement is refused [`Stopped`](@ref), whatever the count, and reads still pass. An `on_abort`
+may act on a whole actuator (a stage stop stops every motion of that stage), and the layer cannot know which, so an
+unserialized movement whose run overlaps an `on_abort` in the other order, admitted before it was counted, is treated
+as reached by it: whatever its `execute` returns, it is recorded `:command_aborted`, saying an abort's `on_abort` was
+counted while it moved and it may have been stopped, and `run_command` throws `Aborted` for it, or a Ctrl-C that
+arrived while its end ran ([Where an interrupt lands](@ref)); one whose `execute` throws keeps its failure record,
+with the overlap noted. The run ends where `execute` returns, so a movement returns from `execute` only when its
+motion has ended (or has been stopped), and checks the driver's status, throwing when completion is unknown: this
+package's N-472 `move` waits until every axis is on target, but returns `FALSE` when its on-target query fails while
+the motion may continue, so a movement that calls it checks that status. One that returned while its stage still moved
+could be stopped short and recorded done. Without an `on_abort` (the keyword left out), the `:abort` counts nothing,
+refuses no movement and treats none as reached; supplying one, even one that does nothing, selects the counted path,
+so a movement it overlaps is treated as reached by it. A movement's own steps after its `execute` (the overlap
+decision and its terminal record), and its final admission checks before them, run with interrupts deferred, as a
+serialized command's end does: an admitted movement always leaves its record, wherever a Ctrl-C that arrives meanwhile
+is delivered ([Where an interrupt lands](@ref)). So `on_abort` returns only when its action has completed or can no
+longer affect a later command, returns `nothing`, and returns promptly. One that throws (an acknowledgement that timed
+out) or returns anything else (a `Task` still running) latches STOP before its failure is formatted, and is logged,
+since the layer cannot know its action is done. End it with `nothing` even when the driver call returns a value:
 
 ```julia
 register_abort_command!(COMMANDS; on_abort = sys -> (MC.stopmotion(sys.stage); nothing))

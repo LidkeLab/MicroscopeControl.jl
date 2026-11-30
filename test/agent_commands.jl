@@ -1217,9 +1217,10 @@ const GOOD_ARG_TYPES = Any[Bool, Int, Float64, String, Symbol, Tuple{Float64,Flo
         unlatch!(s5)
         # its final admission check runs inside its deferred region, inside the layer's steps and not inside an
         # interruptible one. The child process guards this on Unix, and more strictly: a real SIGINT immediately before
-        # the check's STOP read must stay deferred past the abort's records, on both on_abort paths. This check is the
-        # fallback where the child is skipped (not Unix); it reads the reentry flag, so it misses interrupts reopened
-        # by `reenable_sigint` or raw sigatomic calls, which the child catches
+        # the check's STOP read must stay deferred past the abort's arrival record, with the default on_abort and with
+        # an instrument's that returns nothing. This check is the fallback where the child is skipped (not Unix); it
+        # reads the reentry flag, so it misses interrupts reopened by `reenable_sigint` or raw sigatomic calls, which
+        # the child catches
         jt, g = held_job!(r5, s5, :scan; n=1000)
         n = nevents(s5)
         inside = Bool[]

@@ -277,9 +277,11 @@ function main()
     # - after the instrument's on_abort returned, before the layer reads that: the interrupt arrives as the region
     #   ends, after the success record.
     # The final STOP read is chosen by its role, the first inside the layer's steps (the check before any
-    # confirmation runs outside them). These checks cover both on_abort paths through the terminal record reaching the
-    # tee. One limit: code moved ahead of its test point (the latch read cached in a local before `:stop_read`) is
-    # outside what any one test point can see.
+    # confirmation runs outside them). These checks run the three cases above, the default on_abort and an
+    # instrument's that returns nothing, each through the terminal record reaching the tee; the failure branch of an
+    # instrument's on_abort (one that returns a value) is not run with a pending signal. One limit: code moved ahead
+    # of its test point (the latch read cached in a local before `:stop_read`) is outside what any one test point can
+    # see.
     function abort_with_sigint(point; on_abort=nothing)
         on_abort === nothing ? AG.register_abort_command!(t) : AG.register_abort_command!(t; on_abort)
         g = AF.hold!(sys)

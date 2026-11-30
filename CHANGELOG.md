@@ -42,16 +42,17 @@ source, not observed. Hardware checks are owed at each instrument's repin.
   form and their declared types set by the layer), refuses a confirm-class command without a person's `Confirmation`,
   binds every confirmation (of free commands too) to the requested command, its arguments by type and value, their
   declared types, its moves and its emits flag as they are now, and runs one serialized command at a time, logging one
-  terminal event per call to an `EventLog`. STOP is checked before any confirmation is asked for; a serialized command
-  claims its slot and only then reads the STOP latch, on sequentially consistent atomics; while STOP is latched only
-  the layer's `:abort`, its grant turning off and reads run, and an unserialized command whose plan emits is always
-  refused. An abort is part of the slot: `request_abort!` and the layer's `:abort` return the command they reached,
-  the command's end takes the abort in one atomic step, and none is ever left for a later command; the `:abort`'s
-  `on_abort` runs only for a command it reached, which keeps its slot while the `:abort` is counted (the API page
-  gives the span), and meanwhile an unserialized command whose plan moves is refused (`AbortInFlight`); one already
-  moving when an `on_abort` of the instrument's is counted is treated as reached by it (recorded `:command_aborted`),
-  since the abort's action may have stopped it (a movement's `execute` returns only when its motion has ended), and
-  its admission and end run with interrupts deferred so its record is kept, as the `:abort`'s admission does.
+  terminal event per admitted execution to an `EventLog`. STOP is checked before any confirmation is asked for; a
+  serialized command claims its slot and only then reads the STOP latch, on sequentially consistent atomics; while
+  STOP is latched only the layer's `:abort`, its grant turning off and reads run, and an unserialized command whose
+  plan emits is always refused. An abort is part of the slot: `request_abort!` and the layer's `:abort` return the
+  command they reached, the command's end takes the abort in one atomic step, and none is ever left for a later
+  command; the `:abort`'s `on_abort` runs only for a command it reached, which keeps its slot while the `:abort` is
+  counted (the API page gives the span), and meanwhile an unserialized command whose plan moves is refused
+  (`AbortInFlight`); one already moving when an `on_abort` of the instrument's is counted is treated as reached by it
+  (recorded `:command_aborted`, or `:command_failed` with the overlap noted when its `execute` throws), since the
+  abort's action may have stopped it (a movement's `execute` returns only when its motion has ended), and its
+  admission and end run with interrupts deferred so its record is kept, as the `:abort`'s admission does.
   `run_command` refuses, before anything else, a call from inside the layer's own deferred steps (`make_safe!`, or a
   report of the event log made there) (`ReentryRefused`). A serialized command that ends abnormally (any exception,
   interrupts included, an aborted result, a classifier that throws, an abort or STOP that reached it) has, before its
