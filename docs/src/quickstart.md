@@ -26,7 +26,7 @@ nothing # hide
 ```
 
 `CameraROI(x_start, y_start, width, height)` sets the frame size: 64 pixels wide and 48 high here. The simulated
-stage prints a line for every call.
+stage logs a line for every call at debug level; set `JULIA_DEBUG=MicroscopeControl` to see them.
 
 ## Acquire images
 
