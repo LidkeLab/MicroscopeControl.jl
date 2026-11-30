@@ -49,8 +49,9 @@ source, not observed. Hardware checks are owed at each instrument's repin.
   command they reached, the command's end takes the abort in one atomic step, and none is ever left for a later
   command; the `:abort`'s `on_abort` runs only for a command it reached, which keeps its slot while the `:abort` is
   counted (the API page gives the span), and meanwhile the checks run in order (STOP, then confirmation, then the
-  count), so `AbortInFlight` refuses a movement that passed the earlier checks, while a latched STOP refuses it
-  `Stopped` first and unserialized reads pass; one already moving when an `on_abort` of the instrument's is counted is
+  count), so `AbortInFlight` refuses an unserialized movement that passed the earlier checks (a serialized command
+  is refused `CommandBusy`, since the slot is held), while a latched STOP refuses it `Stopped` first and unserialized
+  reads pass the count; one already moving when an `on_abort` of the instrument's is counted is
   treated as reached by it (recorded `:command_aborted`, or `:command_failed` with the overlap noted when its
   `execute` throws), since the abort's action may have stopped it (a movement's `execute` returns only when its motion
   has ended), and its admission and end run with interrupts deferred so its record is kept, as the `:abort`'s
