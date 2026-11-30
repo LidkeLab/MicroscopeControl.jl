@@ -11,8 +11,8 @@ confirmed and run, one serialized command at a time, with an abort and a STOP la
   `:agent_may_act`.
 - [`run_command`](@ref) is the one path every command runs through. It dry-runs a command to its plan, requires a
   person's [`Confirmation`](@ref) of a confirm-class plan and binds every confirmation to the plan as it is now,
-  refuses what STOP forbids, runs one serialized command at a time, and on every abnormal end makes the instrument
-  safe, or latches STOP when `make_safe!` fails.
+  refuses what STOP forbids, runs one serialized command at a time, and on every abnormal end of a serialized command
+  makes the instrument safe, or latches STOP when `make_safe!` fails (an unserialized command has no cleanup).
 - [`request_abort!`](@ref) and [`check_abort`](@ref) work from any thread, with no lock.
 - [`EventLog`](@ref) records what the commands did, on the body thread only; [`CommandRunner`](@ref) and
   [`start_job!`](@ref) give the one job slot.

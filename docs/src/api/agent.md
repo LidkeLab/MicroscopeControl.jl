@@ -58,8 +58,9 @@ What arrives from a mind (a Claude session, through the call surface a later par
 and the layer defends against anything it can send: an unknown command or keyword, a value of the wrong type (a `Bool`
 is never a number), a confirmation of another plan, a command that STOP forbids. The instrument's own code (its plans,
 `execute`s, hooks and [`command_core`](@ref)) is trusted, but it may fail: the layer survives its throws and
-interrupts, and when a command ends abnormally it makes the instrument safe, or latches STOP when `make_safe!` fails.
-What the layer cannot check, the instrument promises, and the hooks below say what each promise is.
+interrupts, and when a serialized command ends abnormally it makes the instrument safe, or latches STOP when
+`make_safe!` fails (an unserialized command has no cleanup). What the layer cannot check, the instrument promises, and
+the hooks below say what each promise is.
 
 ## One path, and hooks
 
@@ -155,10 +156,11 @@ so a Ctrl-C cannot turn a known abort into a failure. That settles the end's cle
 fails or an interrupt delivered late, makes a new one. `make_safe!` settles it only by returning `nothing`: one that
 throws, or returns anything else (a pending `Task`, say), latches STOP, is not called again, and the log says so: no
 record claims the instrument was made safe when it was not. Each admitted execution records one terminal event,
-`:command_done`, `:command_aborted` or `:command_failed`, where the log can be written (a dry run and an unknown
-command record nothing, and a refusal records `:command_refused`); an exception whose `showerror` fails is recorded by
-its type's name. An unserialized command never calls `make_safe!`: it cannot emit, and the command beside it may be
-lighting the sample.
+`:command_done`, `:command_aborted` or `:command_failed`, where the log can be written (a refusal by an admission
+rule, STOP and the emit rule, confirmation, busy or `AbortInFlight`, records `:command_refused`; a dry run records
+nothing, and so does a call that fails before those rules decide, for its reentry, thread, name or arguments, say, or
+for a plan or confirm function that fails); an exception whose `showerror` fails is recorded by its type's name. An
+unserialized command never calls `make_safe!`: it cannot emit, and the command beside it may be lighting the sample.
 
 Interrupts (Ctrl-C) are deferred from the moment a serialized command claims the slot until its release step, except
 inside its `execute` and the hooks that classify or follow it. An interrupt that escapes from there ends the command

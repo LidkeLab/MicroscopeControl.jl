@@ -306,7 +306,8 @@ Thrown by [`check_abort`](@ref) at a command's checkpoint when an abort was requ
 [`after_execute`](@ref) method for an abort that arrived after the last checkpoint. On a serialized command the layer
 counts it as an abort, thrown or returned, whatever [`is_aborted`](@ref) says, and runs [`make_safe!`](@ref). An
 unserialized command's result is not classified: an `Aborted` its `execute` throws is recorded `:command_failed` and
-reaches the caller, one it returns is recorded `:command_done` and returned, and no `make_safe!` runs.
+reaches the caller, one it returns is recorded `:command_done` and returned, unless a counted `on_abort` overlapped
+the movement, when it is recorded `:command_aborted` and `run_command` throws `Aborted`; no `make_safe!` runs.
 """
 struct Aborted <: Exception end
 
@@ -449,13 +450,14 @@ StopLatch() = StopLatch(_Flag(false))
 The serialized command in a core's slot: its `name`; `abort`, set by an abort that reached it; `ending`, set at its
 end's ordering point, after which no abort reaches it; `aborting`, the number of the layer's `:abort` calls that
 reached it and are still counted (the API page's "STOP, abort and the body thread" gives the span); and `done`, set
-when its end has finished while such a call is counted. The slot is `nothing` when no serialized command runs, and
-every change to it is one sequentially consistent atomic step, so an abort and the command's end are ordered: the
-abort reaches the command before its end (which then makes the instrument safe, or latches STOP when `make_safe!`
-fails) or finds it ended, and an abort sent while nothing runs reaches nothing. No abort is ever left over for a later
-command, and the slot is freed only once both have finished, the command's end and every counted `:abort` for it, by
-whichever finishes last: an `:abort`'s count undone while the command still runs leaves the slot held, so an abort's
-own action never reaches a later command.
+when its end has finished while such a call is counted. The slot is `nothing` when no serialized command runs and no
+counted `:abort` for one that has ended is outstanding (the API page defines the count), and every change to it is one
+sequentially consistent atomic step, so an abort and the command's end are ordered: the abort reaches the command
+before its end (which then makes the instrument safe, or latches STOP when `make_safe!` fails) or finds it ended, and
+an abort sent while nothing runs reaches nothing. No abort is ever left over for a later command, and the slot is
+freed only once both have finished, the command's end and every counted `:abort` for it, by whichever finishes last:
+an `:abort`'s count undone while the command still runs leaves the slot held, so an abort's own action never reaches a
+later command.
 """
 struct _Run
     name::Symbol
@@ -1278,8 +1280,8 @@ either latches STOP, and is logged. End it with `nothing` even when the driver c
 
 `on_abort` calls the instrument's drivers directly, never [`run_command`](@ref).
 
-Under STOP only this command, the grant turning off and reads (plans with no moves) run, and only this registration
-makes this command: [`register_command!`](@ref) refuses the name.
+Under STOP only this command, the grant turning off and unserialized reads run (every serialized command is refused
+[`Stopped`](@ref)), and only this registration makes this command: [`register_command!`](@ref) refuses the name.
 """
 function register_abort_command!(table::CommandTable; on_abort::Function=_no_abort_action,
         doc::AbstractString="Abort the running command at its next checkpoint. Always free, never refused.")::Command
