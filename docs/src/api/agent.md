@@ -198,7 +198,8 @@ Inside the instrument's own code (`execute`, the hooks, `make_safe!`, `on_abort`
 flag behind [`ReentryRefused`](@ref) is set inside the `try` whose `finally` restores it; a forced interrupt inside
 that `finally` can leave it set, so that task refuses every later command until the restart below, or, in the restore
 that ends an `execute` or another interruptible step, leave it clear while the layer's steps around it unwind, which
-matters only to a reporter that also breaks the rule above and runs a command.
+matters only to code that also breaks its own rule above and runs a command there: a reporter, or a `make_safe!` the
+unwinding reaches.
 
 After a forced interrupt, restart the Julia process before the instrument is used again: in Julia 1.13 a later
 Ctrl-C can end the process with a segmentation fault, in plain Julia with no package loaded, when the forced
@@ -231,8 +232,10 @@ cleanup, so no other serialized command starts in between.
 The layer's `:abort` arms the abort before its `on_abort` runs and before anything is logged, records its arrival
 before `on_abort` runs, and returns the name of the command it reached, or `nothing`. Its final admission check is
 made inside its deferred region, so an admitted `:abort` always arms the abort of the command it reaches, if any, and
-records its arrival: a Ctrl-C there reaches the caller after that record (as interrupts reopen for its `on_abort`,
-before that is entered, when the instrument registered one). Its `on_abort` (an instrument's own action, stopping an
+records its arrival. A Ctrl-C there is delivered after that record, in the task running then: the caller, as
+interrupts reopen for its `on_abort` (before that is entered, when the instrument registered one) or as the `:abort`
+ends; but when a report of the arrival yields, another task can receive it, and the `:abort` runs on: its `on_abort`
+may still start and run, and the caller gets its result. Its `on_abort` (an instrument's own action, stopping an
 actuator, say) runs only for a command the abort reached, and that command's slot is not freed to another command
 while it runs; nor does an unserialized command whose plan moves start meanwhile: it is refused
 [`AbortInFlight`](@ref), since the abort's action could stop it (reads, the `:abort` and the grant turning off still

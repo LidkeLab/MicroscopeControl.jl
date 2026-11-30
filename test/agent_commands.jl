@@ -1227,6 +1227,14 @@ const GOOD_ARG_TYPES = Any[Bool, Int, Float64, String, Symbol, Tuple{Float64,Flo
         @test got === :scan && inside == [true] && kinds_after(s5, n) == [:abort_requested, :command_done]
         notify(g.go)
         @test fetch(jt) isa AG.Aborted && AG.running_command(s5) === nothing && !AF.stopped(s5)
+        # ... and that check itself, not only the test point beside it, lies in the region, before the step that arms
+        # the abort: held in the source, since no task can run between them
+        src = read(joinpath(pkgdir(MicroscopeControl), "src", "agent", "commands.jl"), String)
+        ab = src[findfirst("function _run_layer_abort(", src).start:end]
+        ab = ab[1:findfirst("\nend\n", ab).stop]
+        region, stopread, arm = findfirst("return _deferred() do", ab), findfirst("_check_stopped(", ab),
+                                findfirst("@atomic core.run step nothing", ab)
+        @test all(!isnothing, (region, stopread, arm)) && region.stop < stopread.start && stopread.stop < arm.start
         MicroscopeControl.shutdown(s5)
         MicroscopeControl.shutdown(sys)
     end
@@ -1347,6 +1355,15 @@ const GOOD_ARG_TYPES = Any[Bool, Int, Float64, String, Symbol, Tuple{Float64,Flo
         end
         @test e isa InterruptException && seen == [true] && !inside && kinds_after(sys, n) == [:command_failed]
         @test AG.run_command(sys, :peek) == (0.0, 0.0)
+        # ... and the set itself, not only the test point beside it, lies inside that try, before its finally restores
+        # the flag: held in the source
+        src = read(joinpath(pkgdir(MicroscopeControl), "src", "agent", "commands.jl"), String)
+        ls = src[findfirst("function _layer_step(", src).start:end]
+        ls = ls[1:findfirst("\nend\n", ls).stop]
+        opened, set, fin, restore = findfirst("    try\n", ls), findfirst("tls[_LAYER_STEP] = inside", ls),
+                                    findfirst("    finally\n", ls), findfirst("tls[_LAYER_STEP] = was", ls)
+        @test all(!isnothing, (opened, set, fin, restore)) && opened.stop < set.start && set.stop < fin.start &&
+              fin.stop < restore.start
         MicroscopeControl.shutdown(sys)
     end
 

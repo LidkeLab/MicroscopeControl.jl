@@ -1061,9 +1061,10 @@ end
 
 # An unserialized command (not the layer's `:abort`), with interrupts deferred but in its `execute`, from its final
 # admission checks to its one terminal record: an admitted command always leaves its record, and an interrupt that
-# arrived meanwhile reaches the caller after it. A movement whose run overlapped an `on_abort` (see
-# `_watches_on_abort`) is treated as reached by it: whatever its `execute` returned, it ends `Aborted`, recorded
-# `:command_aborted`; one whose `execute` threw keeps its failure record, with the overlap noted.
+# arrived meanwhile is delivered after it, in the task running then (the caller, or another task if formatting a
+# failure or a report yielded). A movement whose run overlapped an `on_abort` (see `_watches_on_abort`) is treated as
+# reached by it: whatever its `execute` returned, it ends `Aborted`, recorded `:command_aborted`; one whose `execute`
+# threw keeps its failure record, with the overlap noted.
 function _run_unserialized(sys, core::CommandCore, c::Command, canon::Dict{Symbol,Any}, who::String, plan::CommandPlan)
     st = _End()
     return _deferred() do
@@ -1099,9 +1100,10 @@ end
 _reached_text(r) = r === nothing ? "none" : r.ending ? "arrived after :$(r.name) ended" : string(r.name)
 
 # The layer's `:abort`, with interrupts deferred, from its final admission check on, but in `on_abort`, so an admitted
-# `:abort` always leaves its record and an interrupt that arrived meanwhile reaches the caller after it. One atomic
-# step marks the command running and, when the instrument registered an `on_abort` of its own, counts this call's
-# against its slot, inside the region whose `finally` changes the counter `on_aborts` and then uncounts it (see
+# `:abort` always records its arrival, and an interrupt that arrived meanwhile is delivered after that record: to the
+# caller, or, when a report yields, to another task, and then `on_abort` may still start and run. One atomic step
+# marks the command running and, when the instrument registered an `on_abort` of its own, counts this call's against
+# its slot, inside the region whose `finally` changes the counter `on_aborts` and then uncounts it (see
 # `_watches_on_abort`). The default `on_abort` has no action, so nothing is counted for it. The arrival is recorded;
 # `on_abort` runs only for a command the step reached. From its call until the layer has read that it returned
 # `nothing`, its action is outstanding: the layer cannot know that an `on_abort` that throws, returns anything else (a
