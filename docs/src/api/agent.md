@@ -160,43 +160,45 @@ event, `:command_done`, `:command_aborted` or `:command_failed`, where the log c
 and the command beside it may be lighting the sample.
 
 Interrupts (Ctrl-C) are deferred from the moment a serialized command claims the slot until its release step, except
-inside its `execute` and the hooks that classify or follow it. An interrupt there ends the command abnormally, as any
-exception does. One that arrives during the layer's own steps is deferred, and [Where an interrupt lands](@ref) says
-where it is delivered. One still pending as interrupts reopen for `execute` takes effect there, and `execute` never
-runs: the command fails, with its cleanup; one delivered earlier, at a yield in a report, may reach another task, and
-the command then runs on. Once the end has decided its cleanup, no new cleanup is made, as for an abort that arrives
-after the end (a `laser_on` that ended normally leaves the light on, as it was asked to; STOP is the way to make the
-instrument dark at any time); the terminal event's kind still comes from classification, so an interrupt during
-classification records the command as failed. An interrupt that escapes into the layer (from `execute`, a hook,
-`make_safe!` or a report of the event log) is caught, saved and thrown to the caller after the release step;
-instrument code that catches its own interrupt decides what follows. The host process must make Ctrl-C catchable, with
-`Base.exit_on_sigint(false)`: a Julia script that is not interactive exits on Ctrl-C by default, with no cleanup at
-all (the instrument's body, a later part of this layer, does this at its startup). `make_safe!` itself runs with
-interrupts deferred: it must return promptly and never block indefinitely, since only a repeated Ctrl-C, which Julia
-forces through, can cut it short.
+inside its `execute` and the hooks that classify or follow it. An interrupt that escapes from there ends the command
+abnormally, as any exception does. One that arrives during the layer's own steps is deferred, and [Where an interrupt
+lands](@ref) says where it is delivered. One still pending as interrupts reopen for `execute` takes effect there, and
+`execute` never runs: the command fails, with its cleanup; one delivered earlier, at a yield in a report, may reach
+another task, and the command then runs on. Once the end has decided its cleanup, no new cleanup is made, as for an
+abort that arrives after the end (a `laser_on` that ended normally leaves the light on, as it was asked to; STOP is
+the way to make the instrument dark at any time); the terminal event's kind still comes from classification, which the
+instrument's `is_aborted` decides; an interrupt that escapes the classification of an exception records the command as
+failed. An interrupt that escapes into the layer (from `execute`, a hook, `make_safe!` or a report of the event log)
+is caught, saved and thrown to the caller after the release step; instrument code that catches its own interrupt
+decides what follows. The host process must make Ctrl-C catchable, with `Base.exit_on_sigint(false)`: a Julia script
+that is not interactive exits on Ctrl-C by default, with no cleanup at all (the instrument's body, a later part of
+this layer, does this at its startup). `make_safe!` itself runs with interrupts deferred: it must return promptly and
+never block indefinitely, since only a repeated Ctrl-C, which Julia forces through, can cut it short.
 
 The release step runs in a `finally` once the end has settled its cleanup (no cleanup was needed, `make_safe!`
 returned, or it did not and STOP is latched), whatever the event log's reporting does: a tee or a logger that fails
-cannot strand the slot. The slot is free then, unless the layer's `:abort` for the command is still counted, from
-before its arrival report until after its `on_abort` and its reports end; the last of those frees the slot as its
-count is undone.
+cannot strand the slot. The slot is free then, unless the layer's `:abort` for the command is still counted ([STOP,
+abort and the body thread](@ref) gives the span); the last of those frees the slot as its count is undone.
 
 ## Where an interrupt lands
 
-An interrupt (Ctrl-C) that arrives while the layer's own steps run is deferred. It is delivered at the first of these:
+An interrupt (Ctrl-C) that arrives while the layer's own steps run is deferred. It stays pending until one of these:
 
-- where the layer reopens interrupts for the instrument's code (`execute`, a hook, `on_abort`): the layer takes it as
-  that step's failure;
-- at a yield in the layer's steps: Julia defers interrupts per task, so wherever those steps call code that may yield
-  (the event log's tee, a logger, an exception's `showerror`, any report), another task can run, with no deferral, and
-  receive it, before the record that step writes exists, while the command runs on;
-- as the layer's steps end, as an ordinary throw.
+- the layer reopens interrupts for the instrument's code (`execute`, a hook, `on_abort`): it is delivered there, and
+  the layer takes it as that step's failure;
+- the layer's steps end: it is delivered there, as an ordinary throw.
 
-Only an interrupt that escapes into the layer (from `execute`, a hook, `make_safe!` or a report) is caught, saved and
-thrown to the caller once the end is done; instrument code that catches its own interrupt decides what follows. So
-what the layer guarantees is the cleanup and the record (each record written where the log can be written), not which
-task receives a Ctrl-C, nor when it arrives relative to a record. The passages on this page that name such a step give
-examples, not a complete list.
+A yield in those steps is a point where another task may receive it first: Julia defers interrupts per task, so
+wherever the steps call code that may yield (the event log's tee, a logger, an exception's `showerror`, any report),
+another task can run, with no deferral, and receive it, before the record that step writes exists, while the command
+runs on. If no task does, it stays pending.
+
+An interrupt that escapes into the layer (from `execute`, a hook, `make_safe!` or a report) is thrown to the caller:
+on a serialized command it is caught, saved and thrown after the release step, and on an unserialized one it is
+rethrown as it is. Instrument code that catches its own interrupt decides what follows. So what the layer guarantees
+is the cleanup and the record (each record written where the log can be written), not which task receives a Ctrl-C,
+nor when it arrives relative to a record. The passages on this page that name such a step give examples, not a
+complete list.
 
 ## Forced interrupts
 
@@ -256,27 +258,29 @@ before `on_abort` runs, and returns the name of the command it reached, or `noth
 made inside its deferred region, so an admitted `:abort` always arms the abort of the command it reaches, if any, and
 records its arrival before a Ctrl-C that arrives meanwhile can be delivered ([Where an interrupt lands](@ref)); if
 that interrupt reaches another task, the `:abort` runs on, `on_abort` included. Its `on_abort` (an instrument's own
-action, stopping an actuator, say) runs only for a command the abort reached. While the `:abort` is counted, from
-before its arrival report until after its `on_abort` and its reports end, that command's slot is not freed to another
-command, nor does an unserialized command whose plan moves start: it is refused [`AbortInFlight`](@ref), since the
-abort's action could stop it (reads, the `:abort` and the grant turning off still run). An `on_abort` may act on a
-whole actuator (a stage stop stops every motion of that stage), and the layer cannot know which, so an unserialized
-movement whose run overlaps an `on_abort` in the other order, admitted before it was counted, is treated as reached by
-it: whatever its `execute` returns, `run_command` throws `Aborted` for it and records `:command_aborted`, saying an
-abort's `on_abort` was counted while it moved and it may have been stopped; one whose `execute` throws keeps its
-failure record, with the overlap noted. The run ends where `execute` returns, so a movement returns from `execute`
-only when its motion has ended (or has been stopped), and checks the driver's status, throwing when completion is
-unknown: this package's N-472 `move` waits until every axis is on target, but returns `FALSE` when its on-target query
-fails while the motion may continue, so a movement that calls it checks that status. One that returned while its stage
-still moved could be stopped short and recorded done. The default `on_abort` has no action: with it, the `:abort`
-counts nothing, refuses no movement and treats none as reached. A movement's own steps after its `execute` (the
-overlap decision and its terminal record), and its final admission checks before them, run with interrupts deferred,
-as a serialized command's end does: an admitted movement always leaves its record, wherever a Ctrl-C that arrives
-meanwhile is delivered ([Where an interrupt lands](@ref)). So `on_abort` returns only when its action has completed or
-can no longer affect a later command, returns `nothing`, and returns promptly. One that throws (an acknowledgement
-that timed out) or returns anything else (a `Task` still running) latches STOP before its failure is formatted, and is
-logged, since the layer cannot know its action is done. End it with `nothing` even when the driver call returns a
-value:
+action, stopping an actuator, say) runs only for a command the abort reached. The `:abort`'s count is defined here:
+when the instrument registered an `on_abort`, the `:abort` is counted against the command's slot from before its
+arrival report until its `on_abort` has returned and any failure of the `:abort` is recorded, and the count is undone
+before its success report. While it is counted, that command's slot is not freed to another command, nor does an
+unserialized command whose plan moves start: it is refused [`AbortInFlight`](@ref), since the abort's action could
+stop it (reads, the `:abort` and the grant turning off still run). An `on_abort` may act on a whole actuator (a stage
+stop stops every motion of that stage), and the layer cannot know which, so an unserialized movement whose run
+overlaps an `on_abort` in the other order, admitted before it was counted, is treated as reached by it: whatever its
+`execute` returns, it is recorded `:command_aborted`, saying an abort's `on_abort` was counted while it moved and it
+may have been stopped, and `run_command` throws `Aborted` for it, or a Ctrl-C that arrived while its end ran ([Where
+an interrupt lands](@ref)); one whose `execute` throws keeps its failure record, with the overlap noted. The run ends
+where `execute` returns, so a movement returns from `execute` only when its motion has ended (or has been stopped),
+and checks the driver's status, throwing when completion is unknown: this package's N-472 `move` waits until every
+axis is on target, but returns `FALSE` when its on-target query fails while the motion may continue, so a movement
+that calls it checks that status. One that returned while its stage still moved could be stopped short and recorded
+done. The default `on_abort` has no action: with it, the `:abort` counts nothing, refuses no movement and treats none
+as reached. A movement's own steps after its `execute` (the overlap decision and its terminal record), and its final
+admission checks before them, run with interrupts deferred, as a serialized command's end does: an admitted movement
+always leaves its record, wherever a Ctrl-C that arrives meanwhile is delivered ([Where an interrupt lands](@ref)). So
+`on_abort` returns only when its action has completed or can no longer affect a later command, returns `nothing`, and
+returns promptly. One that throws (an acknowledgement that timed out) or returns anything else (a `Task` still
+running) latches STOP before its failure is formatted, and is logged, since the layer cannot know its action is done.
+End it with `nothing` even when the driver call returns a value:
 
 ```julia
 register_abort_command!(COMMANDS; on_abort = sys -> (MC.stopmotion(sys.stage); nothing))

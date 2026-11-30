@@ -55,6 +55,22 @@ CL.shouldlog(::AtKindLogger, args...) = true
 CL.catch_exceptions(::AtKindLogger) = false
 CL.handle_message(l::AtKindLogger, args...; kwargs...) = (get(kwargs, :kind, nothing) === l.kind && l.act(); nothing)
 
+"Run `f()` with `sys`'s event log teed to a fresh file; return what `f` returned and the kinds the file received."
+function with_tee(f, sys)
+    log, path = AG.event_log(sys), tempname()
+    io = open(path, "w")
+    log.tee[] = io
+    out = try
+        f()
+    finally
+        log.tee[] = nothing
+        close(io)
+    end
+    kinds = [Symbol(split(l, '\t')[3]) for l in eachline(path)]
+    rm(path)
+    return out, kinds
+end
+
 function main()
     t = copy(AF.SIM_COMMANDS)
     AG.register_command!(t, :lit_sigint, AG.CommandArg[], "Light on, then a SIGINT.", true,
@@ -252,29 +268,62 @@ function main()
     check("a SIGINT at admission: InterruptException, and the admitted command's record kept",
         e isa InterruptException && kinds_after(sys, n) == [:command_failed] && sys.stage.real_x == x0)
 
+    # The layer's :abort, with a command held, and a real SIGINT that correct code keeps deferred, observed after the
+    # abort's terminal report through a writable tee. Three cases:
+    # - immediately before the abort's final STOP read, with the default on_abort: nothing reopens interrupts in the
+    #   abort's region, so the interrupt arrives as the region ends, after the arrival and success records;
+    # - the same read, with an on_abort of the instrument's: the interrupt arrives as interrupts reopen for on_abort,
+    #   before it is entered, so on_abort does not run and the abort records its failure;
+    # - after the instrument's on_abort returned, before the layer reads that: the interrupt arrives as the region
+    #   ends, after the success record.
+    # The final STOP read is chosen by its role, the first inside the layer's steps (the check before any
+    # confirmation runs outside them). These checks cover both on_abort paths through the terminal record reaching the
+    # tee. One limit: code moved ahead of its test point (the latch read cached in a local before `:stop_read`) is
+    # outside what any one test point can see.
+    function abort_with_sigint(point; on_abort=nothing)
+        on_abort === nothing ? AG.register_abort_command!(t) : AG.register_abort_command!(t; on_abort)
+        g = AF.hold!(sys)
+        job = AG.start_job!(r, :scan, () -> caught(() -> Base.invokelatest(AG.run_command, sys, :scan; n=1000)))
+        wait(g.reached)
+        fired = Ref(false)
+        MOVED_HOOK[] = () -> !fired[] && (point !== :stop_read || AG._in_layer_step()) &&
+                             (fired[] = true; sigint(); spin(0.3))
+        @eval AG _test_point(s::Symbol) = (s === $(QuoteNode(point)) && Main.MOVED_HOOK[](); nothing)
+        n = nevents(sys)
+        e, teed = with_tee(sys) do
+            caught(() -> Base.invokelatest(AG.run_command, sys, :abort))
+        end
+        @eval AG _test_point(::Symbol) = nothing
+        held, kinds = AG.running_command(sys), kinds_after(sys, n)
+        notify(g.go)
+        ended = fetch(job)
+        out = (; fired=fired[], e, held, kinds, teed, ended, freed=free(sys), clear=!AF.stopped(sys))
+        AF.release!(sys)
+        return out
+    end
     cooldown()
-    # a SIGINT sent immediately before the layer's :abort reads the STOP latch in its final admission check (its second
-    # STOP check: the first comes before any confirmation), with a command held. With the default on_abort nothing
-    # reopens interrupts in the abort's deferred region, so the signal stays pending until the region ends: the abort
-    # arms the command's abort and records its arrival and its end before the interrupt arrives. Interrupts reopened
-    # anywhere from the read to the region's end deliver it early, with no record, and fail these checks
-    AG.register_abort_command!(t)
-    g = AF.hold!(sys)
-    job = AG.start_job!(r, :scan, () -> caught(() -> Base.invokelatest(AG.run_command, sys, :scan; n=1000)))
-    wait(g.reached)
-    reads = Ref(0)
-    MOVED_HOOK[] = () -> (reads[] += 1) == 2 && (sigint(); spin(0.3))
-    @eval AG _test_point(s::Symbol) = (s === :stop_read && Main.MOVED_HOOK[](); nothing)
-    n = nevents(sys)
-    e = caught(() -> Base.invokelatest(AG.run_command, sys, :abort))
-    @eval AG _test_point(::Symbol) = nothing
-    check("a SIGINT at the abort's final STOP read: InterruptException, after the abort armed and recorded",
-        reads[] == 2 && e isa InterruptException && AG.running_command(sys) === :scan &&
-        kinds_after(sys, n) == [:abort_requested, :command_done] && AG.event_log(sys).events[n+1].message == "scan")
-    notify(g.go)
+    a = abort_with_sigint(:stop_read)
+    check("a SIGINT at the abort's final STOP read: InterruptException after its records, which the tee received",
+        a.fired && a.e isa InterruptException && a.held === :scan &&
+        a.kinds == a.teed == [:abort_requested, :command_done])
     check("a SIGINT at the abort's final STOP read: the command stops, its slot is freed, STOP clear",
-        fetch(job) isa AG.Aborted && free(sys) && !AF.stopped(sys))
-    AF.release!(sys)
+        a.ended isa AG.Aborted && a.freed && a.clear)
+    cooldown()
+    calls = Ref(0)
+    a = abort_with_sigint(:stop_read; on_abort=s -> (calls[] += 1; nothing))
+    check("... with an on_abort of the instrument's: it does not run, and the abort's failure is recorded and teed",
+        a.fired && calls[] == 0 && a.e isa InterruptException && a.held === :scan &&
+        a.kinds == a.teed == [:abort_requested, :command_failed])
+    check("... with an on_abort of the instrument's: the command stops, its slot is freed, STOP clear",
+        a.ended isa AG.Aborted && a.freed && a.clear)
+    cooldown()
+    calls[] = 0
+    a = abort_with_sigint(:returned; on_abort=s -> (calls[] += 1; nothing))
+    check("a SIGINT after the instrument's on_abort returned: InterruptException after its records, teed",
+        a.fired && calls[] == 1 && a.e isa InterruptException && a.held === :scan &&
+        a.kinds == a.teed == [:abort_requested, :command_done])
+    check("a SIGINT after the instrument's on_abort returned: the command stops, its slot is freed, STOP clear",
+        a.ended isa AG.Aborted && a.freed && a.clear)
 
     check("no interrupt left over", caught(() -> spin(0.3)) === nothing)
     println("DONE")
