@@ -54,16 +54,16 @@ source, not observed. Hardware checks are owed at each instrument's repin.
   the `:abort`'s admission does. `run_command` refuses, before anything else, a call from inside the layer's own
   deferred steps (`make_safe!`, or a report of the event log made there) (`ReentryRefused`). A serialized command that
   ends abnormally (any exception, interrupts included, an aborted result, a classifier that throws, an abort or STOP
-  that reached it) is made safe before its slot is freed, an aborted result reaches the caller, and a `make_safe!`
-  that fails, or returns anything but `nothing`, latches STOP. Interrupts are deferred during the layer's own steps of
-  a command's end, so one cannot land between a failure and its cleanup. The slot is released once the end has settled
-  its cleanup, whatever the event log's reporting does, and nothing after that decision (a failing report, a late
-  interrupt) makes a new cleanup. A forced interrupt (a repeated Ctrl-C) fails closed, as the API page's "Forced
-  interrupts" section states. An `on_abort` that throws or returns anything but `nothing` latches STOP. `run_command`
-  (dry runs too), `log_event!` and `start_job!` run only on thread 1 in a sticky task (`OffThread` elsewhere). The
-  event log is a record, not an interlock: a failure to write it never stops a command. The body that holds the
-  operator's grant and STOP, and the call surface, follow in later changes; until then `:agent_may_act` throws. Tested
-  on simulated devices. New dependency: Observables (already loaded through Makie).
+  that reached it) is made safe before its slot is freed, an aborted result is what `run_command` returns, and a
+  `make_safe!` that fails, or returns anything but `nothing`, latches STOP. Interrupts are deferred during the layer's
+  own steps of a command's end, so one cannot land between a failure and its cleanup. The slot is released once the
+  end has settled its cleanup, whatever the event log's reporting does, and nothing after that decision (a failing
+  report, a late interrupt) makes a new cleanup. A forced interrupt (a repeated Ctrl-C) fails closed, as the API
+  page's "Forced interrupts" section states. An `on_abort` that throws or returns anything but `nothing` latches STOP.
+  `run_command` (dry runs too), `log_event!` and `start_job!` run only on thread 1 in a sticky task (`OffThread`
+  elsewhere). The event log is a record, not an interlock: a failure to write it never stops a command. The body that
+  holds the operator's grant and STOP, and the call surface, follow in later changes; until then `:agent_may_act`
+  throws. Tested on simulated devices. New dependency: Observables (already loaded through Makie).
 - Stage exports include `position_fresh::Bool`: true when this export read every exported axis successfully
   (always true for simulated stages); false when falling back to the last-read position.
 - `lights_off(lights)` and `lights_off(l1, l2, ...)` attempt every light even

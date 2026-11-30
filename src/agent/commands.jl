@@ -782,28 +782,32 @@ the body thread first. [`command_core`](@ref) is called once, and that core is u
   `:command_failed`. It never calls `make_safe!`: it cannot emit, and the command beside it may be lighting the
   sample.
 - A serialized command claims the slot, in one atomic step that is also the busy check, and only then reads the STOP
-  latch: set, it releases the slot and is refused `Stopped`; a STOP latched after that read finds it in the slot,
-  and its next checkpoint stops it (a command admitted before STOP latched runs to that checkpoint). It logs
+  latch: set, it releases the slot and is refused `Stopped`; a STOP latched after that read finds it in the slot, and
+  its next checkpoint stops it (a command admitted before STOP latched runs to that checkpoint). It logs
   `:command_start`, runs `execute`, classifies the result (an [`Aborted`](@ref) always counts, else
   [`is_aborted`](@ref)), then runs [`after_execute`](@ref), which cannot undo that classification: an aborted result
-  is what `run_command` returns. Its end's ordering point, one atomic step, takes any abort that reached it and
-  closes it to later ones. It runs [`make_safe!`](@ref) on any exception from these, interrupts included (first,
-  before anything is classified or logged), on an aborted result, on a classifier that throws, and on an abort that
-  reached it or a STOP latched before that point; a failure there is logged `:make_safe_failed` and latches STOP.
-  That settles the end's cleanup: nothing after it (a report that fails, an interrupt delivered late) makes a new
-  one. Then it logs one terminal event, `:command_aborted`, `:command_failed` or `:command_done` (after
-  `:abort_ignored` when an abort it did not report reached it, saying whether the instrument was made safe), and
-  frees the slot. So if a serialized command throws after its `execute` began and before its end settled its
-  cleanup, `make_safe!` has run, or STOP is latched, and a terminal event is recorded where it can be.
-- Interrupts are deferred from the claim to the release, except inside `execute` and the hooks that classify or follow
-  it, so an interrupt in the layer's own steps arrives after the end is done, as an ordinary throw, or, where a step
-  yields (a logger, for example), possibly earlier in another task ([Where an interrupt lands](@ref)). Either way the
-  command's result and its terminal event stand, as for an abort that arrives after the end. `make_safe!` runs with
-  interrupts deferred. The host process must make Ctrl-C catchable (`Base.exit_on_sigint(false)`): a script that is
-  not interactive exits on it by default, with no cleanup.
-- The slot is released in a `finally` once the end has settled its cleanup, whatever the event log's reporting does;
-  an interrupt the reporting meets reaches the caller after it. A forced interrupt (a Ctrl-C pressed repeatedly)
-  fails closed, as [Forced interrupts](@ref) states.
+  is what `run_command` returns. Its end's ordering point, one atomic step, takes any abort that reached it and closes
+  it to later ones. It runs [`make_safe!`](@ref) on any exception from these, interrupts included (first, before
+  anything is classified or logged), on an aborted result, on a classifier that throws, and on an abort that reached
+  it or a STOP latched before that point; a failure there is logged `:make_safe_failed` and latches STOP. That settles
+  the end's cleanup: nothing after it (a report that fails, an interrupt delivered late) makes a new one. Then it logs
+  one terminal event, `:command_aborted`, `:command_failed` or `:command_done` (after `:abort_ignored` when an abort
+  it did not report reached it, saying whether the instrument was made safe), and releases the slot: it is free then,
+  unless an `on_abort` of the layer's `:abort` for the command still runs, and the last of those frees it. So if a
+  serialized command throws after its `execute` began and before its end settled its cleanup, `make_safe!` has run, or
+  STOP is latched, and a terminal event is recorded where it can be.
+- Interrupts are deferred from the claim to the release step, except inside `execute` and the hooks that classify or
+  follow it. One that arrives after the claim and before `execute` takes effect as interrupts reopen for `execute`,
+  which then never runs: the command ends as a failure, with its cleanup. One that arrives in the layer's own steps of
+  the end is delivered as an ordinary throw as they finish, or, where a step yields (a logger, for example), possibly
+  earlier in another task, and the caller may then return normally ([Where an interrupt lands](@ref)). Once the end
+  has decided its cleanup, the command's result and its terminal event stand, as for an abort that arrives after the
+  end. `make_safe!` runs with interrupts deferred. The host process must make Ctrl-C catchable
+  (`Base.exit_on_sigint(false)`): a script that is not interactive exits on it by default, with no cleanup.
+- The release step runs in a `finally` once the end has settled its cleanup, whatever the event log's reporting does.
+  An interrupt thrown in the command's own task while it runs (in `execute`, a hook, `make_safe!` or a report) is
+  caught, saved and thrown to the caller after it: the only interrupt the layer is sure to give the caller. A forced
+  interrupt (a Ctrl-C pressed repeatedly) fails closed, as [Forced interrupts](@ref) states.
 - The event log is a record, not an interlock: a failure to write it is reported with `@error` and never stops a
   command, its abort or its `make_safe!`; the event stays in memory. The instrument's body, a later part of this
   layer, counts these failures in its heartbeat.
@@ -879,19 +883,23 @@ function _layer_step(f, inside::Bool)
     tls = task_local_storage()
     was = get(tls, _LAYER_STEP, false)
     try
-        tls[_LAYER_STEP] = inside                 # inside the try whose finally restores it
-        _test_point(:flag_set)
+        _mark_layer_step!(tls, inside)            # inside the try whose finally restores it
         return f()
     finally
         tls[_LAYER_STEP] = was
     end
 end
+# The flag's write, with the test point after it: the tests' forced interrupt there finds the write made, so they fail
+# unless a `finally` sure to restore it covers the write, wherever the write is placed.
+_mark_layer_step!(tls, inside::Bool) = (tls[_LAYER_STEP] = inside; _test_point(:flag_set); nothing)
 
-# `f` with interrupts deferred, and one that arrived meanwhile thrown as `f` exits, a throw included, where the caller's
-# `catch` sees it. `Base.disable_sigint` leaves an exceptional exit to the handler that catches it, which delivers a
-# pending interrupt as it is entered, past that handler. It relies on two Base internals, `Base.sigatomic_begin` and
-# `Base.sigatomic_end` (unchanged from Julia 1.11 to 1.13); the child process's check of an `Aborted` interrupted in
-# `make_safe!` (test/agent_sigint_child.jl) fails if their behavior changes at a Julia upgrade.
+# `f` with interrupts deferred, and one that arrived meanwhile thrown as `f` exits, a throw included, where the
+# caller's `catch` sees it, unless something in `f` yields first: then another task can receive it (the API page's
+# "Where an interrupt lands"). `Base.disable_sigint` leaves an exceptional exit to the handler that catches it, which
+# delivers a pending interrupt as it is entered, past that handler. It relies on two Base internals,
+# `Base.sigatomic_begin` and `Base.sigatomic_end` (unchanged from Julia 1.11 to 1.13); the child process's check of an
+# `Aborted` interrupted in `make_safe!` (test/agent_sigint_child.jl) fails if their behavior changes at a Julia
+# upgrade.
 function _deferred(f)
     Base.sigatomic_begin()
     try
@@ -907,13 +915,13 @@ end
 A point in the layer's own steps where another thread could act, or where a forced interrupt (Julia's repeated Ctrl-C,
 which passes the deferral) could land: `:claimed` (after admission's claim, before its STOP read), `:cleanup` (before
 an end calls `make_safe!`), `:latch` (after a `make_safe!` threw, before STOP is latched), `:decided` (after a normal
-end decided its cleanup, before its terminal event), `:release` (before the slot is released), `:counted` (after the
+end decided its cleanup, before its terminal event), `:release` (before the release step), `:counted` (after the
 layer's `:abort` counted its `on_abort` in the slot), `:returned` (after `on_abort` returned, before the layer reads
-what it returned), `:abort_caught` (as the `:abort`'s `catch` is entered), `:abort_admitted` (after the `:abort`'s
-final admission check, inside its deferred region), `:admitted` (after an unserialized command's final admission
-checks), `:arguments` (before its arguments are prepared), `:moved` (after its `execute` ended, before its overlap
-decision and terminal record) and `:flag_set` (after a layer step set the per-task flag [`ReentryRefused`](@ref)
-reads, before its body). A no-op, inlined away; the tests redefine it to act there.
+what it returned), `:abort_caught` (as the `:abort`'s `catch` is entered), `:abort_admitted` (inside the function that
+makes the `:abort`'s final admission check, after the check), `:admitted` (after an unserialized command's final
+admission checks), `:arguments` (before its arguments are prepared), `:moved` (after its `execute` ended, before its
+overlap decision and terminal record) and `:flag_set` (inside the function that writes the per-task flag
+[`ReentryRefused`](@ref) reads, after the write). A no-op, inlined away; the tests redefine it to act there.
 """
 @inline _test_point(::Symbol) = nothing
 
@@ -948,10 +956,11 @@ function _release!(core::CommandCore, st::_End, name::Symbol)::Nothing
     return nothing
 end
 
-# Interrupts are deferred from the claim to the release, except inside the instrument's execute and hooks: an
-# interrupt that arrives in the layer's steps is delivered once the slot is free, after the cleanup the end decided,
-# or, where a step yields (a logger), possibly earlier in another task; the command's result and its terminal event
-# stand.
+# Interrupts are deferred from the claim to the release step, except inside the instrument's execute and hooks. One
+# that arrives before `execute` takes effect as interrupts reopen for it, so `execute` never runs and the command
+# fails, with its cleanup; one that arrives in the layer's steps of the end is delivered as they finish, or, where a
+# step yields (a logger), possibly earlier in another task. Once the end has decided its cleanup, the command's result
+# and its terminal event stand.
 _run_serialized(sys, core::CommandCore, c::Command, canon::Dict{Symbol,Any}, who::String) =
     _deferred(() -> _serialized!(sys, core, c, canon, who, _End()))
 
@@ -995,7 +1004,7 @@ function _serialized!(sys, core::CommandCore, c::Command, canon::Dict{Symbol,Any
         pending && !aborted &&
             _note!(core, st, :abort_ignored, "pending at the end of :$name; $(_cleanup_text(st))")
         _note!(core, st, aborted ? :command_aborted : :command_done, string(name))
-        returned_abort ? result : shown           # an aborted result reaches the caller, whatever after_execute returns
+        returned_abort ? result : shown           # an aborted result is returned, whatever after_execute returns
     catch e
         thrown = e
         st.admitted && _abnormal_end!(sys, core, c, e, st)
@@ -1062,11 +1071,11 @@ end
 
 # An unserialized command (not the layer's `:abort`), with interrupts deferred but in its `execute`, from its final
 # admission checks to its one terminal record: an admitted command always leaves its record. An interrupt that arrived
-# meanwhile is held until the region lets it through; where a step yields (formatting a failure, a report), another
-# task can receive it, before the record exists (the API page's "Where an interrupt lands"). A movement whose run
-# overlapped an `on_abort` (see `_watches_on_abort`) is treated as reached by it: whatever its `execute` returned, it
-# ends `Aborted`, recorded `:command_aborted`; one whose `execute` threw keeps its failure record, with the overlap
-# noted.
+# meanwhile is deferred until the region lets it through; where a step yields (formatting a failure, a report),
+# another task can receive it, before the record exists, and the caller may return normally (the API page's "Where an
+# interrupt lands"). A movement whose run overlapped an `on_abort` (see `_watches_on_abort`) is treated as reached by
+# it: whatever its `execute` returned, it ends `Aborted`, recorded `:command_aborted`; one whose `execute` threw keeps
+# its failure record, with the overlap noted.
 function _run_unserialized(sys, core::CommandCore, c::Command, canon::Dict{Symbol,Any}, who::String, plan::CommandPlan)
     st = _End()
     return _deferred() do
@@ -1101,26 +1110,33 @@ function _run_unserialized(sys, core::CommandCore, c::Command, canon::Dict{Symbo
 end
 _reached_text(r) = r === nothing ? "none" : r.ending ? "arrived after :$(r.name) ended" : string(r.name)
 
+# The `:abort`'s final admission check (it passes STOP), with the test point inside it: the tests' interrupt there runs
+# wherever the check runs, so they fail if it runs with interrupts open, however the code around it is arranged.
+function _admit_abort(core::CommandCore, c::Command, canon::Dict{Symbol,Any}, plan::CommandPlan)::Nothing
+    _refusing(() -> _check_stopped(core.flags, c, canon, plan), core, c.name)
+    _test_point(:abort_admitted)
+    return nothing
+end
+
 # The layer's `:abort`, with interrupts deferred, from its final admission check on, but in `on_abort`, so an admitted
-# `:abort` always records its arrival. An interrupt that arrived meanwhile is held until the region lets it through;
-# where a step yields (a report), another task can receive it, before or after a record, and then `on_abort` may still
-# start and run (the API page's "Where an interrupt lands"). One atomic step marks the command running and, when the
-# instrument registered an `on_abort` of its own, counts this call's against its slot, inside the region whose
-# `finally` changes the counter `on_aborts` and then uncounts it (see `_watches_on_abort`). The default `on_abort` has
-# no action, so nothing is counted for it. The arrival is recorded; `on_abort` runs only for a command the step
-# reached. From its call until the layer has read that it returned `nothing`, its action is outstanding: the layer
-# cannot know that an `on_abort` that throws, returns anything else (a task, say), or whose return an interrupt kept
-# the layer from reading, has finished its action, so the `finally` latches STOP before anything formats the failure,
-# then records why, before the uncount. A failure is recorded before the uncount, a success after it, so a slow report
-# cannot hold the slot. An interrupt held while reporting reaches the caller. What the step reached is what it
-# returns, as `request_abort!` does.
+# `:abort` always records its arrival. An interrupt that arrived meanwhile is deferred until the region lets it
+# through; where a step yields (a report), another task can receive it, before or after a record, and then `on_abort`
+# may still start and run and the caller gets the `:abort`'s result (the API page's "Where an interrupt lands"). One
+# atomic step marks the command running and, when the instrument registered an `on_abort` of its own, counts this
+# call's against its slot, inside the region whose `finally` changes the counter `on_aborts` and then uncounts it (see
+# `_watches_on_abort`). The default `on_abort` has no action, so nothing is counted for it. The arrival is recorded;
+# `on_abort` runs only for a command the step reached. From its call until the layer has read that it returned
+# `nothing`, its action is outstanding: the layer cannot know that an `on_abort` that throws, returns anything else (a
+# task, say), or whose return an interrupt kept the layer from reading, has finished its action, so the `finally`
+# latches STOP before anything formats the failure, then records why, before the uncount. A failure is recorded before
+# the uncount, a success after it, so a slow report cannot hold the slot. An interrupt a report throws is caught,
+# saved and thrown to the caller. What the step reached is what it returns, as `request_abort!` does.
 function _run_layer_abort(sys, core::CommandCore, c::Command, canon::Dict{Symbol,Any}, who::String, plan::CommandPlan)
     st = _End()
     on_abort = (c.execute::_AbortExecute).on_abort
     step = on_abort === _no_abort_action ? _armed : _armed_counted
     return _deferred() do
-        _refusing(() -> _check_stopped(core.flags, c, canon, plan), core, c.name)   # admission; :abort passes STOP
-        _test_point(:abort_admitted)
+        _admit_abort(core, c, canon, plan)
         found, counted, outstanding, back, threw, thrown = nothing, false, false, nothing, false, nothing
         try
             found, _ = @atomic core.run step nothing
