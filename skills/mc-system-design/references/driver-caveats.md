@@ -100,7 +100,7 @@ Resolving to a device-specific method is not the same as the operation working:
 
 - `stopmotion(::MCLStage)` is a concrete method whose body is
   `@error "STOP MOTION NOT IMPLEMENTED"` (traced).
-- `stopmotion(::SimStage*)` prints a line and does nothing (executed).
+- `stopmotion(::SimStage*)` logs a line at debug level and does nothing (executed).
 - `getposition(::SimStage3d)` returns the last assignment, a single `Float64`
   (`real_z`), not the `(x, y, z)` tuple the interface docstring promises
   (suite: testing; returned `3.0` after `move(s, 1.0, 2.0, 3.0)`). Read `real_*`

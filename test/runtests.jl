@@ -97,6 +97,43 @@ lab_summary("Core") do
         shutdown(s1)
     end
 
+    @testset "Simulated stages are quiet by default and log status lines at debug level" begin
+        # Every method of the three simulated stages that has a status line, each with its dimension's arguments.
+        # Each call runs under its own test logger (so the result does not depend on JULIA_DEBUG or on the logger
+        # the process holds), with stdout and stderr redirected to a file.
+        Debug, Info = Base.CoreLogging.Debug, Base.CoreLogging.Info
+        calls(s, pos, flags) = (
+            "initialize" => () -> initialize(s),
+            "move" => () -> move(s, pos...),
+            "getposition" => () -> getposition(s),
+            "getrange" => () -> getrange(s),
+            "home" => () -> home(s),
+            "stopmotion" => () -> stopmotion(s),
+            "servo" => () -> servo(s, flags...),
+            "driftcorrection" => () -> driftcorrection(s, flags...),
+            "shutdown" => () -> shutdown(s),
+        )
+        stages = ((SimStage1d(), (1.0,), (true,)),
+            (SimStage2d(), (1.0, 2.0), (true, false)),
+            (SimStage3d(), (1.0, 2.0, 3.0), (true, false, true)))
+        for (s, pos, flags) in stages, (name, f) in calls(s, pos, flags)
+            label = "$(nameof(typeof(s))) $name"
+            logger = Test.TestLogger(min_level = Debug)
+            out = mktemp() do path, io
+                redirect_stdout(io) do
+                    redirect_stderr(io) do
+                        Base.CoreLogging.with_logger(f, logger)
+                    end
+                end
+                flush(io)
+                read(path, String)
+            end
+            @test (label, out) == (label, "")                                                  # nothing printed
+            @test (label, any(r -> r.level == Debug, logger.logs)) == (label, true)            # its line, at debug
+            @test (label, all(r -> r.level < Info, logger.logs)) == (label, true)              # nothing at info or above
+        end
+    end
+
     @testset "Simulated Light Source" begin
         light = SimLight()
 

@@ -285,22 +285,6 @@ function camera_call_report(code::AbstractString)
 end
 camera_calls_outside_wrapper(code::AbstractString) = first(camera_call_report(code))
 
-# The Sim stages print a status line per call. Only those lines are dropped from a fence's output; everything else it
-# prints, a failing `@test` included, reaches the log.
-const SIM_STAGE_NOISE = r"^(Initializing|Shutting down|Moving|Getting|Stopping|Setting) stage\b.*\.\.\.$"
-function without_stage_noise(f)
-    path, io = mktemp()
-    try
-        return redirect_stdout(f, io)
-    finally
-        close(io)
-        for line in eachline(path)
-            occursin(SIM_STAGE_NOISE, line) || println(line)
-        end
-        rm(path; force = true)
-    end
-end
-
 const SKILL_CHECKS_PRELUDE = """
 using Test, MicroscopeControl
 import GLMakie
@@ -331,7 +315,7 @@ function run_skill_example(name, fences; prelude = "", checks = "")
                 line = ex.line - b.line + 1
                 continue
             end
-            val = without_stage_noise(() -> Core.eval(m, ex))
+            val = Core.eval(m, ex)
             push!(values, (line, val))
             Core.eval(m, :(push!(block_values, $(QuoteNode(val)))))
         end
@@ -349,7 +333,7 @@ function run_skill_example(name, fences; prelude = "", checks = "")
     isdefined(m, :MC) || Core.eval(m, :(const MC = MicroscopeControl))
     isempty(checks) || for ex in Meta.parseall(checks; filename = "$name checks").args
         ex isa LineNumberNode && continue
-        without_stage_noise(() -> Core.eval(m, ex))
+        Core.eval(m, ex)
     end
     return m
 end
@@ -751,7 +735,7 @@ end
         @test missing_field(err, T, :stagelabel)                                       # the unguarded stagelabel read
         GLMakie.closeall()
     end
-    stage = SimStage3d()                         # the checks run with only the Sim stages' status lines dropped
+    stage = SimStage3d()
     move(stage, 1.0, 2.0, 3.0)
     @test getposition(stage) == 3.0                                                    # a scalar, the last assignment
     @test (stage.real_x, stage.real_y, stage.real_z) == (1.0, 2.0, 3.0)
