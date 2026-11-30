@@ -1215,10 +1215,11 @@ const GOOD_ARG_TYPES = Any[Bool, Int, Float64, String, Symbol, Tuple{Float64,Flo
         notify(g.go)
         @test fetch(jt) isa AG.Aborted && AG.running_command(s5) === nothing
         unlatch!(s5)
-        # its final admission check, which holds this test point, runs inside its deferred region (inside the layer's
-        # steps, so not inside an interruptible one): an interrupt that arrives there is held until the abort has taken
-        # its step and recorded it. A real SIGINT at the same point is checked in the child process; both fail wherever
-        # the check is moved or interrupts are reopened around it
+        # its final admission check runs inside its deferred region, inside the layer's steps and not inside an
+        # interruptible one. The child process guards this on Unix, and more strictly: a real SIGINT immediately before
+        # the check's STOP read must stay deferred until the region ends. This check is the fallback where the child
+        # is skipped (not Unix); it reads the reentry flag, so it misses interrupts reopened by `reenable_sigint` or
+        # raw sigatomic calls, which the child catches
         jt, g = held_job!(r5, s5, :scan; n=1000)
         n = nevents(s5)
         inside = Bool[]
@@ -1332,14 +1333,17 @@ const GOOD_ARG_TYPES = Any[Bool, Int, Float64, String, Symbol, Tuple{Float64,Flo
         @test fetch(spawned[]) == (0.0, 0.0)
         # the per-task flag's write, which holds this test point just after it, is covered by a finally sure to restore
         # it: a forced interrupt there (stood in for, in a task of its own) leaves the task unmarked, at the write that
-        # opens the layer's steps, and at the one that opens the execute, where the steps around it still see the flag
-        # as they unwind
+        # opens the layer's steps, and at the first write that clears the flag (the one that opens the execute), where
+        # the steps around it still see the flag as they unwind. One point after the write cannot see a restore made
+        # conditional on something set between the write and the point, or an extra write outside the helper before
+        # the try; the committed statement-boundary sweep owed by the next pull request closes that class
         e, inside = at_point(:flag_set, () -> throw(InterruptException())) do
             fetch(@async (caught(() -> Base.invokelatest(AG.run_command, sys, :peek)), AG._in_layer_step()))
         end
         @test e isa InterruptException && !inside
-        hits, seen = Ref(0), Bool[]
-        @eval AG _test_point(s::Symbol) = (s === :flag_set && ($hits[] += 1) == 2 && throw(InterruptException());
+        cleared, seen = Ref(false), Bool[]
+        @eval AG _test_point(s::Symbol) = (s === :flag_set && !_in_layer_step() && !$cleared[] &&
+                                           ($cleared[] = true; throw(InterruptException()));
                                            s === :moved && push!($seen, _in_layer_step()); nothing)
         n = nevents(sys)
         e, inside = try
@@ -1347,7 +1351,8 @@ const GOOD_ARG_TYPES = Any[Bool, Int, Float64, String, Symbol, Tuple{Float64,Flo
         finally
             @eval AG @inline _test_point(::Symbol) = nothing
         end
-        @test e isa InterruptException && seen == [true] && !inside && kinds_after(sys, n) == [:command_failed]
+        @test cleared[] && e isa InterruptException && seen == [true] && !inside &&
+              kinds_after(sys, n) == [:command_failed]
         @test AG.run_command(sys, :peek) == (0.0, 0.0)
         MicroscopeControl.shutdown(sys)
     end
@@ -1839,7 +1844,7 @@ const GOOD_ARG_TYPES = Any[Bool, Int, Float64, String, Symbol, Tuple{Float64,Flo
               "the plan of :laser_on changed since it was confirmed; now: light on at 5 mW [emits]"
         @test msg(AG.ConfirmationMismatch(:laser_on, r, q)) == "the confirmation is for :move with $(r.args), not this call to :laser_on"
         @test msg(AG.CommandBusy(:move, :scan)) == "command :move refused: busy running :scan"
-        @test msg(AG.AbortInFlight(:nudge, :scan)) == "command :nudge refused: the on_abort of an abort of :scan has not returned"
+        @test msg(AG.AbortInFlight(:nudge, :scan)) == "command :nudge refused: an abort of :scan has not finished (its on_abort or its reports)"
         @test msg(AG.ReentryRefused(:laser_on)) == "run_command(:laser_on) refused: called from inside the layer's own steps (make_safe!, or a report of the event log); call the instrument's drivers directly"
         @test msg(AG.Aborted()) == "aborted"
         @test msg(AG.Stopped(:scan)) == "command :scan refused: STOP is latched; a person clears it with clear_stop!"

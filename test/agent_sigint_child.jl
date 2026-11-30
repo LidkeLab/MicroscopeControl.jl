@@ -1,6 +1,8 @@
 # Run by agent_commands.jl in a child Julia process, so that this process's signal setting and any late signal stay
 # here: real SIGINTs sent to this process at each point of a serialized command's end, on simulated devices. It prints
 # one line per check, `CHECK<TAB><label><TAB>true|false`, and `DONE` once every check has run. Unix only (`kill`).
+# Nothing in a check yields unless the check says so, so a deferred interrupt is delivered in the caller's task; the
+# general rule is the API page's "Where an interrupt lands".
 
 using MicroscopeControl
 
@@ -251,24 +253,26 @@ function main()
         e isa InterruptException && kinds_after(sys, n) == [:command_failed] && sys.stage.real_x == x0)
 
     cooldown()
-    # a SIGINT as the layer's :abort passes its final admission check, with a command held: the check runs inside the
-    # abort's deferred region, so the abort still arms the command's abort and records it, and the interrupt reaches
-    # the caller after the abort's records (with the default on_abort, after its success record); the command stops
+    # a SIGINT sent immediately before the layer's :abort reads the STOP latch in its final admission check (its second
+    # STOP check: the first comes before any confirmation), with a command held. With the default on_abort nothing
+    # reopens interrupts in the abort's deferred region, so the signal stays pending until the region ends: the abort
+    # arms the command's abort and records its arrival and its end before the interrupt arrives. Interrupts reopened
+    # anywhere from the read to the region's end deliver it early, with no record, and fail these checks
     AG.register_abort_command!(t)
-    once = Ref(true)
-    MOVED_HOOK[] = () -> once[] && (once[] = false; sigint(); spin(0.3))
-    @eval AG _test_point(s::Symbol) = (s === :abort_admitted && Main.MOVED_HOOK[](); nothing)
     g = AF.hold!(sys)
     job = AG.start_job!(r, :scan, () -> caught(() -> Base.invokelatest(AG.run_command, sys, :scan; n=1000)))
     wait(g.reached)
+    reads = Ref(0)
+    MOVED_HOOK[] = () -> (reads[] += 1) == 2 && (sigint(); spin(0.3))
+    @eval AG _test_point(s::Symbol) = (s === :stop_read && Main.MOVED_HOOK[](); nothing)
     n = nevents(sys)
     e = caught(() -> Base.invokelatest(AG.run_command, sys, :abort))
     @eval AG _test_point(::Symbol) = nothing
-    check("a SIGINT at the abort's admission: InterruptException, after the abort armed and recorded",
-        e isa InterruptException && AG.running_command(sys) === :scan &&
+    check("a SIGINT at the abort's final STOP read: InterruptException, after the abort armed and recorded",
+        reads[] == 2 && e isa InterruptException && AG.running_command(sys) === :scan &&
         kinds_after(sys, n) == [:abort_requested, :command_done] && AG.event_log(sys).events[n+1].message == "scan")
     notify(g.go)
-    check("a SIGINT at the abort's admission: the command stops, its slot is freed, STOP clear",
+    check("a SIGINT at the abort's final STOP read: the command stops, its slot is freed, STOP clear",
         fetch(job) isa AG.Aborted && free(sys) && !AF.stopped(sys))
     AF.release!(sys)
 
