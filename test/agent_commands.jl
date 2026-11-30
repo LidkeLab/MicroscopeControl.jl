@@ -154,6 +154,58 @@ function at_point(f, step::Symbol, act)
     end
 end
 
+# Structural checks of the layer's source: what a step sits inside, read from the parsed code rather than its text, so
+# they match on function names and the flag's key only, never on local names, comments or layout.
+"The parsed definition of the layer's function `name` in src/agent/commands.jl."
+function layer_definition(name::Symbol)
+    src = read(joinpath(pkgdir(MicroscopeControl), "src", "agent", "commands.jl"), String)
+    defname(x) = x isa Expr && x.head in (:where, :(::)) ? defname(x.args[1]) :
+                 x isa Expr && x.head === :call ? x.args[1] : nothing
+    found = Expr[]
+    walk(x) = x isa Expr &&
+        (x.head === :function && defname(x.args[1]) === name ? push!(found, x) : foreach(walk, x.args))
+    walk(Meta.parseall(src))
+    length(found) == 1 || error("expected one definition of $name, found $(length(found))")
+    return found[1]
+end
+"Each subexpression of `ex` for which `pred` holds, with the expressions that enclose it, outermost first."
+function enclosed(pred, ex, chain=Expr[], out=Tuple{Expr,Vector{Expr}}[])
+    ex isa Expr || return out
+    pred(ex) && push!(out, (ex, copy(chain)))
+    push!(chain, ex)
+    foreach(a -> enclosed(pred, a, chain, out), ex.args)
+    pop!(chain)
+    return out
+end
+"Whether `ex` calls a function named `names` (qualified or not), directly or with a `do` block."
+function calls_named(ex, names...)
+    ex isa Expr || return false
+    ex.head === :do && return calls_named(ex.args[1], names...)
+    ex.head === :call || return false
+    f = ex.args[1]
+    f isa Expr && f.head === :. && (f = f.args[end]; f isa QuoteNode && (f = f.value))
+    return f in names
+end
+"Whether `node` (enclosed by `chain`) lies in the body of the function passed to `_deferred`, and inside no call that
+reopens interrupts."
+function in_deferred_region(node, chain)
+    i = findfirst(a -> calls_named(a, :_deferred), chain)
+    (i === nothing || i == length(chain)) && return false
+    body = chain[i+1]
+    return body === chain[i].args[2] && body.head in (:->, :function) &&
+           !any(a -> calls_named(a, :_interruptible, :reenable_sigint), chain)
+end
+"The innermost `try` enclosing `node`, and the part it is in: `:try` (the protected block), `:finally` or `:other`."
+function innermost_try(node, chain)
+    for i in length(chain):-1:1
+        t = chain[i]
+        t.head === :try || continue
+        child = i == length(chain) ? node : chain[i+1]
+        return (t, child === t.args[1] ? :try : length(t.args) >= 4 && child === t.args[4] ? :finally : :other)
+    end
+    return (nothing, :none)
+end
+
 "Run `f()` with `sys`'s event log teed to a stream every write to fails, and `logger` as the logger."
 function with_failing_tee(f, sys, logger)
     log = AG.event_log(sys)
@@ -1227,14 +1279,11 @@ const GOOD_ARG_TYPES = Any[Bool, Int, Float64, String, Symbol, Tuple{Float64,Flo
         @test got === :scan && inside == [true] && kinds_after(s5, n) == [:abort_requested, :command_done]
         notify(g.go)
         @test fetch(jt) isa AG.Aborted && AG.running_command(s5) === nothing && !AF.stopped(s5)
-        # ... and that check itself, not only the test point beside it, lies in the region, before the step that arms
-        # the abort: held in the source, since no task can run between them
-        src = read(joinpath(pkgdir(MicroscopeControl), "src", "agent", "commands.jl"), String)
-        ab = src[findfirst("function _run_layer_abort(", src).start:end]
-        ab = ab[1:findfirst("\nend\n", ab).stop]
-        region, stopread, arm = findfirst("return _deferred() do", ab), findfirst("_check_stopped(", ab),
-                                findfirst("@atomic core.run step nothing", ab)
-        @test all(!isnothing, (region, stopread, arm)) && region.stop < stopread.start && stopread.stop < arm.start
+        # ... and that check itself, not only the test point beside it, lies in the region: in the parsed code, every
+        # STOP check of the :abort sits in the body of the function passed to _deferred, inside no call that reopens
+        # interrupts
+        checks = enclosed(e -> calls_named(e, :_check_stopped), layer_definition(:_run_layer_abort))
+        @test !isempty(checks) && all(nc -> in_deferred_region(nc...), checks)
         MicroscopeControl.shutdown(s5)
         MicroscopeControl.shutdown(sys)
     end
@@ -1355,15 +1404,15 @@ const GOOD_ARG_TYPES = Any[Bool, Int, Float64, String, Symbol, Tuple{Float64,Flo
         end
         @test e isa InterruptException && seen == [true] && !inside && kinds_after(sys, n) == [:command_failed]
         @test AG.run_command(sys, :peek) == (0.0, 0.0)
-        # ... and the set itself, not only the test point beside it, lies inside that try, before its finally restores
-        # the flag: held in the source
-        src = read(joinpath(pkgdir(MicroscopeControl), "src", "agent", "commands.jl"), String)
-        ls = src[findfirst("function _layer_step(", src).start:end]
-        ls = ls[1:findfirst("\nend\n", ls).stop]
-        opened, set, fin, restore = findfirst("    try\n", ls), findfirst("tls[_LAYER_STEP] = inside", ls),
-                                    findfirst("    finally\n", ls), findfirst("tls[_LAYER_STEP] = was", ls)
-        @test all(!isnothing, (opened, set, fin, restore)) && opened.stop < set.start && set.stop < fin.start &&
-              fin.stop < restore.start
+        # ... and the set itself, not only the test point beside it, lies inside that try: in the parsed code, the one
+        # assignment to the flag's key in a finally is the restore, and every other assignment to it sits in the
+        # protected block of that same try, in no other try
+        isflag(e) = e.head === :(=) && e.args[1] isa Expr && e.args[1].head === :ref &&
+                    e.args[1].args[end] === :_LAYER_STEP
+        places = [innermost_try(node, chain) for (node, chain) in enclosed(isflag, layer_definition(:_layer_step))]
+        restores = filter(p -> p[2] === :finally, places)
+        sets = filter(p -> p[2] !== :finally, places)
+        @test length(restores) == 1 && !isempty(sets) && all(p -> p[1] === restores[1][1] && p[2] === :try, sets)
         MicroscopeControl.shutdown(sys)
     end
 
