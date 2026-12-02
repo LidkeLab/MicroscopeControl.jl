@@ -65,13 +65,14 @@ Pixels are decoded here, not through `atutility`: `Mono16` and `Mono12` frames (
 dropped. Other encodings throw, naming the encoding. Metadata is off and binning is 1 x 1.
 
 The driver starts no task, and its waits do not sit in the library: a wait calls `AT_WaitBuffer` with a timeout of zero,
-which returns at once, and `sleep`s, so a Ctrl-C lands in the caller's own code. Every wait has a deadline. `AT_Command`
-(the start and the stop) does block until the camera has done the action (the SDK3 manual, 2.3.7), and the driver cannot
-interrupt it. A camera is in one phase,
-`:closed`, `:idle`, `:acquiring`, `:unknown` (a stop was not confirmed) or `:half_open` (`initialize` has not completed:
-it is under way, or it failed or was interrupted and the camera could not be closed), and `is_running` is true exactly in
-`:acquiring` and `:unknown`. A start is allowed only from `:idle`; an `:unknown` camera refuses until `abort` confirms a
-stop; a `:half_open` camera was never set up and accepts only `shutdown`, which closes what it holds.
+which returns at once, and `sleep`s, releasing the camera's lock between polls, so an `abort` from another task runs
+while a `capture` waits. Every wait has a deadline. `AT_Command` (the start and the stop) does block until the camera
+has done the action (the SDK3 manual, 2.3.7). A camera is in one phase, `:closed`, `:idle` or `:acquiring`, and
+`is_running` is true exactly in `:acquiring`. A start is allowed only from `:idle`.
+
+The driver checks every library return code and throws an error naming the call and its code, and cleans up after a
+failure with an ordinary `try`/`finally`; the error thrown is the first one. It does not make a camera safe against an
+interrupt: a Ctrl-C may leave the camera in any state, and stopping it (`abort`, `shutdown`) is the caller's.
 
 `[limitation]` This version has `capture`, `abort` and the three setters. `live`, `sequence`, `getdata` and
 `getlastframe` throw, making no library call.
@@ -98,12 +99,11 @@ mutable struct AndorSDK3Camera <: Camera
     layout::FrameLayout
     # driver state
     handle::Cint                            # AT_H; AT_HANDLE_UNINITIALISED (-1) when closed
-    phase::Symbol                           # :closed, :idle, :acquiring, :unknown or :half_open
-    is_running::Bool                        # true exactly in :acquiring and :unknown (`set_phase!`)
+    phase::Symbol                           # :closed, :idle or :acquiring
+    is_running::Bool                        # true exactly in :acquiring (`set_phase!`)
     acquisition_id::Int                     # a waiting call notices that a stop or a new start replaced its acquisition
-    buffers::Vector{Vector{UInt8}}          # the library holds pointers into these until a flush succeeds
+    buffers::Vector{Vector{UInt8}}          # the library holds pointers into these until a flush or a close succeeds
     queued::Set{Ptr{UInt8}}                 # the addresses queued and not yet returned
-    last_error::Union{Nothing,Exception}    # a cleanup failure that could not be thrown
     library_held::Bool                      # this camera holds a count of the library
     lock::ReentrantLock                     # every library call on this camera is made under it
 
@@ -138,7 +138,7 @@ mutable struct AndorSDK3Camera <: Camera
                    SINGLE_FRAME,
                    CameraFormat(0, 0, 0.0, NaN, "SCMOS"), Dict{String,String}(), Dict{String,Pair{String,Any}}(),
                    NaN, NaN, FrameLayout(0, 0, 0, 0, ""),
-                   AT_HANDLE_UNINITIALISED, :closed, false, 0, Vector{UInt8}[], Set{Ptr{UInt8}}(), nothing, false,
+                   AT_HANDLE_UNINITIALISED, :closed, false, 0, Vector{UInt8}[], Set{Ptr{UInt8}}(), false,
                    ReentrantLock())
     end
 end

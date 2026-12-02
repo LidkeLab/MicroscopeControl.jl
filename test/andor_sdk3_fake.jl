@@ -22,10 +22,10 @@
 # refuses (misaligned, code 16; wrong size, code 15). Every test asserts `violations(fake)` is what it expects.
 #
 # It can inject any return code for any call (optionally only for one feature or one call number, once or
-# always), an exception from inside any call (how an interrupt inside the library is simulated), a hook run before
-# each call and one run after the effect of AT_InitialiseLibrary, AT_FinaliseLibrary, AT_Open and AT_Close (where a
-# real SIGINT is sent in `test/andor_sdk3_sigint_child.jl`), a camera that never delivers, an address that was never
-# queued, a buffer returned shorter than it was queued, a row length that does not fit the width, a camera that still reports acquiring after the stop, a
+# always), an exception from inside any call, a hook run before
+# each call and one run after the effect of AT_InitialiseLibrary, AT_FinaliseLibrary, AT_Open and AT_Close (where a test runs
+# another task between a call's effect and its return), a camera that never delivers, an address that was never
+# queued, a buffer returned shorter than it was queued, a row length that does not fit the width, a
 # camera that answers `AcquisitionStop` with an error when it is not acquiring (`idle_stop_code`), a camera that
 # refuses `AcquisitionStart` until the finished acquisition was stopped (`needs_stop`), and another program holding
 # a camera. As a binding it also answers what the driver checks before it uses a library: its word size, its scratch
@@ -74,7 +74,6 @@ mutable struct FakeCamera
     stride_granularity::Int                   # bytes a row is padded up to
     open_code::Int                            # nonzero: AT_Open answers this (another program holds the camera)
     never_deliver::Bool
-    stuck_acquiring::Bool                     # CameraAcquiring reads true whatever the camera was told
     bogus_address::Bool                       # AT_WaitBuffer returns an address that was never queued
     bogus::Vector{UInt8}
     idle_stop_code::Int                       # what AcquisitionStop answers when the camera is not acquiring
@@ -189,7 +188,7 @@ function zyla_camera(; serial = "TEST-0001", width = 60, height = 40, granularit
         "AcquisitionStop" => feature_command(),
         "SoftwareTrigger" => feature_command(),
     )
-    return FakeCamera(:zyla, features, false, 0, false, [], [], 0, 0, granularity, 0, false, false, false, UInt8[],
+    return FakeCamera(:zyla, features, false, 0, false, [], [], 0, 0, granularity, 0, false, false, UInt8[],
                       0, false, false, 0, 0)
 end
 
@@ -223,7 +222,7 @@ function simcam_camera(; serial = "SIM-0001", width = 48, height = 36)
         "AcquisitionStart" => feature_command(),
         "AcquisitionStop" => feature_command(),
     )
-    return FakeCamera(:simcam, features, false, 0, false, [], [], 0, 0, 1, 0, false, false, false, UInt8[],
+    return FakeCamera(:simcam, features, false, 0, false, [], [], 0, 0, 1, 0, false, false, UInt8[],
                       0, false, false, 0, 0)
 end
 
@@ -244,7 +243,7 @@ image_size(c::FakeCamera) =
 function current_value(c::FakeCamera, name::String)
     name == "ImageSizeBytes" && return image_size(c)
     name == "AOIStride" && return row_stride(c)
-    name == "CameraAcquiring" && return c.acquiring || c.stuck_acquiring
+    name == "CameraAcquiring" && return c.acquiring
     return fval(c, name)
 end
 

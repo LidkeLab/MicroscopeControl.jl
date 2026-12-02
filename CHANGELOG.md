@@ -35,25 +35,26 @@ source, not observed. Hardware checks are owed at each instrument's repin.
   and in `setfeature!`. Every start sends every setting; the request (`exposure_time`) and the report
   (`exposure_time_actual`, read after the last setting) are separate fields. A frame is `(height, width)`, `[y, x]`,
   converted once with `rowmajor_to_yx`, the camera's row padding dropped; `Mono16` and `Mono12` are decoded, any other
-  encoding throws. The driver starts no task and polls for a frame with a timeout of zero and `sleep`, with a deadline
-  fixed before the start (`AT_Command`, the start and the stop, still blocks until the camera has done it). Any
-  failure, deadline or interrupt runs one confirmed stop (`AcquisitionStop`, `AT_Flush`, then `CameraAcquiring` must
-  read false, as Andor's own examples do) that leaves the camera `:idle`, or `:unknown` (it then refuses to start until
-  `abort` succeeds). The library and the handles open in it are counted for the whole process, under one lock: a
-  failed close or finalize leaves the handle or the library recorded for the next `shutdown` to retry (a camera whose
-  `initialize` has not completed, or failed and could not be closed, is `:half_open` and accepts only `shutdown`), each
-  ownership transfer is safe against Ctrl-C, and the driver writes no log message: a failure that comes with a thrown
-  error (a failed undoing, a failed stop, an interrupt that arrives with a library error) travels in Julia's exception
-  stack beneath it (`current_exceptions()`), and a probe that could not be closed is in `AndorSDK3.list_cameras`' rows
-  and in `export_state`'s `probes_not_closed`, with every distinct error its close gave. `shutdown` from another task while `capture` waits makes `capture` throw without touching the
-  closed camera. `live`, `sequence`, `getdata` and `getlastframe` throw in this version. The library is
+  encoding throws. The driver starts no task and polls for a frame with a timeout of zero and `sleep`, releasing the
+  camera's lock between polls (so `abort` from another task runs while `capture` waits), with a deadline fixed before
+  the start (`AT_Command`, the start and the stop, still blocks until the camera has done it). After the frame is read,
+  and after any failure or the deadline, the acquisition is stopped (`AcquisitionStop`, then `AT_Flush`, as Andor's
+  own examples do); a failure of that stop is thrown, except that after another failure it does not replace the first
+  error. The library is counted for the whole process under one lock (`AT_InitialiseLibrary` for the first holder,
+  `AT_FinaliseLibrary` when the last gives it back), as are the indexes this process has open, so a listing or a
+  serial search never opens an index that a camera in the process holds. `shutdown` attempts every step (stop, close,
+  give back the library), throws the first failure, and leaves the camera `:closed` either way. `shutdown` from
+  another task while `capture` waits makes `capture` throw without touching the closed camera. The driver checks
+  every library return code and cleans up with ordinary `try`/`finally`; it enforces no safety of its own: a Ctrl-C
+  may leave the camera in any state, and stopping it is left to the system around the package. `live`, `sequence`,
+  `getdata` and `getlastframe` throw in this version. The library is
   `Libraries.libatcore`, overridden by `MICROSCOPECONTROL_LIBATCORE` (default: `libatcore.so` on Linux,
   `C:\Program Files\Andor SDK3\atcore.dll` on Windows); a 32-bit Julia is refused. On Linux every operation that may open an
   index first checks Andor's scratch files in `/tmp` (names beginning `atdebug`, `atdev`, `patternout` or
   `andor_pat_temp_`): SDK3 3.15.30175 crashes the process inside `AT_Open` when one belongs to another account
   (`fs.protected_regular=2`), so the driver throws, naming each file and its owner, instead. Ran against a recording
-  fake of `atcore` only (`test/andor_sdk3_fake.jl`, with a child process that sends real SIGINTs); no Andor library or
-  camera was used. A hardware check is owed at the instrument's repin.
+  fake of `atcore` only (`test/andor_sdk3_fake.jl`); no Andor library or camera was used. A hardware check is owed at
+  the instrument's repin.
 - Stage exports include `position_fresh::Bool`: true when this export read every exported axis successfully
   (always true for simulated stages); false when falling back to the last-read position.
 - `lights_off(lights)` and `lights_off(l1, l2, ...)` attempt every light even
