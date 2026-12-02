@@ -30,18 +30,26 @@ source, not observed. Hardware checks are owed at each instrument's repin.
   by serial number in `initialize` (the constructor is pure), with `capture`, `abort`, `setexposuretime!`, `setroi!`,
   `settriggermode!`, `export_state`, the shared control panel, and the module functions `AndorSDK3.list_cameras`,
   `AndorSDK3.sensor_temperature`, `AndorSDK3.getfeature` and `AndorSDK3.setfeature!` (not exported). Camera settings
-  beyond these are an ordered list of `features` (`"Name" => value`) sent at `initialize` and read back. Every start
-  sends every setting; the request (`exposure_time`) and the report (`exposure_time_actual`) are separate fields. A
-  frame is `(height, width)`, `[y, x]`, converted once with `rowmajor_to_yx`, the camera's row padding dropped; `Mono16`
-  and `Mono12` are decoded, any other encoding throws. No library call blocks and the driver starts no task: a wait polls
-  and sleeps, every wait has a deadline, and any failure or interrupt runs one confirmed stop that leaves the camera
-  `:idle`, or `:unknown` (it then refuses to start until `abort` succeeds). `live`, `sequence`, `getdata` and
-  `getlastframe` throw in this version. The library is `Libraries.libatcore`, overridden by
-  `MICROSCOPECONTROL_LIBATCORE` (default: `libatcore.so` on Linux, `C:\Program Files\Andor SDK3\atcore.dll` on Windows).
-  On Linux `initialize` first checks Andor's fixed-name scratch files in `/tmp` (`atdebug.log` and six more): SDK3
-  3.15.30175 crashes the process inside `AT_Open` when one belongs to another account (`fs.protected_regular=2`), so the
-  driver throws, naming each file and its owner, instead. Ran against a recording fake of `atcore` only
-  (`test/andor_sdk3_fake.jl`); no Andor library or camera was used. A hardware check is owed at the instrument's repin.
+  beyond these are an ordered list of `features` (`"Name" => value`) sent at `initialize` and read back; the features
+  the driver sets itself (the area of interest and binning, exposure, trigger and cycle settings) are refused there
+  and in `setfeature!`. Every start sends every setting; the request (`exposure_time`) and the report
+  (`exposure_time_actual`, read after the last setting) are separate fields. A frame is `(height, width)`, `[y, x]`,
+  converted once with `rowmajor_to_yx`, the camera's row padding dropped; `Mono16` and `Mono12` are decoded, any other
+  encoding throws. The driver starts no task and polls for a frame with a timeout of zero and `sleep`, with a deadline
+  fixed before the start (`AT_Command`, the start and the stop, still blocks until the camera has done it). Any
+  failure, deadline or interrupt runs one confirmed stop (`AcquisitionStop`, `AT_Flush`, then `CameraAcquiring` must
+  read false, as Andor's own examples do) that leaves the camera `:idle`, or `:unknown` (it then refuses to start until
+  `abort` succeeds). The library and the handles open in it are counted for the whole process: a failed close or
+  finalize leaves the handle or the library recorded for the next `shutdown` to retry, and each ownership transfer is
+  safe against Ctrl-C. `shutdown` from another task while `capture` waits makes `capture` throw without touching the
+  closed camera. `live`, `sequence`, `getdata` and `getlastframe` throw in this version. The library is
+  `Libraries.libatcore`, overridden by `MICROSCOPECONTROL_LIBATCORE` (default: `libatcore.so` on Linux,
+  `C:\Program Files\Andor SDK3\atcore.dll` on Windows); a 32-bit Julia is refused. On Linux every operation that may open an
+  index first checks Andor's scratch files in `/tmp` (names beginning `atdebug`, `atdev`, `patternout` or
+  `andor_pat_temp_`): SDK3 3.15.30175 crashes the process inside `AT_Open` when one belongs to another account
+  (`fs.protected_regular=2`), so the driver throws, naming each file and its owner, instead. Ran against a recording
+  fake of `atcore` only (`test/andor_sdk3_fake.jl`, with a child process that sends real SIGINTs); no Andor library or
+  camera was used. A hardware check is owed at the instrument's repin.
 - Stage exports include `position_fresh::Bool`: true when this export read every exported axis successfully
   (always true for simulated stages); false when falling back to the last-read position.
 - `lights_off(lights)` and `lights_off(l1, l2, ...)` attempt every light even

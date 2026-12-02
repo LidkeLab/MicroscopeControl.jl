@@ -19,6 +19,7 @@ const AT_ERROR_NAMES = Dict{Int,String}(
     36 => "AT_ERR_NULL_PTRSIZE", 37 => "AT_ERR_NOMEMORY", 38 => "AT_ERR_DEVICEINUSE", 39 => "AT_ERR_DEVICENOTFOUND",
     100 => "AT_ERR_HARDWARE_OVERFLOW")
 const AT_ERR_TIMEDOUT = 13
+const AT_ERR_DEVICEINUSE = 38
 
 """
     AndorSDK3.AndorSDK3Error(call, feature, code, name)
@@ -159,7 +160,8 @@ function get_string_max_length(sdk::SDK3Binding, handle::Integer, feature::Abstr
     return Int(out[])
 end
 function get_string(sdk::SDK3Binding, handle::Integer, feature::AbstractString)
-    n = max(get_string_max_length(sdk, handle, feature), 1)
+    # the manual does not say whether the maximum length counts the terminating NUL (M3 p.29): one more costs nothing
+    n = max(get_string_max_length(sdk, handle, feature), 1) + 1
     buffer = zeros(Cwchar_t, n)
     check(AT_GetString(sdk, handle, feature, buffer, n), "AT_GetString", feature)
     return from_wide(buffer)

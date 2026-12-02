@@ -833,7 +833,7 @@ end
 end
 @testset "testing: a stub that logs and returns, and the cameras' panel fields" begin
     @test_logs (:error, r"STOP MOTION NOT IMPLEMENTED") @test stopmotion(MCLStage()) === nothing
-    for T in (DCAM4Camera, SimCamera, ThorCamCSCCamera, ThorcamDCXCamera)
+    for T in (DCAM4Camera, SimCamera, ThorCamCSCCamera, ThorcamDCXCamera, AndorSDK3Camera)
         for f in (:unique_id, :exposure_time, :roi, :capture_mode, :trigger_mode, :sequence_length, :is_running)
             @test hasfield(T, f)
         end

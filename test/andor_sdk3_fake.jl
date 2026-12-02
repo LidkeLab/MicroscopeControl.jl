@@ -23,8 +23,13 @@
 #
 # It can inject any return code for any call (optionally only for one feature or one call number, once or
 # always), an exception from inside any call (how an interrupt inside the library is simulated), a hook run before
-# each call, a camera that never delivers, an address that was never queued, a camera that still reports acquiring
-# after the stop, and another program holding a camera.
+# each call and one run after the effect of AT_InitialiseLibrary, AT_FinaliseLibrary, AT_Open and AT_Close (where a
+# real SIGINT is sent in `test/andor_sdk3_sigint_child.jl`), a camera that never delivers, an address that was never
+# queued, a buffer returned shorter than it was queued, a row length that does not fit the width, a camera that still reports acquiring after the stop, a
+# camera that answers `AcquisitionStop` with an error when it is not acquiring (`idle_stop_code`), a camera that
+# refuses `AcquisitionStart` until the finished acquisition was stopped (`needs_stop`), and another program holding
+# a camera. As a binding it also answers what the driver checks before it uses a library: its word size, its scratch
+# folder and the uid that owns the process (`bits`, `scratch`, `uid`).
 module AndorSDK3Fake
 
 using MicroscopeControl
@@ -69,6 +74,11 @@ mutable struct FakeCamera
     stuck_acquiring::Bool                     # CameraAcquiring reads true whatever the camera was told
     bogus_address::Bool                       # AT_WaitBuffer returns an address that was never queued
     bogus::Vector{UInt8}
+    idle_stop_code::Int                       # what AcquisitionStop answers when the camera is not acquiring
+    needs_stop::Bool                          # AcquisitionStart is refused until a finished acquisition was stopped
+    armed::Bool                               # started and not yet stopped, even if a fixed cycle has ended by itself
+    short_return::Int                         # AT_WaitBuffer reports this many bytes fewer than were queued
+    stride_override::Int                      # nonzero: the row length in bytes, whatever the width needs
 end
 
 struct Call
@@ -86,6 +96,7 @@ mutable struct Injection
     code::Cint
     exception::Union{Nothing,Exception}
     remaining::Int                            # -1: always
+    skip::Int                                 # matching calls let through before the injection starts
 end
 
 mutable struct FakeAtCore <: AS.SDK3Binding
@@ -98,13 +109,17 @@ mutable struct FakeAtCore <: AS.SDK3Binding
     next_handle::Int
     polls_before_frame::Int
     system::Dict{String,Feature}
+    after_hook::Union{Nothing,Function}       # run after the effect of the four lifecycle calls, before they return
+    scratch::Union{Nothing,String}            # the folder the driver checks for another account's files
+    uid::Int                                  # the account this "process" runs as
+    bits::Int                                 # the word size this "Julia" has
 end
 
 function FakeAtCore(cameras::FakeCamera...; polls_before_frame = 1)
     system = Dict("DeviceCount" => feature_int(length(cameras); ro = true),
                   "SoftwareVersion" => feature_string("3.15.fake"))
     return FakeAtCore(collect(FakeCamera, cameras), false, Call[], String[], Injection[], nothing, 100,
-                      polls_before_frame, system)
+                      polls_before_frame, system, nothing, nothing, 1000, 64)
 end
 
 violations(f::FakeAtCore) = copy(f.violations)
@@ -113,8 +128,8 @@ callnames(f::FakeAtCore) = Symbol[c.name for c in f.calls]
 queued_count(c::FakeCamera) = length(c.input) + length(c.output)
 
 function inject!(f::FakeAtCore; call = nothing, feature = nothing, nth = nothing, code = 0, exception = nothing,
-                 times = 1)
-    push!(f.injections, Injection(call, feature, nth, Cint(code), exception, times))
+                 times = 1, skip = 0)
+    push!(f.injections, Injection(call, feature, nth, Cint(code), exception, times, skip))
     return nothing
 end
 clear_injections!(f::FakeAtCore) = empty!(f.injections)
@@ -125,7 +140,7 @@ function zyla_camera(; serial = "TEST-0001", width = 60, height = 40, granularit
     features = Dict{String,Feature}(
         "CameraModel" => feature_string("ZYLA-4.2P-USB3"),
         "SerialNumber" => feature_string(serial),
-        "FirmwareVersion" => feature_string("15.8.12.0"),
+        "FirmwareVersion" => feature_string("1.2.3.4"),
         "InterfaceType" => feature_string("USB3"),
         "SensorWidth" => feature_int(width; ro = true),
         "SensorHeight" => feature_int(height; ro = true),
@@ -167,7 +182,8 @@ function zyla_camera(; serial = "TEST-0001", width = 60, height = 40, granularit
         "AcquisitionStop" => feature_command(),
         "SoftwareTrigger" => feature_command(),
     )
-    return FakeCamera(:zyla, features, false, 0, false, [], [], 0, 0, granularity, 0, false, false, false, UInt8[])
+    return FakeCamera(:zyla, features, false, 0, false, [], [], 0, 0, granularity, 0, false, false, false, UInt8[],
+                      0, false, false, 0, 0)
 end
 
 # A camera of the Simcam profile: only the features of Andor's Simcam Feature Reference, no row padding.
@@ -200,7 +216,8 @@ function simcam_camera(; serial = "SIM-0001", width = 48, height = 36)
         "AcquisitionStart" => feature_command(),
         "AcquisitionStop" => feature_command(),
     )
-    return FakeCamera(:simcam, features, false, 0, false, [], [], 0, 0, 1, 0, false, false, false, UInt8[])
+    return FakeCamera(:simcam, features, false, 0, false, [], [], 0, 0, 1, 0, false, false, false, UInt8[],
+                      0, false, false, 0, 0)
 end
 
 # --- derived values and the frame source -------------------------------------------------------------------------
@@ -209,6 +226,7 @@ const BYTES_PER_PIXEL = Dict("Mono8" => 1.0, "Mono12" => 2.0, "Mono16" => 2.0, "
 fval(c::FakeCamera, name) = c.features[name].value
 
 function row_stride(c::FakeCamera)
+    c.stride_override > 0 && return c.stride_override
     row = ceil(Int, fval(c, "AOIWidth") * BYTES_PER_PIXEL[fval(c, "PixelEncoding")])
     return cld(row, c.stride_granularity) * c.stride_granularity
 end
@@ -284,6 +302,7 @@ function enter!(f::FakeAtCore, name::Symbol, handle = 0, feature = "", value = n
     for inj in f.injections
         inj.remaining == 0 && continue
         matches(inj, call) || continue
+        inj.skip > 0 && (inj.skip -= 1; continue)
         inj.remaining > 0 && (inj.remaining -= 1)
         inj.exception === nothing || throw(inj.exception)
         return inj.code
@@ -327,13 +346,25 @@ end
 
 value_of(who, feat::Feature, feature) = who === :system ? feat.value : current_value(who, String(feature))
 
+# The effect of a lifecycle call has happened; `after_hook` runs before the call returns, which is where a real
+# interrupt would be delivered.
+function leave!(f::FakeAtCore, name::Symbol)
+    f.after_hook === nothing || f.after_hook(name)
+    return Cint(0)
+end
+
+# What the driver asks of its binding before it uses a library (`AndorSDK3.word_size` and the two after it).
+AS.word_size(f::FakeAtCore) = f.bits
+AS.scratch_dir(f::FakeAtCore) = f.scratch
+AS.current_uid(f::FakeAtCore) = f.uid
+
 # --- the raw functions -------------------------------------------------------------------------------------------
 function AS.AT_InitialiseLibrary(f::FakeAtCore)
     code = enter!(f, :AT_InitialiseLibrary)
     code === nothing || return code
     f.initialised && push!(f.violations, "AT_InitialiseLibrary called while the library is already initialised")
     f.initialised = true
-    return Cint(0)
+    return leave!(f, :AT_InitialiseLibrary)
 end
 
 function AS.AT_FinaliseLibrary(f::FakeAtCore)
@@ -341,7 +372,7 @@ function AS.AT_FinaliseLibrary(f::FakeAtCore)
     code === nothing || return code
     any(c -> c.open, f.cameras) && push!(f.violations, "AT_FinaliseLibrary called with a camera handle open")
     f.initialised = false
-    return Cint(0)
+    return leave!(f, :AT_FinaliseLibrary)
 end
 
 function AS.AT_Open(f::FakeAtCore, index::Integer, handle::Ref{Cint})
@@ -358,10 +389,11 @@ function AS.AT_Open(f::FakeAtCore, index::Integer, handle::Ref{Cint})
     f.next_handle += 1
     c.open = true
     c.acquiring = false
+    c.armed = false
     empty!(c.input)
     empty!(c.output)
     handle[] = c.handle
-    return Cint(0)
+    return leave!(f, :AT_Open)
 end
 
 function AS.AT_Close(f::FakeAtCore, handle::Integer)
@@ -372,9 +404,10 @@ function AS.AT_Close(f::FakeAtCore, handle::Integer)
     queued_count(who) == 0 || push!(f.violations, "AT_Close called with $(queued_count(who)) buffer(s) still queued")
     who.open = false
     who.acquiring = false
+    who.armed = false
     empty!(who.input)
     empty!(who.output)
-    return Cint(0)
+    return leave!(f, :AT_Close)
 end
 
 function bool_query(f::FakeAtCore, name::Symbol, handle, feature, out::Ref{Cint}, what::Symbol)
@@ -520,11 +553,19 @@ function AS.AT_Command(f::FakeAtCore, h::Integer, feature::AbstractString)
             push!(f.violations, "AcquisitionStart sent while acquiring")
             return Cint(5)
         end
+        if who.needs_stop && who.armed
+            push!(f.violations, "AcquisitionStart sent to a camera whose finished acquisition was never stopped")
+            return Cint(5)
+        end
         who.acquiring = true
+        who.armed = true
         who.frames_done = 0
         who.polls = 0
     elseif feature == "AcquisitionStop"
+        was_acquiring = who.acquiring
         who.acquiring = false
+        who.armed = false
+        was_acquiring || return Cint(who.idle_stop_code)
     end
     return Cint(0)
 end
@@ -564,6 +605,7 @@ function AS.AT_WaitBuffer(f::FakeAtCore, h::Integer, buffer::Ref{Ptr{UInt8}}, si
         return who.acquiring ? Cint(13) : Cint(11)                              # AT_ERR_TIMEDOUT or AT_ERR_NODATA
     end
     ptr, n = popfirst!(who.output)
+    n -= who.short_return
     if who.bogus_address
         who.bogus = zeros(UInt8, n)
         buffer[] = pointer(who.bogus)

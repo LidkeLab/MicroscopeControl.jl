@@ -438,7 +438,8 @@ one way they stop a camera after a failure or at the end of live view, which log
 passes an interrupt on. A camera is in service exactly while it is in neither set (`in_service`): every read, snap,
 start and stop marks it unknown when its postcondition fails, and a live view reserves it for its whole run (above).
 Covered here: `SimCamera` (run by the suite) and `DCAM4Camera` (run against the fake DCAM SDK in `test/`). Not covered:
-`ThorcamDCXCamera` and `ThorCamCSCCamera` (below). `mc-system-design`'s `Bench` uses these functions; write the methods
+`ThorcamDCXCamera`, `ThorCamCSCCamera` (below) and `AndorSDK3Camera`, whose `capture` is run against the fake `atcore` in `test/`
+but whose `sequence`, `getdata` and `getlastframe` throw in this version. `mc-system-design`'s `Bench` uses these functions; write the methods
 for a camera you add.
 
 <!-- mc-test: camera -->
@@ -680,9 +681,10 @@ after the clean one returns true. Per driver:
 | `ThorcamDCXCamera` | its polling `Task` when the capture starts: it stops live video once `sequence_length` frames are counted, has no deadline (after a stop that came first, nothing ends it), and leaves `is_running` set; `nothing`, after an `@error`, when allocation or the start fails (a failed allocation returns without freeing the buffers it allocated) | copies the buffers at once, ignoring each copy's status, then calls `abort` | stops live video and frees each buffer in `pImage_Mem`, ignoring every status, and clears `is_running`; on a camera that never acquired it throws an `UndefRefError` (the list starts with an unset element) | none: the fallback (not covered, below) | traced |
 | `ThorCamCSCCamera` | `nothing`, and no task: it sets frames per trigger to 0 (unlimited), arms, triggers and sets `is_running`; nothing disarms it | reads `N` pending frames one at a time, each waiting up to the poll timeout, and throws on a missing one (since 0.2.7); the camera stays armed and streaming, and `is_running` stays set | is `shutdown`: closes the camera and the SDK and returns their two status codes, throwing on neither; `is_running` stays set | none: the fallback (not covered, below) | traced |
 
-**[limitation, 0.2.7-DEV]** `ThorcamDCXCamera` and `ThorCamCSCCamera` are not covered: they have no methods here, so
-the fallback refuses to read them and never says they stopped, because their drivers do not report what such a
-method would have to check (traced).
+**[limitation, 0.2.7-DEV]** `ThorcamDCXCamera`, `ThorCamCSCCamera` and (until its streaming methods exist) `AndorSDK3Camera` are
+not covered: they have no methods here, so
+the fallback refuses to read them and never says they stopped. The two Thorlabs drivers do not report what such a
+method would have to check (traced); `AndorSDK3Camera` reports it, but its `getdata` throws in this version.
 
 - DCx: `abort` ignores the status of the stop and of every free, and clears `is_running` regardless; a failed
   allocation in `sequence` returns without freeing the buffers it had allocated; its poller has no deadline, and

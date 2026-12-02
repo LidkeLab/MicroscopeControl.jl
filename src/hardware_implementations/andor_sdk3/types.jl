@@ -7,11 +7,12 @@
 const TRIGGER_MODE_STRINGS = Dict(INTERNAL => "Internal", EXTERNAL => "External",
                                   EXTERNAL_START => "External Start", EXTERNAL_EXPOSURE => "External Exposure")
 
-# Features the driver sets itself at every start; a caller's `features` entry for one is refused at construction,
-# because the driver would overwrite it.
+# Features the driver sets itself, at initialize or at every start. A caller's `features` entry or `setfeature!` for one
+# is refused (`require_settable_feature`), because the driver would overwrite it or its frames would no longer match
+# what it reports.
 const OWNED_FEATURES = ("AOIWidth", "AOILeft", "AOIHeight", "AOITop", "AOIHBin", "AOIVBin", "AOIBinning",
                         "ExposureTime", "FrameRate", "FrameCount", "CycleMode", "TriggerMode", "AccumulateCount",
-                        "MetadataEnable")
+                        "MetadataEnable", "VerticallyCentreAOI")
 
 # The geometry of the frame the camera will deliver, read from it at each start (M3 p.33-34, p.37).
 struct FrameLayout
@@ -49,8 +50,9 @@ and `AndorSDK3.list_cameras` can share one process.
 - `features`: an ordered list of `"FeatureName" => value` pairs sent at `initialize` after the driver's own defaults
   and read back. A `Bool` goes to `AT_SetBool`, an `Integer` to `AT_SetInt`, an `AbstractFloat` to `AT_SetFloat`
   and a `String` to `AT_SetEnumString`. Order matters: changing the gain control changes `PixelEncoding`. The
-  driver owns the area-of-interest features, `ExposureTime`, `FrameRate`, `FrameCount`, `CycleMode`,
-  `TriggerMode`, `AccumulateCount` and `MetadataEnable`, and refuses them here.
+  driver owns the area-of-interest and binning features, `VerticallyCentreAOI`, `ExposureTime`, `FrameRate`,
+  `FrameCount`, `CycleMode`, `TriggerMode`, `AccumulateCount` and `MetadataEnable`, and refuses them here and in
+  `AndorSDK3.setfeature!`. `features` must be an ordered collection of pairs, not a `Dict`.
 - `cooling`: switch `SensorCooling` on at `initialize`. The driver does not wait for the temperature; read it with
   `AndorSDK3.sensor_temperature`.
 
@@ -59,8 +61,10 @@ Pixels are decoded here, not through `atutility`: `Mono16` and `Mono12` frames (
 `Matrix{UInt16}` `(height, width)`, `[y, x]`, converted once with `rowmajor_to_yx` with the camera's row padding
 dropped. Other encodings throw, naming the encoding. Metadata is off and binning is 1 x 1.
 
-No library call blocks and the driver starts no task: a wait asks the library a question that returns at once and
-`sleep`s, so a Ctrl-C lands in the caller's own code. Every wait has a deadline. A camera is in one phase,
+The driver starts no task, and its waits do not sit in the library: a wait calls `AT_WaitBuffer` with a timeout of zero,
+which returns at once, and `sleep`s, so a Ctrl-C lands in the caller's own code. Every wait has a deadline. `AT_Command`
+(the start and the stop) does block until the camera has done the action (the SDK3 manual, 2.3.7), and the driver cannot
+interrupt it. A camera is in one phase,
 `:closed`, `:idle`, `:acquiring` or `:unknown` (a stop was not confirmed), and `is_running` is true exactly in the last
 two; a start is allowed only from `:idle`, and an `:unknown` camera refuses until `abort` confirms a stop.
 
@@ -114,15 +118,12 @@ mutable struct AndorSDK3Camera <: Camera
         sequence_length >= 1 || throw(ArgumentError("sequence_length must be at least 1, got $sequence_length"))
         frame_timeout_s === nothing || (isfinite(frame_timeout_s) && frame_timeout_s > 0) ||
             throw(ArgumentError("frame_timeout_s must be a positive number of seconds, got $frame_timeout_s"))
+        features isa AbstractDict &&
+            throw(ArgumentError("`features` is applied in order, which a Dict does not keep: give a vector of pairs"))
         list = Pair{String,Any}[]
         for (name, value) in features
-            name isa AbstractString ||
-                throw(ArgumentError("a feature name must be a string, got $(repr(name))"))
-            isempty(name) && throw(ArgumentError("a feature name is empty"))
-            name in OWNED_FEATURES &&
-                throw(ArgumentError("feature $name is set by the driver itself and cannot be given in `features`"))
-            (value isa Bool || value isa Integer || value isa AbstractFloat || value isa AbstractString) ||
-                throw(ArgumentError("feature $name: a value must be a Bool, Integer, AbstractFloat or String, got $(typeof(value))"))
+            require_settable_feature(name)
+            require_feature_value(name, value)
             push!(list, String(name) => (value isa AbstractString ? String(value) : value))
         end
         start = roi === nothing ? CameraROI(1, 1, 0, 0) : CameraROI(roi.x_start, roi.y_start, roi.width, roi.height)
