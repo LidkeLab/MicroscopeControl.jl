@@ -31,7 +31,8 @@
 # a camera. As a binding it also answers what the driver checks before it uses a library: its word size, its scratch
 # folder and the uid that owns the process (`bits`, `scratch`, `uid`), the event of the library being loaded (`events`,
 # whose order against the checks the tests assert) and the monotonic clock its waits read (`clock`). It can reuse the number
-# of a closed handle for the next open (`reuse_handles`), as the real library may.
+# of a closed handle for the next open (`reuse_handles`), as the real library may. A feature is looked up as the library
+# does, with ASCII spaces removed and case ignored.
 module AndorSDK3Fake
 
 using MicroscopeControl
@@ -330,6 +331,17 @@ function owner(f::FakeAtCore, name::Symbol, handle::Integer)
     return Cint(12)
 end
 
+# The library reads a feature name with its ASCII spaces removed and its case ignored (3.15.30175): the table's own
+# spelling of `feature`, or `nothing`.
+function spelled(table, feature)
+    haskey(table, feature) && return String(feature)
+    wanted = AS.normalize_feature_name(feature)
+    for key in keys(table)
+        AS.normalize_feature_name(key) == wanted && return key
+    end
+    return nothing
+end
+
 # Find a feature for a call that reads or writes it. Returns `(code, owner, feature)`.
 function lookup(f::FakeAtCore, name::Symbol, handle, feature, kinds::Tuple; write = false)
     code = enter!(f, name, handle, feature)
@@ -337,8 +349,9 @@ function lookup(f::FakeAtCore, name::Symbol, handle, feature, kinds::Tuple; writ
     who = owner(f, name, handle)
     who isa Cint && return (who, nothing, nothing)
     table = who === :system ? f.system : who.features
-    haskey(table, feature) || return (Cint(2), nothing, nothing)               # AT_ERR_NOTIMPLEMENTED
-    feat = table[feature]
+    key = spelled(table, feature)
+    key === nothing && return (Cint(2), nothing, nothing)                      # AT_ERR_NOTIMPLEMENTED
+    feat = table[key]
     feat.kind in kinds || return (Cint(2), nothing, nothing)
     if write
         feat.readonly && return (Cint(3), nothing, nothing)                     # AT_ERR_READONLY
@@ -350,7 +363,8 @@ function lookup(f::FakeAtCore, name::Symbol, handle, feature, kinds::Tuple; writ
     return (Cint(0), who, feat)
 end
 
-value_of(who, feat::Feature, feature) = who === :system ? feat.value : current_value(who, String(feature))
+value_of(who, feat::Feature, feature) =
+    who === :system ? feat.value : current_value(who, spelled(who.features, feature))
 
 # The effect of a lifecycle call has happened; `after_hook` runs before the call returns, which is where a real
 # interrupt would be delivered.
@@ -429,8 +443,9 @@ function bool_query(f::FakeAtCore, name::Symbol, handle, feature, out::Ref{Cint}
     who = owner(f, name, handle)
     who isa Cint && return who
     table = who === :system ? f.system : who.features
-    haskey(table, feature) || (out[] = 0; return Cint(0))
-    feat = table[feature]
+    key = spelled(table, feature)
+    key === nothing && (out[] = 0; return Cint(0))
+    feat = table[key]
     out[] = what === :implemented ? 1 :
             what === :readable ? Cint(feat.kind != :command) :
             Cint(!feat.readonly && !(who !== :system && who.acquiring && feat.locked))

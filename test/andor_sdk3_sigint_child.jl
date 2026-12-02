@@ -6,7 +6,9 @@
 # Unix only (`kill`). The checks that follow each interrupt are that it arrives as an `InterruptException`, and that
 # the driver's records and the library's state agree afterwards: nothing open, the library finalized, no violation.
 # Two checks more per scenario at the end: an interrupt that waits for the end of a deferral does not hide the failures
-# that came with it (`shutdown`, and the undoing of a failed `initialize`).
+# that came with it (`shutdown`, and the undoing of a failed `initialize`). Then the same for every deferral whose body
+# can fail (the finalize, the close of a probe, the stop), with the signal sent just before the call that is then made to
+# fail; and an interrupt that arrives while the undoing of a failed `initialize` waits for the registry.
 
 using MicroscopeControl, Test
 
@@ -57,6 +59,27 @@ function interrupting(cameras...)
     end
     return fake, armed
 end
+
+# A fake that sends one SIGINT just before the first `target` call, once the test arms it, and waits in Julia code for it
+# to be taken. The call then runs inside the driver's deferral, which holds the interrupt back until the call has answered
+# (here with an injected failure): a driver that does not defer gets the interrupt at once, inside the wait.
+function interrupting_before(cameras...)
+    fake = FakeAtCore(cameras...)
+    armed = Armed(:none, false)
+    fake.hook = call -> if call.name === armed.target && !armed.fired
+        armed.fired = true
+        sigint()
+        spin(0.5)
+    end
+    return fake, armed
+end
+
+# Whether an error or warning record names the library's failure of `call` among what it reports.
+holds(x, call) = x isa AS.AndorSDK3Error ? x.call == call :
+                 x isa Pair ? holds(last(x), call) :
+                 x isa AbstractVector ? any(y -> holds(y, call), x) : false
+reported(logger, call) = any(r -> r.level >= Base.CoreLogging.Warn && any(kv -> holds(last(kv), call), pairs(r.kwargs)), logger.logs)
+logging(f) = (logger = Test.TestLogger(); e = Base.CoreLogging.with_logger(() -> caught(f), logger); (e, logger))
 
 consistent(fake) = !fake.initialised && all(!c.open for c in fake.cameras) && isempty(AS.open_handles(fake)) &&
                    violations(fake) == String[]
@@ -187,6 +210,113 @@ function main()
                    occursin("NoSuchFeature", r.kwargs[:cause].msg), logger.logs))
     check("SIGINT while a failed initialize is undone: closed, forgotten, library finalized",
           consistent(fake) && camera.phase === :closed && camera.handle == -1 && !camera.library_held)
+
+    # shutdown of a closed camera whose finalize fails while an interrupt is waiting: the interrupt is thrown, the failure
+    # is reported, and the library stays up for the next release
+    fake, armed = interrupting_before(zyla_camera())
+    camera = AndorSDK3Camera(serial = "TEST-0001", sdk = fake)
+    initialize(camera)
+    inject!(fake; call = :AT_FinaliseLibrary, code = 10)
+    logging(() -> shutdown(camera))                  # the camera closes, the finalize fails: the library is up, held by none
+    inject!(fake; call = :AT_FinaliseLibrary, code = 10)
+    armed.target = :AT_FinaliseLibrary
+    e, logger = logging(() -> shutdown(camera))
+    check("SIGINT with a failed finalize, shutdown of a closed camera: it throws InterruptException", e isa InterruptException)
+    check("SIGINT with a failed finalize, shutdown of a closed camera: the failure is reported", reported(logger, "AT_FinaliseLibrary"))
+    check("SIGINT with a failed finalize, shutdown of a closed camera: the library is still up for the next release",
+          fake.initialised && AS.LIBRARY[fake].up && AS.LIBRARY[fake].count == 0)
+    clear_injections!(fake)
+    fake.hook = nothing
+    shutdown(camera)
+    check("... and the next shutdown finalizes it", consistent(fake))
+    cooldown()
+
+    # list_cameras, the same
+    fake, armed = interrupting_before(zyla_camera())
+    inject!(fake; call = :AT_FinaliseLibrary, code = 10)
+    armed.target = :AT_FinaliseLibrary
+    e, logger = logging(() -> AS.list_cameras(fake))
+    check("SIGINT with a failed finalize in list_cameras: it throws InterruptException", e isa InterruptException)
+    check("SIGINT with a failed finalize in list_cameras: the failure is reported", reported(logger, "AT_FinaliseLibrary"))
+    check("SIGINT with a failed finalize in list_cameras: the library is still up", fake.initialised && AS.LIBRARY[fake].up)
+    fake.hook = nothing
+    clear_injections!(fake)
+    AS.list_cameras(fake)
+    check("... and the next listing finalizes it", consistent(fake))
+    cooldown()
+
+    # list_cameras, the close of a probe fails while an interrupt is waiting: reported with its index, still recorded
+    fake, armed = interrupting_before(zyla_camera(serial = "TEST-A"))
+    inject!(fake; call = :AT_Close, code = 10)
+    armed.target = :AT_Close
+    e, logger = logging(() -> AS.list_cameras(fake))
+    check("SIGINT with a failed close of a probe in list_cameras: it throws InterruptException", e isa InterruptException)
+    check("SIGINT with a failed close of a probe in list_cameras: the failure is reported", reported(logger, "AT_Close"))
+    check("SIGINT with a failed close of a probe in list_cameras: the probe is still recorded and open",
+          [h.index for h in AS.open_handles(fake)] == [0] && fake.cameras[1].open)
+    fake.hook = nothing
+    clear_injections!(fake)
+    AS.list_cameras(fake)
+    check("... and the next listing closes it", consistent(fake))
+    cooldown()
+
+    # initialize, the same
+    fake, armed = interrupting_before(zyla_camera(serial = "TEST-A"), zyla_camera(serial = "TEST-B"))
+    camera = AndorSDK3Camera(serial = "TEST-B", sdk = fake)
+    inject!(fake; call = :AT_Close, code = 10)
+    armed.target = :AT_Close
+    e, logger = logging(() -> initialize(camera))
+    check("SIGINT with a failed close of a probe in initialize: it throws InterruptException", e isa InterruptException)
+    check("SIGINT with a failed close of a probe in initialize: the failure is reported", reported(logger, "AT_Close"))
+    check("SIGINT with a failed close of a probe in initialize: the probe is recorded, the camera closed again",
+          [(h.index, h.owner) for h in AS.open_handles(fake)] == [(0, :probe)] && camera.phase === :closed && !camera.library_held)
+    fake.hook = nothing
+    clear_injections!(fake)
+    initialize(camera)
+    shutdown(camera)
+    check("... and the next initialize closes it and works", consistent(fake))
+    cooldown()
+
+    # abort, the stop fails while an interrupt is waiting
+    fake, armed = interrupting_before(zyla_camera())
+    camera = AndorSDK3Camera(serial = "TEST-0001", sdk = fake)
+    initialize(camera)
+    inject!(fake; call = :AT_Flush, code = 10)
+    armed.target = :AT_Flush
+    e, logger = logging(() -> abort(camera))
+    check("SIGINT with a failed stop in abort: it throws InterruptException", e isa InterruptException)
+    check("SIGINT with a failed stop in abort: the failure is reported", reported(logger, "AT_Flush"))
+    check("SIGINT with a failed stop in abort: the camera is unconfirmed, with the failure kept",
+          camera.phase === :unknown && camera.last_error isa AS.AndorSDK3Error)
+    fake.hook = nothing
+    clear_injections!(fake)
+    abort(camera)
+    shutdown(camera)
+    check("... and the next abort confirms it", camera.phase === :closed && consistent(fake))
+    cooldown()
+
+    # initialize that fails, and the interrupt arriving while the undoing waits for the registry, which another task holds
+    fake = FakeAtCore(zyla_camera())
+    camera = AndorSDK3Camera(serial = "TEST-0001", sdk = fake, features = ["NoSuchFeature" => 1])
+    fake.hook = call -> if call.name === :AT_IsImplemented && call.feature == "NoSuchFeature"
+        fake.hook = nothing
+        # another task takes the registry and sleeps; the signal comes from outside while it sleeps and the caller waits
+        # for the registry (Julia hands an interrupt to the task that blocked last, here the caller)
+        @async @lock AS.REGISTRY_LOCK begin
+            run(`sh -c "sleep 3; kill -INT $(getpid())"`; wait = false)     # generous: the machine may be busy
+            sleep(8)
+        end
+        yield()
+    end
+    e, logger = logging(() -> initialize(camera))
+    check("SIGINT while the undoing of a failed initialize waits for the registry: it throws InterruptException",
+          e isa InterruptException)
+    check("SIGINT while the undoing of a failed initialize waits for the registry: the camera says it is not complete",
+          camera.phase === :half_open && camera.handle != -1 && camera.library_held && fake.cameras[1].open)
+    check("SIGINT while the undoing of a failed initialize waits for the registry: the cause is reported",
+          any(r -> r.level == Base.CoreLogging.Error && get(r.kwargs, :cause, nothing) isa ErrorException, logger.logs))
+    shutdown(camera)
+    check("... and shutdown finishes it", camera.phase === :closed && consistent(fake) && !camera.library_held)
 
     println("DONE")
 end

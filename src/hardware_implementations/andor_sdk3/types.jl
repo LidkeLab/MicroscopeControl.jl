@@ -68,10 +68,10 @@ The driver starts no task, and its waits do not sit in the library: a wait calls
 which returns at once, and `sleep`s, so a Ctrl-C lands in the caller's own code. Every wait has a deadline. `AT_Command`
 (the start and the stop) does block until the camera has done the action (the SDK3 manual, 2.3.7), and the driver cannot
 interrupt it. A camera is in one phase,
-`:closed`, `:idle`, `:acquiring`, `:unknown` (a stop was not confirmed) or `:half_open` (`initialize` failed and closing
-the camera failed too), and `is_running` is true exactly in `:acquiring` and `:unknown`. A start is allowed only from
-`:idle`; an `:unknown` camera refuses until `abort` confirms a stop; a `:half_open` camera was never set up and accepts
-only `shutdown`, which retries the close.
+`:closed`, `:idle`, `:acquiring`, `:unknown` (a stop was not confirmed) or `:half_open` (`initialize` has not completed:
+it is under way, or it failed or was interrupted and the camera could not be closed), and `is_running` is true exactly in
+`:acquiring` and `:unknown`. A start is allowed only from `:idle`; an `:unknown` camera refuses until `abort` confirms a
+stop; a `:half_open` camera was never set up and accepts only `shutdown`, which closes what it holds.
 
 `[limitation]` This version has `capture`, `abort` and the three setters. `live`, `sequence`, `getdata` and
 `getlastframe` throw, making no library call.
@@ -92,7 +92,7 @@ mutable struct AndorSDK3Camera <: Camera
     # what the camera reported
     camera_format::CameraFormat
     info::Dict{String,String}               # model, firmware, interface, SDK version
-    feature_values::Dict{String,Any}        # each of `features`, as read back
+    feature_values::Dict{String,Pair{String,Any}}   # normalized name => (last spelling => value as read back)
     exposure_time_actual::Float64
     readout_time_s::Float64
     layout::FrameLayout
@@ -136,7 +136,7 @@ mutable struct AndorSDK3Camera <: Camera
                    Float64(exposure_time), start, trigger_mode, Int(sequence_length),
                    frame_timeout_s === nothing ? nothing : Float64(frame_timeout_s),
                    SINGLE_FRAME,
-                   CameraFormat(0, 0, 0.0, NaN, "SCMOS"), Dict{String,String}(), Dict{String,Any}(),
+                   CameraFormat(0, 0, 0.0, NaN, "SCMOS"), Dict{String,String}(), Dict{String,Pair{String,Any}}(),
                    NaN, NaN, FrameLayout(0, 0, 0, 0, ""),
                    AT_HANDLE_UNINITIALISED, :closed, false, 0, Vector{UInt8}[], Set{Ptr{UInt8}}(), nothing, false,
                    ReentrantLock())
