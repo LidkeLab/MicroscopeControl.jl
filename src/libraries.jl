@@ -15,7 +15,7 @@ costs nothing.
 """
 module Libraries
 
-export libdcam, libmadlib
+export libdcam, libmadlib, libatcore
 
 """
     libdcam::String
@@ -39,6 +39,18 @@ empty string.
 """
 global libmadlib::String = ""
 
+"""
+    libatcore::String
+
+Name or path of the Andor SDK3 core library the `AndorSDK3Camera` driver calls. It is empty until the module's
+`__init__` runs, then set to the environment variable `MICROSCOPECONTROL_LIBATCORE` if defined, else
+`C:\\Program Files\\Andor SDK3\\atcore.dll` on Windows or the unversioned `"libatcore.so"` on Linux, else `""` on any
+other system. On Linux the bare name is left to the loader's path: Andor's `install_andor` puts the library in
+`/usr/local/lib` and registers that folder. Read it at call time; a copy taken during precompilation would hold the
+empty string.
+"""
+global libatcore::String = ""
+
 _pick(key, win, linux) = get(ENV, "MICROSCOPECONTROL_" * uppercase(key),
     Sys.iswindows() ? win :
     Sys.islinux()   ? linux :
@@ -50,6 +62,9 @@ function __init__()
     global libmadlib = _pick("libmadlib",
         raw"C:\Program Files\Mad City Labs\NanoDrive\Madlib.dll",
         "libmadlib.so")
+    global libatcore = _pick("libatcore",
+        raw"C:\Program Files\Andor SDK3\atcore.dll",
+        "libatcore.so")
 end
 
 """

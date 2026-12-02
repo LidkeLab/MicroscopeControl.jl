@@ -26,6 +26,20 @@ source, not observed. Hardware checks are owed at each instrument's repin.
 
 ### Added
 
+- **`AndorSDK3Camera`**: a driver for Andor cameras through the SDK3 library (the Zyla 4.2 PLUS and its family), opened
+  by serial number in `initialize` (the constructor is pure), with `capture`, `abort`, `setexposuretime!`, `setroi!`,
+  `settriggermode!`, `export_state`, the shared control panel, and the module functions `AndorSDK3.list_cameras`,
+  `AndorSDK3.sensor_temperature`, `AndorSDK3.getfeature` and `AndorSDK3.setfeature!` (not exported). Camera settings
+  beyond these are an ordered list of `features` (`"Name" => value`) sent at `initialize` and read back. Every start
+  sends every setting; the request (`exposure_time`) and the report (`exposure_time_actual`) are separate fields. A
+  frame is `(height, width)`, `[y, x]`, converted once with `rowmajor_to_yx`, the camera's row padding dropped; `Mono16`
+  and `Mono12` are decoded, any other encoding throws. No library call blocks and the driver starts no task: a wait polls
+  and sleeps, every wait has a deadline, and any failure or interrupt runs one confirmed stop that leaves the camera
+  `:idle`, or `:unknown` (it then refuses to start until `abort` succeeds). `live`, `sequence`, `getdata` and
+  `getlastframe` throw in this version. The library is `Libraries.libatcore`, overridden by
+  `MICROSCOPECONTROL_LIBATCORE` (default: `libatcore.so` on Linux, `C:\Program Files\Andor SDK3\atcore.dll` on Windows).
+  Ran against a recording fake of `atcore` only (`test/andor_sdk3_fake.jl`); no Andor library or camera was used. A
+  hardware check is owed at the instrument's repin.
 - Stage exports include `position_fresh::Bool`: true when this export read every exported axis successfully
   (always true for simulated stages); false when falling back to the last-read position.
 - `lights_off(lights)` and `lights_off(l1, l2, ...)` attempt every light even

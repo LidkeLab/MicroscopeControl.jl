@@ -47,7 +47,7 @@ catches and logs refused moves and restores its previous target display.
 | Field | Read by | Notes |
 |---|---|---|
 | `unique_id` | `"Unique ID: " * camera.unique_id` and the window title | must be a `String`: `ThorCamCSCCamera` has `unique_id::Vector{UInt8}`, so the concatenation throws |
-| `exposure_time` | textbox, `parse(Float64, text)` assigned back | `Float64` on Sim, DCAM4, DCX; `Clonglong` on `ThorCamCSCCamera`, where assigning a non-integer parsed value is an `InexactError` |
+| `exposure_time` | textbox, `parse(Float64, text)` assigned back | `Float64` on Sim, DCAM4, DCX, Andor SDK3; `Clonglong` on `ThorCamCSCCamera`, where assigning a non-integer parsed value is an `InexactError` |
 | `roi::CameraROI` | textbox reads and assigns `roi.x_start, roi.y_start, roi.width, roi.height`; display sized from `roi.height`, `roi.width` | MC's `CameraROI`, or a type with those four `Int` fields |
 | `capture_mode` | dropdown built from `instances(typeof(camera.capture_mode))` | must be an `Enum` |
 | `trigger_mode` | same | must be an `Enum` |
@@ -57,7 +57,7 @@ catches and logs refused moves and restores its previous target display.
 Methods called: `capture` (**its return value is used as the frame**),
 `getlastframe` (live loop), `abort`, `live`/`sequence` via
 `start_live`/`start_sequence`. `DCAM4Camera`, `SimCamera`, `ThorCamCSCCamera`,
-`ThorcamDCXCamera` all carry every field (suite: testing), but **presence is
+`ThorcamDCXCamera`, `AndorSDK3Camera` all carry every field (suite: testing), but **presence is
 necessary, not sufficient**: the CSC types above break the panel even though
 `hasfield` passes for all seven. Check types, not just names. **[guarantee, 0.2.7-DEV]**
 (since 0.2.7) the capture dropdown changes `capture_mode` and the trigger dropdown changes

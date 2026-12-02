@@ -220,7 +220,7 @@ carry:
 - **Camera**: `unique_id`, `exposure_time`, `roi::CameraROI`,
   `capture_mode` and `trigger_mode` as `Enum`s (the menus call `instances`),
   `sequence_length`, `is_running` (compared `== 1`). The panel uses the return
-  value of `capture` as the frame. All four upstream cameras carry every field
+  value of `capture` as the frame. All five upstream cameras carry every field
   name (suite: testing), but not every type the panel needs: the types are in
   `mc-api-map`'s `references/gui-fields.md`, section `gui(::Camera)`.
 - **LightSource / Attenuator**: `unique_id` and `properties`
