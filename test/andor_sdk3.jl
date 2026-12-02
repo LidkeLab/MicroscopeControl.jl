@@ -1540,6 +1540,27 @@ Base.CoreLogging.handle_message(::InterruptingLogger, args...; kwargs...) = thro
         shutdown(b)
         @test isempty(AS.open_handles(fake)) && !fake.initialised
         @test violations(fake) == String[]
+
+        # the same while a failed initialize is undone: the close that rolls it back is the one the other open meets
+        fake = FakeAtCore(zyla_camera(serial = "TEST-A"), zyla_camera(serial = "TEST-B"))
+        fake.reuse_handles = true
+        a = AndorSDK3Camera(serial = "TEST-A", sdk = fake, unique_id = "a", features = ["NoSuchFeature" => 1])
+        b = AndorSDK3Camera(serial = "TEST-B", sdk = fake, unique_id = "b")
+        opener = Ref{Any}(nothing)
+        fake.after_hook = name -> if name === :AT_Close && opener[] === nothing
+            opener[] = @async(try initialize(b); :ok catch e e end)
+            for _ in 1:5
+                yield()
+            end
+        end
+        @test_throws ErrorException initialize(a)
+        fake.after_hook = nothing
+        @test fetch(opener[]) === :ok
+        @test a.phase === :closed && b.phase === :idle && fake.cameras[2].open && !fake.cameras[1].open
+        @test [h.handle for h in AS.open_handles(fake)] == [b.handle]
+        shutdown(b)
+        @test isempty(AS.open_handles(fake)) && !fake.initialised
+        @test violations(fake) == String[]
     end
 
     @testset "Names the driver owns are refused as the library reads them: spaces and case ignored" begin
