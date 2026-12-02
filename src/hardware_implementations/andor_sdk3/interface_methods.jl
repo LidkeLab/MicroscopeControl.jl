@@ -44,13 +44,9 @@ function list_cameras(sdk::SDK3Binding = AtCore())
                 push!(rows, look.failure === nothing ? (index = index, model = look.model, serial = look.serial) :
                             (index = index, model = "<$(describe_failure(look.failure))>", serial = ""))
             end
-        catch
-            after_failure(() -> release_library!(sdk, use))
-            rethrow()
-        end
-        try
             release_library!(sdk, use)
         catch e
+            after_failure(() -> release_library!(sdk, use))      # nothing if the release above already ran
             # the rows cannot be returned: an index's failure, which came first, is the one thrown
             (e isa AndorSDK3Error && first_failure !== nothing) || rethrow()
             throw(first_failure)

@@ -825,7 +825,7 @@ sdk_method(f, T) = which(f, Tuple{T}).sig.parameters[2] === T
             @test violations(fake) == String[]
         end
 
-        @testset "each step failing alone and together: every step is attempted, the first failure is thrown" begin
+        @testset "each step failing alone and together: the close follows a failed stop, the library waits for a good close, the first failure is thrown" begin
             # the close fails: the camera stays open with its handle and its count of the library, and a second
             # shutdown retries the close
             camera, fake = opened()
@@ -1645,6 +1645,13 @@ sdk_method(f, T) = which(f, Tuple{T}).sig.parameters[2] === T
                 @test err isa AS.AndorSDK3Error && err.feature == "SerialNumber" && err.code == 17
                 @test AS.LIBRARY[fake].count == 0
             end
+            # index 0's read failure, then a failed close of index 1's probe: index 0's failure is thrown
+            fake = FakeAtCore(zyla_camera(serial = "TEST-A"), zyla_camera(serial = "TEST-B"))
+            inject!(fake; call = :AT_GetString, feature = "SerialNumber", code = 17)
+            inject!(fake; call = :AT_Close, code = 10, skip = 1)           # index 0's close succeeds, index 1's fails
+            err = try AS.list_cameras(fake) catch e e end
+            @test err isa AS.AndorSDK3Error && err.feature == "SerialNumber" && err.code == 17
+            @test AS.LIBRARY[fake].count == 0
         end
 
         @testset "setfeature! and capture refresh what the camera reports after their last write" begin

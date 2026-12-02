@@ -319,7 +319,7 @@ function read_layout(sdk::SDK3Binding, handle::Integer, unique_id::AbstractStrin
         stride = encoding in DECODED_ENCODINGS ? 2 * width : size ÷ height
     end
     stride * height <= size ||
-        error("AndorSDK3Camera $unique_id: AOIStride $stride times height $height is more than ImageSizeBytes $size")
+        error("AndorSDK3Camera $unique_id: a row of $stride bytes times height $height is more than ImageSizeBytes $size")
     return FrameLayout(width, height, stride, size, encoding)
 end
 
