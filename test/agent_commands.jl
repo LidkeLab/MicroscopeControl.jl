@@ -860,7 +860,10 @@ const GOOD_ARG_TYPES = Any[Bool, Int, Float64, String, Symbol, Tuple{Float64,Flo
             # a child with this process's flags (coverage and bounds checks included), project and threads, so its
             # signal setting and any late signal stay there; it is killed, and the checks fail, if it runs too long
             script = joinpath(@__DIR__, "agent_sigint_child.jl")
-            nt = "--threads=$(Threads.nthreads(:default)),$(Threads.nthreads(:interactive))"
+            # Julia 1.11 refuses an interactive count of 0 (`--threads=4,0`), which is its default (`--threads=4`);
+            # 1.12 and later accept it, and there `--threads=4` would add an interactive thread
+            nd, ni = Threads.nthreads(:default), Threads.nthreads(:interactive)
+            nt = ni == 0 && VERSION < v"1.12" ? "--threads=$nd" : "--threads=$nd,$ni"
             cmd = `$(Base.julia_cmd()) --project=$(Base.active_project()) $nt $script`
             out, err = tempname(), tempname()
             p = run(pipeline(ignorestatus(cmd); stdout=out, stderr=err); wait=false)
