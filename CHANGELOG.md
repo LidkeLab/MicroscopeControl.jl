@@ -39,9 +39,10 @@ source, not observed. Hardware checks are owed at each instrument's repin.
   fixed before the start (`AT_Command`, the start and the stop, still blocks until the camera has done it). Any
   failure, deadline or interrupt runs one confirmed stop (`AcquisitionStop`, `AT_Flush`, then `CameraAcquiring` must
   read false, as Andor's own examples do) that leaves the camera `:idle`, or `:unknown` (it then refuses to start until
-  `abort` succeeds). The library and the handles open in it are counted for the whole process: a failed close or
-  finalize leaves the handle or the library recorded for the next `shutdown` to retry, and each ownership transfer is
-  safe against Ctrl-C. `shutdown` from another task while `capture` waits makes `capture` throw without touching the
+  `abort` succeeds). The library and the handles open in it are counted for the whole process, under one lock: a
+  failed close or finalize leaves the handle or the library recorded for the next `shutdown` to retry (a camera whose
+  `initialize` failed and could not be closed is `:half_open` and accepts only `shutdown`), and each ownership transfer
+  is safe against Ctrl-C. `shutdown` from another task while `capture` waits makes `capture` throw without touching the
   closed camera. `live`, `sequence`, `getdata` and `getlastframe` throw in this version. The library is
   `Libraries.libatcore`, overridden by `MICROSCOPECONTROL_LIBATCORE` (default: `libatcore.so` on Linux,
   `C:\Program Files\Andor SDK3\atcore.dll` on Windows); a 32-bit Julia is refused. On Linux every operation that may open an

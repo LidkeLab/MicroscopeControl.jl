@@ -29,7 +29,9 @@
 # camera that answers `AcquisitionStop` with an error when it is not acquiring (`idle_stop_code`), a camera that
 # refuses `AcquisitionStart` until the finished acquisition was stopped (`needs_stop`), and another program holding
 # a camera. As a binding it also answers what the driver checks before it uses a library: its word size, its scratch
-# folder and the uid that owns the process (`bits`, `scratch`, `uid`).
+# folder and the uid that owns the process (`bits`, `scratch`, `uid`), the event of the library being loaded (`events`,
+# whose order against the checks the tests assert) and the monotonic clock its waits read (`clock`). It can reuse the number
+# of a closed handle for the next open (`reuse_handles`), as the real library may.
 module AndorSDK3Fake
 
 using MicroscopeControl
@@ -113,13 +115,17 @@ mutable struct FakeAtCore <: AS.SDK3Binding
     scratch::Union{Nothing,String}            # the folder the driver checks for another account's files
     uid::Int                                  # the account this "process" runs as
     bits::Int                                 # the word size this "Julia" has
+    events::Vector{Symbol}                    # what the driver did around the library: `:load`, the library being loaded
+    reuse_handles::Bool                       # AT_Open hands out the number of a handle that was closed, as a library may
+    freed::Vector{Int}                        # the handle numbers AT_Close has released, newest last
+    clock::Union{Nothing,Function}            # the monotonic clock the driver's waits read, in ns; nothing: the real one
 end
 
 function FakeAtCore(cameras::FakeCamera...; polls_before_frame = 1)
     system = Dict("DeviceCount" => feature_int(length(cameras); ro = true),
                   "SoftwareVersion" => feature_string("3.15.fake"))
     return FakeAtCore(collect(FakeCamera, cameras), false, Call[], String[], Injection[], nothing, 100,
-                      polls_before_frame, system, nothing, nothing, 1000, 64)
+                      polls_before_frame, system, nothing, nothing, 1000, 64, Symbol[], false, Int[], nothing)
 end
 
 violations(f::FakeAtCore) = copy(f.violations)
@@ -357,6 +363,8 @@ end
 AS.word_size(f::FakeAtCore) = f.bits
 AS.scratch_dir(f::FakeAtCore) = f.scratch
 AS.current_uid(f::FakeAtCore) = f.uid
+AS.require_library(f::FakeAtCore) = (push!(f.events, :load); nothing)
+AS.clock_ns(f::FakeAtCore) = f.clock === nothing ? time_ns() : f.clock()
 
 # --- the raw functions -------------------------------------------------------------------------------------------
 function AS.AT_InitialiseLibrary(f::FakeAtCore)
@@ -385,8 +393,12 @@ function AS.AT_Open(f::FakeAtCore, index::Integer, handle::Ref{Cint})
         push!(f.violations, "AT_Open called on index $index, which this process already holds")
         return Cint(38)                                                         # AT_ERR_DEVICEINUSE
     end
-    c.handle = f.next_handle
-    f.next_handle += 1
+    if f.reuse_handles && !isempty(f.freed)
+        c.handle = pop!(f.freed)
+    else
+        c.handle = f.next_handle
+        f.next_handle += 1
+    end
     c.open = true
     c.acquiring = false
     c.armed = false
@@ -407,6 +419,7 @@ function AS.AT_Close(f::FakeAtCore, handle::Integer)
     who.armed = false
     empty!(who.input)
     empty!(who.output)
+    push!(f.freed, who.handle)
     return leave!(f, :AT_Close)
 end
 

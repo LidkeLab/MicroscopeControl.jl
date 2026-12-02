@@ -9,10 +9,13 @@ const TRIGGER_MODE_STRINGS = Dict(INTERNAL => "Internal", EXTERNAL => "External"
 
 # Features the driver sets itself, at initialize or at every start. A caller's `features` entry or `setfeature!` for one
 # is refused (`require_settable_feature`), because the driver would overwrite it or its frames would no longer match
-# what it reports.
+# what it reports. The library looks a name up with its spaces removed and its case ignored, so the check compares names
+# so normalized.
 const OWNED_FEATURES = ("AOIWidth", "AOILeft", "AOIHeight", "AOITop", "AOIHBin", "AOIVBin", "AOIBinning",
                         "ExposureTime", "FrameRate", "FrameCount", "CycleMode", "TriggerMode", "AccumulateCount",
                         "MetadataEnable", "VerticallyCentreAOI")
+normalize_feature_name(name::AbstractString) = lowercase(replace(String(name), ' ' => ""))
+const OWNED_NORMALIZED = Set(normalize_feature_name.(OWNED_FEATURES))
 
 # The geometry of the frame the camera will deliver, read from it at each start (M3 p.33-34, p.37).
 struct FrameLayout
@@ -93,7 +96,7 @@ mutable struct AndorSDK3Camera <: Camera
     layout::FrameLayout
     # driver state
     handle::Cint                            # AT_H; AT_HANDLE_UNINITIALISED (-1) when closed
-    phase::Symbol                           # :closed, :idle, :acquiring or :unknown
+    phase::Symbol                           # :closed, :idle, :acquiring, :unknown or :half_open
     is_running::Bool                        # true exactly in :acquiring and :unknown (`set_phase!`)
     acquisition_id::Int                     # a waiting call notices that a stop or a new start replaced its acquisition
     buffers::Vector{Vector{UInt8}}          # the library holds pointers into these until a flush succeeds

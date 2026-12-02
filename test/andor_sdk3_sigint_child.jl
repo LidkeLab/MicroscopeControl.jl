@@ -5,8 +5,10 @@
 # record of it. It prints one line per check, `CHECK<TAB><label><TAB>true|false`, and `DONE` once every check has run.
 # Unix only (`kill`). The checks that follow each interrupt are that it arrives as an `InterruptException`, and that
 # the driver's records and the library's state agree afterwards: nothing open, the library finalized, no violation.
+# Two checks more per scenario at the end: an interrupt that waits for the end of a deferral does not hide the failures
+# that came with it (`shutdown`, and the undoing of a failed `initialize`).
 
-using MicroscopeControl
+using MicroscopeControl, Test
 
 Base.exit_on_sigint(false)                       # a script exits at SIGINT unless told otherwise
 
@@ -148,6 +150,43 @@ function main()
     fake.after_hook = nothing
     AS.release_library!(fake, camera)               # `shutdown` does this next, after the close
     check("... and giving back the library then leaves nothing", consistent(fake))
+    cooldown()
+
+    # shutdown, a release that fails and the interrupt waiting for the end of the deferral: the failure is still logged
+    fake, armed = interrupting(zyla_camera())
+    camera = AndorSDK3Camera(serial = "TEST-0001", sdk = fake)
+    initialize(camera)
+    inject!(fake; call = :AT_FinaliseLibrary, code = 10)
+    armed.target = :AT_Close
+    logger = Test.TestLogger()
+    e = Base.CoreLogging.with_logger(logger) do
+        caught(() -> shutdown(camera))
+    end
+    check("SIGINT in shutdown with a failed release: it throws InterruptException", e isa InterruptException)
+    check("SIGINT in shutdown with a failed release: the failure that came with it is logged",
+          any(r -> r.level == Base.CoreLogging.Error && occursin("shutdown did not complete cleanly", r.message) &&
+                   any(f -> first(f) == "release the library", r.kwargs[:failures]), logger.logs))
+    check("SIGINT in shutdown with a failed release: closed, the library still up for the next release",
+          camera.phase === :closed && fake.initialised && AS.LIBRARY[fake].up)
+    clear_injections!(fake)
+    fake.after_hook = nothing
+    shutdown(camera)
+    cooldown()
+
+    # initialize that fails, and the interrupt waiting for the end of the deferral that undoes it: the cause is logged
+    fake, armed = interrupting(zyla_camera())
+    camera = AndorSDK3Camera(serial = "TEST-0001", sdk = fake, features = ["NoSuchFeature" => 1])
+    armed.target = :AT_Close
+    logger = Test.TestLogger()
+    e = Base.CoreLogging.with_logger(logger) do
+        caught(() -> initialize(camera))
+    end
+    check("SIGINT while a failed initialize is undone: it throws InterruptException", e isa InterruptException)
+    check("SIGINT while a failed initialize is undone: the cause is logged",
+          any(r -> r.level == Base.CoreLogging.Error && get(r.kwargs, :cause, nothing) isa ErrorException &&
+                   occursin("NoSuchFeature", r.kwargs[:cause].msg), logger.logs))
+    check("SIGINT while a failed initialize is undone: closed, forgotten, library finalized",
+          consistent(fake) && camera.phase === :closed && camera.handle == -1 && !camera.library_held)
 
     println("DONE")
 end

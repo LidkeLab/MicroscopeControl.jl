@@ -10,8 +10,12 @@
 # twice.
 #
 # Ownership never runs ahead of or behind the library: each transfer (the library call and the record of it) runs
-# with Ctrl-C deferred (`Base.disable_sigint`), so an interrupt is delivered after both, and the holder's own flag
-# (`library_held`, `camera.handle`) is set in the same step. A call that fails changes no record.
+# under `REGISTRY_LOCK` and with Ctrl-C deferred (`Base.disable_sigint`), so no other task or thread sees one without the
+# other and an interrupt is delivered after both, and the holder's own flag (`library_held`, `camera.handle`) is set in
+# the same step. A call that fails changes no record. The functions that change a record (`forget_handle!`,
+# `open_probe!`, `close_probes!`, `close_held!`, `acquire_library!`, `release_library!`, `settle_library!`) take the
+# lock themselves, so a caller cannot forget it; the lock is reentrant, so a caller that holds it pays nothing. The order
+# is always the camera's lock, then this one, and nothing holding this one takes a camera's lock.
 const REGISTRY_LOCK = ReentrantLock()
 
 mutable struct LibraryState
@@ -44,9 +48,11 @@ library_state(sdk::SDK3Binding) = get!(() -> LibraryState(0, false), LIBRARY, sd
 open_handles(sdk::SDK3Binding) = get!(() -> HeldHandle[], HELD, sdk)
 held_at(sdk::SDK3Binding, index::Integer) = findfirst(h -> h.index == index, open_handles(sdk))
 function forget_handle!(sdk::SDK3Binding, handle::Integer)
-    list = open_handles(sdk)
-    filter!(h -> h.handle != handle, list)
-    isempty(list) && delete!(HELD, sdk)
+    @lock REGISTRY_LOCK begin
+        list = open_handles(sdk)
+        filter!(h -> h.handle != handle, list)
+        isempty(list) && delete!(HELD, sdk)
+    end
     return nothing
 end
 
@@ -58,6 +64,8 @@ word_size(::AtCore) = Sys.WORD_SIZE
 scratch_dir(::SDK3Binding) = nothing
 scratch_dir(::AtCore) = Sys.islinux() ? "/tmp" : nothing
 current_uid(::SDK3Binding) = Sys.isunix() ? Int(ccall(:getuid, Cuint, ())) : -1
+# The clock a wait reads, in nanoseconds: monotonic, so a change of the wall clock cannot end or extend a wait.
+clock_ns(::SDK3Binding) = time_ns()
 
 # `AT_EXP_CONV` is `WINAPI` (H3, atcore.h:18), which is stdcall on 32-bit Windows, and `@ccall` is cdecl there: every call
 # would leave the stack unbalanced.
@@ -84,26 +92,43 @@ end
 # library does not check, and the process dies with SIGSEGV inside `AT_Open` (in libatdevregcam.so).
 const ANDOR_SCRATCH_PREFIXES = ("atdebug", "atdev", "patternout", "andor_pat_temp_")
 
+# True for the error of looking at something that is not there.
+is_missing(e) = (e isa Base.IOError && e.code == Base.UV_ENOENT) || (e isa SystemError && e.errnum == Libc.ENOENT)
+
 # The entries of `dir` whose name starts with one of `prefixes` and that an account other than `uid` owns, as
-# `path => owner uid`. A missing folder, a missing file and one that `uid` owns are fine. Pure but for `readdir` and `lstat`.
+# `path => owner uid`; a link counts when its own owner or its target's owner is another account (its key then ends
+# `-> target`). Only a missing folder, an entry that is gone by the time it is looked at and a link to nothing mean "no
+# file": a folder that cannot be listed or an entry that cannot be inspected throws, because the library would then be
+# run without knowing whether it will crash. Pure but for `readdir`, `lstat` and `stat`.
 function foreign_scratch_files(dir::AbstractString, uid::Integer, prefixes = ANDOR_SCRATCH_PREFIXES)
     found = Pair{String,Int}[]
     names = try
         readdir(dir)
     catch e
         e isa SystemError || e isa Base.IOError || rethrow()
-        return found
+        is_missing(e) && return found
+        error("Andor SDK3: the scratch folder $dir cannot be listed ($(sprint(showerror, e))), so whether another " *
+              "account's files in it would crash the library cannot be checked. Make the folder readable.")
     end
     for name in names
         any(p -> startswith(name, p), prefixes) || continue
         path = joinpath(dir, name)
-        owner = try
-            Int(lstat(path).uid)
+        inspect(f) = try
+            f(path)
         catch e
             e isa SystemError || e isa Base.IOError || rethrow()
-            continue                     # it went away between the listing and now
+            is_missing(e) ? nothing :
+                error("Andor SDK3: the scratch file $path cannot be inspected ($(sprint(showerror, e))), so whether it " *
+                      "belongs to another account cannot be checked. Make the folder searchable.")
         end
-        owner == uid || push!(found, path => owner)
+        own = inspect(lstat)
+        (own === nothing || !ispath(own)) && continue               # it went away between the listing and now
+        Int(own.uid) == uid || (push!(found, path => Int(own.uid)); continue)
+        if islink(own)                                              # the library follows it: its target's owner counts
+            target = inspect(stat)
+            (target === nothing || !ispath(target)) && continue     # a link to nothing
+            Int(target.uid) == uid || push!(found, "$path -> $(readlink(path))" => Int(target.uid))
+        end
     end
     return found
 end
@@ -118,7 +143,7 @@ function require_own_scratch_files(sdk::SDK3Binding)
     describe((path, owner)) = begin
         passwd = Libc.getpwuid(UInt(owner), false)
         name = passwd === nothing ? "uid $owner" : "$(passwd.username) (uid $owner)"
-        "$path, owned by $name"
+        occursin(" -> ", path) ? "$path, whose target is owned by $name" : "$path, owned by $name"
     end
     error("Andor SDK3 would crash this process (SIGSEGV in AT_Open): its scratch files in $dir belong to another " *
           "account and Linux (fs.protected_regular=2) will not let it reopen them: " *
@@ -144,6 +169,19 @@ function attempt!(f, a::Attempts, step::AbstractString)
         e isa InterruptException ? (a.interrupt = e) : push!(a.failures, String(step) => e)
         return false
     end
+end
+
+# Run `f` with Ctrl-C deferred, as the steps of a cleanup that must not be split. An interrupt that was waiting is
+# delivered when the deferral ends, after every step: it is recorded in `a`, where `conclude!` throws it after the
+# failures that came with it are logged, and not thrown from here past the code that reports them.
+function deferred!(f, a::Attempts)
+    try
+        Base.disable_sigint(f)
+    catch e
+        e isa InterruptException || rethrow()
+        a.interrupt = e
+    end
+    return nothing
 end
 
 # The steps are over. An interrupt wins and is thrown, with the other failures and the operation's own error `cause`
@@ -180,9 +218,12 @@ function release_library!(sdk::SDK3Binding, holder)
     @lock REGISTRY_LOCK begin
         holder.library_held || return nothing
         state = library_state(sdk)
+        state.count > 0 ||
+            error("Andor SDK3 driver: a holder gives back the library, whose count of holders is $(state.count); " *
+                  "the records are inconsistent")
         Base.disable_sigint() do
             holder.library_held = false
-            state.count = max(state.count - 1, 0)
+            state.count -= 1
         end
         settle_library!(sdk)
     end
@@ -198,7 +239,13 @@ function settle_library!(sdk::SDK3Binding)
         state === nothing && return nothing
         (state.up && state.count == 0 && isempty(open_handles(sdk))) || return nothing
         Base.disable_sigint() do
-            finalise_library(sdk)
+            try
+                finalise_library(sdk)
+            catch e
+                # a finalize that did happen but reported an error leaves a library that answers every call, and
+                # every retry, with "not initialised": that is down
+                e isa AndorSDK3Error && e.code == AT_ERR_NOTINITIALISED || rethrow()
+            end
             state.up = false
         end
     end
@@ -209,23 +256,28 @@ end
 # Open `index` and record the handle as a probe's in one deferred step. The caller finds it again by index: an
 # interrupt delivered when the step ends leaves a recorded handle that `close_probes!` closes.
 function open_probe!(sdk::SDK3Binding, index::Integer)
-    Base.disable_sigint() do
-        handle = open_camera(sdk, index)
-        push!(open_handles(sdk), HeldHandle(index, handle, "", "", :probe))
+    @lock REGISTRY_LOCK begin
+        Base.disable_sigint() do
+            handle = open_camera(sdk, index)
+            push!(open_handles(sdk), HeldHandle(index, handle, "", "", :probe))
+        end
+        return open_handles(sdk)[held_at(sdk, index)]
     end
-    return open_handles(sdk)[held_at(sdk, index)]
 end
 
 # Close every probe's handle. A failed close keeps the handle recorded (it is still open in the library) and is
-# recorded in `a`; `reap_probes!` and the next `close_probes!` retry it.
-function close_probes!(sdk::SDK3Binding, a::Attempts)
-    for entry in filter(h -> h.owner === :probe, copy(open_handles(sdk)))
+# recorded in `a`, and in `stranded` as `index => error` when the caller wants to report it; `reap_probes!` and the next
+# `close_probes!` retry it.
+function close_probes!(sdk::SDK3Binding, a::Attempts, stranded = nothing)
+    @lock REGISTRY_LOCK for entry in filter(h -> h.owner === :probe, copy(open_handles(sdk)))
+        failed = length(a.failures)
         attempt!(a, "close the probe at index $(entry.index)") do
             Base.disable_sigint() do
                 close_camera(sdk, entry.handle)
                 forget_handle!(sdk, entry.handle)
             end
         end
+        length(a.failures) > failed && stranded !== nothing && push!(stranded, entry.index => last(last(a.failures)))
     end
     return nothing
 end
@@ -239,9 +291,11 @@ function reap_probes!(sdk::SDK3Binding)
 end
 
 # Look at `index`: open it, read its model and serial, call `keep(entry)` (true when the caller took the handle over),
-# and close it unless it was kept. Returns `(model, serial, kept, failure, close_failure)`. `failure` is the library's
-# answer when the index would not open or read, `close_failure` that of closing it. Any other exception, an interrupt
-# included, is rethrown after the close is attempted, with a failed close logged. The caller holds `REGISTRY_LOCK`.
+# and close it unless it was kept. Returns `(model, serial, kept, failure, stranded)`. `failure` is the library's answer
+# when the index would not open or read; `stranded` lists `index => error` for every probe handle, this one or an
+# earlier one, that could not be closed and stays open in the library: the caller reports them. Any other exception, an
+# interrupt included, is rethrown after the close is attempted, with the failures that went with it logged. The caller
+# holds `REGISTRY_LOCK`.
 function probe_index!(sdk::SDK3Binding, index::Integer, keep = entry -> false)
     model, serial, kept, failure = "", "", false, nothing
     cause = nothing
@@ -255,23 +309,37 @@ function probe_index!(sdk::SDK3Binding, index::Integer, keep = entry -> false)
         e isa AndorSDK3Error ? (failure = e) : (cause = e)
     end
     a = Attempts()
-    close_probes!(sdk, a)
-    failures = conclude!(a, "probing index $index", cause)
+    stranded = Pair{Int,Any}[]
+    close_probes!(sdk, a, stranded)
+    failures = conclude!(a, "probing index $index", cause === nothing ? failure : cause)
     if cause !== nothing
         isempty(failures) || @error "closing the probe at index $index failed too" failures
         throw(cause)
     end
-    return (; model, serial, kept, failure, close_failure = isempty(failures) ? nothing : last(first(failures)))
+    return (; model, serial, kept, failure, stranded)
 end
 
-# Close the camera's own handle, forget it, and mark the camera closed, in one deferred step. A failed close changes
-# nothing.
+# Say that probe handles could not be closed: each stays open in this process until a later call closes it.
+function report_stranded(stranded)
+    for (index, e) in stranded
+        @warn "AndorSDK3: the camera at index $index was opened to look at it and could not be closed again; it stays " *
+              "open in this process and the next call that can retries the close" exception = e
+    end
+    return nothing
+end
+
+# Close the camera's own handle, forget it, and mark the camera closed, in one locked and deferred step. A failed close
+# changes nothing.
 function close_held!(camera::AndorSDK3Camera)
-    Base.disable_sigint() do
-        close_camera(camera.sdk, camera.handle)
-        forget_handle!(camera.sdk, camera.handle)
-        camera.handle = AT_HANDLE_UNINITIALISED
-        set_phase!(camera, :closed)
+    # the library may hand the number of a handle it has just closed to the next open, so no other task may open
+    # between the close and the record of it
+    @lock REGISTRY_LOCK begin
+        Base.disable_sigint() do
+            close_camera(camera.sdk, camera.handle)
+            forget_handle!(camera.sdk, camera.handle)
+            camera.handle = AT_HANDLE_UNINITIALISED
+            set_phase!(camera, :closed)
+        end
     end
     return nothing
 end
@@ -289,7 +357,8 @@ end
 
 # --- Phases ----------------------------------------------------------------------------------------------------
 # One function sets the phase and `is_running` together: the shared panel reads `is_running`, and it is true exactly
-# while an acquisition may be running or a stop is unconfirmed.
+# while an acquisition may be running or a stop is unconfirmed. `:half_open` is a camera whose `initialize` failed and
+# whose close failed too: it is open in the library, was never set up and never started, and accepts only `shutdown`.
 function set_phase!(camera::AndorSDK3Camera, phase::Symbol)
     camera.phase = phase
     camera.is_running = phase === :acquiring || phase === :unknown
@@ -303,17 +372,22 @@ function require_phase(camera::AndorSDK3Camera, what::AbstractString; allowed::T
         error("AndorSDK3Camera $(camera.unique_id): $what refused: the camera is not initialized")
     elseif camera.phase === :idle
         error("AndorSDK3Camera $(camera.unique_id): $what refused: the camera is idle")
+    elseif camera.phase === :half_open
+        error("AndorSDK3Camera $(camera.unique_id): $what refused: initialize failed and the camera could not be " *
+              "closed again; call `shutdown`")
     else
         error("AndorSDK3Camera $(camera.unique_id): $what refused: the camera is $(camera.phase); call `abort` first")
     end
 end
 
 # --- Features --------------------------------------------------------------------------------------------------
-# One rule for the names the driver sets itself, used by the constructor, `initialize` and `setfeature!`.
+# One rule for the names the driver sets itself, used by the constructor, `initialize` and `setfeature!`. The library
+# looks a name up with its ASCII spaces removed and its case ignored (3.15.30175; Andor's own example writes
+# "AOI Width"), so every spelling of an owned name is refused, not only the header's.
 function require_settable_feature(name)
     name isa AbstractString || throw(ArgumentError("a feature name must be a string, got $(repr(name))"))
     isempty(name) && throw(ArgumentError("a feature name is empty"))
-    name in OWNED_FEATURES &&
+    normalize_feature_name(name) in OWNED_NORMALIZED &&
         throw(ArgumentError("feature $name is set by the driver itself and cannot be set by a caller"))
     return nothing
 end
@@ -404,7 +478,9 @@ end
 # found still acquiring. If confirmed the phase is `:idle`; otherwise `:unknown`, the failure is in `last_error`, and
 # the function throws. The queued buffers are dropped only after a flush that succeeded, and kept otherwise. It
 # contains no point at which a task can switch but one lock held for a single statement (`leak_buffers!`): no `sleep`,
-# no I/O. A non-library exception (an interrupt) leaves `:unknown` and is rethrown. A closed camera is not touched.
+# no I/O, and no logger. A non-library exception (an interrupt) leaves `:unknown` and is rethrown. A closed camera is
+# not touched. Returns the stop command's error when it was absorbed (the camera was found stopped anyway), else
+# `nothing`; the caller may say so (`note_absorbed_stop`), once the state is recorded and outside the deferral.
 function stop!(camera::AndorSDK3Camera)
     (camera.phase === :closed || camera.handle == AT_HANDLE_UNINITIALISED) && return nothing
     sdk, handle = camera.sdk, camera.handle
@@ -444,24 +520,32 @@ function stop!(camera::AndorSDK3Camera)
               stop_error !== nothing ? stop_error :
               ErrorException("AndorSDK3Camera $(camera.unique_id): the camera still reports CameraAcquiring after the stop")
     if failure === nothing
-        stop_error === nothing || @debug "AndorSDK3Camera $(camera.unique_id): AcquisitionStop answered an error, but the camera was found stopped" stop_error
         camera.last_error = nothing
         set_phase!(camera, :idle)
-        return nothing
+        return stop_error
     end
     camera.last_error = failure
     set_phase!(camera, :unknown)
     throw(failure)
 end
 
+# What the stop did not report: `AcquisitionStop` answered an error and the camera was found stopped anyway. A diagnostic,
+# so it runs after the state is recorded and outside the deferral, where a logger may yield or be interrupted.
+function note_absorbed_stop(camera::AndorSDK3Camera, stop_error)
+    stop_error === nothing ||
+        @debug "AndorSDK3Camera $(camera.unique_id): AcquisitionStop answered an error, but the camera was found stopped" stop_error
+    return nothing
+end
+
 # `stop!` with Ctrl-C deferred, so a second interrupt cannot split the stop from its confirmation; it is delivered when
 # the stop has finished. The lock is taken first: taking it can wait, and a deferred interrupt must not wait.
 function stop_deferred!(camera::AndorSDK3Camera)
-    @lock camera.lock begin
+    absorbed = @lock camera.lock begin
         Base.disable_sigint() do
             stop!(camera)
         end
     end
+    note_absorbed_stop(camera, absorbed)
     return nothing
 end
 
