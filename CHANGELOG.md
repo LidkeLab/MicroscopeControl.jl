@@ -33,8 +33,11 @@ source, not observed. Hardware checks are owed at each instrument's repin.
   beyond these are an ordered list of `features` (`"Name" => value`) sent at `initialize` and read back; the features
   the driver sets itself (the area of interest and binning, exposure, trigger and cycle settings) are refused there
   and in `setfeature!`. Every start sends every setting; the request (`exposure_time`) and the report
-  (`exposure_time_actual`, read after the last setting) are separate fields. A frame is `(height, width)`, `[y, x]`,
-  converted once with `rowmajor_to_yx`, the camera's row padding dropped; `Mono16` and `Mono12` are decoded, any other
+  (`exposure_time_actual`, read after the last setting, with `readout_time_s` and `pixel_encoding`, also after each
+  `setfeature!`) are separate fields. `capture` reads the exposure, region, trigger mode and timeout once at its start and
+  checks and sends that one set. A model that has `AOIBinning` and not `AOIHBin`/`AOIVBin` (Neo) is set to `1x1` at
+  `initialize`. A frame is `(height, width)`, `[y, x]`, converted once with `rowmajor_to_yx`, the camera's row padding
+  dropped (an image larger than its rows, padded at the end, decodes from the rows); `Mono16` and `Mono12` are decoded, any other
   encoding throws. The driver starts no task and polls for a frame with a timeout of zero and `sleep`, releasing the
   camera's lock between polls (so `abort` from another task runs while `capture` waits), with a deadline fixed before
   the start (`AT_Command`, the start and the stop, still blocks until the camera has done it). After the frame is read,
@@ -43,7 +46,11 @@ source, not observed. Hardware checks are owed at each instrument's repin.
   error. The library is counted for the whole process under one lock (`AT_InitialiseLibrary` for the first holder,
   `AT_FinaliseLibrary` when the last gives it back), as are the indexes this process has open, so a listing or a
   serial search never opens an index that a camera in the process holds. `shutdown` attempts every step (stop, close,
-  give back the library), throws the first failure, and leaves the camera `:closed` either way. `shutdown` from
+  give back the library), throws the first failure, and leaves the camera `:closed` when the close succeeded; when the
+  close failed the camera keeps its handle and its record of the open index and stays open, so a second `shutdown`
+  retries the close. `abort` sends `AcquisitionStop` only when `CameraAcquiring` reads true, so it does not throw on an
+  idle camera. A buffer whose flush or close failed stays referenced for the life of the process, so the library cannot
+  write into freed memory. `shutdown` from
   another task while `capture` waits makes `capture` throw without touching the closed camera. The driver checks
   every library return code and cleans up with ordinary `try`/`finally`; it enforces no safety of its own: a Ctrl-C
   may leave the camera in any state, and stopping it is left to the system around the package. `live`, `sequence`,

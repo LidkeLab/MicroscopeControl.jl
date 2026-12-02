@@ -81,6 +81,7 @@ mutable struct FakeCamera
     armed::Bool                               # started and not yet stopped, even if a fixed cycle has ended by itself
     short_return::Int                         # AT_WaitBuffer reports this many bytes fewer than were queued
     stride_override::Int                      # nonzero: the row length in bytes, whatever the width needs
+    size_override::Int                        # nonzero: ImageSizeBytes, whatever the rows and the metadata come to
 end
 
 struct Call
@@ -189,7 +190,7 @@ function zyla_camera(; serial = "TEST-0001", width = 60, height = 40, granularit
         "SoftwareTrigger" => feature_command(),
     )
     return FakeCamera(:zyla, features, false, 0, false, [], [], 0, 0, granularity, 0, false, false, UInt8[],
-                      0, false, false, 0, 0)
+                      0, false, false, 0, 0, 0)
 end
 
 # A camera of the Simcam profile: only the features of Andor's Simcam Feature Reference, no row padding.
@@ -223,7 +224,7 @@ function simcam_camera(; serial = "SIM-0001", width = 48, height = 36)
         "AcquisitionStop" => feature_command(),
     )
     return FakeCamera(:simcam, features, false, 0, false, [], [], 0, 0, 1, 0, false, false, UInt8[],
-                      0, false, false, 0, 0)
+                      0, false, false, 0, 0, 0)
 end
 
 # --- derived values and the frame source -------------------------------------------------------------------------
@@ -237,7 +238,7 @@ function row_stride(c::FakeCamera)
     return cld(row, c.stride_granularity) * c.stride_granularity
 end
 # Metadata, when on, is appended to the frame (M3 p.37): the image is bigger than stride times height.
-image_size(c::FakeCamera) =
+image_size(c::FakeCamera) = c.size_override > 0 ? c.size_override :
     row_stride(c) * fval(c, "AOIHeight") + (haskey(c.features, "MetadataEnable") && fval(c, "MetadataEnable") ? 32 : 0)
 
 function current_value(c::FakeCamera, name::String)
@@ -365,8 +366,8 @@ end
 value_of(who, feat::Feature, feature) =
     who === :system ? feat.value : current_value(who, spelled(who.features, feature))
 
-# The effect of a lifecycle call has happened; `after_hook` runs before the call returns, which is where a real
-# interrupt would be delivered.
+# The effect of a lifecycle call has happened; `after_hook` runs before the call returns, which is where a test runs
+# another task between a call's effect and its return.
 function leave!(f::FakeAtCore, name::Symbol)
     f.after_hook === nothing || f.after_hook(name)
     return Cint(0)

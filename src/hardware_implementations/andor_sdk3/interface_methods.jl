@@ -7,7 +7,9 @@ const LINUX_NO_CAMERA_HINT =
     "/sys/module/usbcore/parameters/usbfs_memory_mb should be 1000 (Andor's USB configuration notes)."
 
 # --- Finding a camera ------------------------------------------------------------------------------------------
-describe_failure(e::AndorSDK3Error) = "$(e.name) ($(e.code))"
+# The call that failed, as the library answered it: an index that opened but would not say its serial is not "could not open".
+describe_failure(e::AndorSDK3Error) =
+    "$(e.call)$(isempty(e.feature) ? "" : "(\"$(e.feature)\")") failed: $(e.name) ($(e.code))"
 
 # Andor's simulated cameras name themselves "SIMCAM ..."; they open without the USB setup a real camera needs, so a
 # listing of nothing else says nothing about that setup.
@@ -18,16 +20,16 @@ is_simulated(model::AbstractString) = startswith(uppercase(model), "SIM")
 
 The cameras the library lists, as `(index, model, serial)`: each is opened to read them and closed again. A camera
 that another object in this process holds is listed from that object's record without being opened, and an index that
-will not open (another program holds it, `AT_ERR_DEVICEINUSE`) is listed with the code in place of its model. It takes a
-count of the library, so it never finalizes the library under an open camera, and it holds the process's record of
+will not open or read (another program holds it, `AT_ERR_DEVICEINUSE`) is listed with the call that failed and its code in
+place of its model; if the cleanup after a failure fails too, the first failure is thrown. It takes a count of the library, so it never finalizes the library under an open camera, and it holds the process's record of
 open handles for its whole run, so no other `initialize` or `list_cameras` opens an index meanwhile. Not exported.
 """
 function list_cameras(sdk::SDK3Binding = AtCore())
     use = LibraryUse(false)
     @lock REGISTRY_LOCK begin
         acquire_library!(sdk, use)
+        rows = NamedTuple{(:index, :model, :serial),Tuple{Int,String,String}}[]
         try
-            rows = NamedTuple{(:index, :model, :serial),Tuple{Int,String,String}}[]
             count = get_int(sdk, AT_HANDLE_SYSTEM, "DeviceCount")
             for index in 0:count-1
                 at = held_at(sdk, index)
@@ -38,12 +40,14 @@ function list_cameras(sdk::SDK3Binding = AtCore())
                 end
                 look = probe_index!(sdk, index)
                 push!(rows, look.failure === nothing ? (index = index, model = look.model, serial = look.serial) :
-                            (index = index, model = "<could not open: $(describe_failure(look.failure))>", serial = ""))
+                            (index = index, model = "<$(describe_failure(look.failure))>", serial = ""))
             end
-            return rows
-        finally
-            release_library!(sdk, use)
+        catch
+            after_failure(() -> release_library!(sdk, use))
+            rethrow()
         end
+        release_library!(sdk, use)
+        return rows
     end
 end
 
@@ -73,7 +77,7 @@ function find_camera!(camera::AndorSDK3Camera)
             look = probe_index!(sdk, index, camera.serial)
             if look.failure !== nothing
                 in_use |= look.failure.code == AT_ERR_DEVICEINUSE
-                push!(found, "index $index: could not be opened: $(describe_failure(look.failure))")
+                push!(found, "index $index: $(describe_failure(look.failure))")
                 continue
             end
             is_simulated(look.model) || (real_seen += 1)
@@ -106,7 +110,8 @@ operation that may open an index first refuses (throws, rather than letting the 
 Andor's scratch files in `/tmp` exist and belong to another account; the message names each file and its owner, and the
 same operation refuses a 32-bit Julia before the library is loaded. A failure at any step closes what was opened and
 gives back the library count before it is rethrown, so `initialize` can be called again; a failure of that cleanup
-does not replace the error thrown.
+does not replace the error thrown. If the close failed, the camera stays open (`:idle`, holding its handle and its count
+of the library) and `shutdown` retries it.
 """
 function initialize(camera::AndorSDK3Camera)
     @lock camera.lock begin
@@ -120,7 +125,11 @@ function initialize(camera::AndorSDK3Camera)
             set_phase!(camera, :idle)
         catch
             after_failure(() -> close_held!(camera))
-            after_failure(() -> release_library!(camera.sdk, camera))
+            if camera.handle == AT_HANDLE_UNINITIALISED
+                after_failure(() -> release_library!(camera.sdk, camera))
+            else
+                set_phase!(camera, :idle)       # the close failed: the camera is still open, and `shutdown` retries it
+            end
             rethrow()
         end
     end
@@ -147,6 +156,9 @@ function open_camera_state!(camera::AndorSDK3Camera, model::AbstractString)
     camera.camera_format = CameraFormat(width, height, pixelsize, NaN, "SCMOS")
     set_default!(sdk, handle, "AOIHBin", 1)
     set_default!(sdk, handle, "AOIVBin", 1)
+    # a model with one binning feature and not the pair (Neo): the option string, which setfeature! refuses as ours
+    is_implemented(sdk, handle, "AOIHBin") && is_implemented(sdk, handle, "AOIVBin") ||
+        set_default!(sdk, handle, "AOIBinning", "1x1")
     set_default!(sdk, handle, "AccumulateCount", 1)
     set_default!(sdk, handle, "MetadataEnable", false)
     set_default!(sdk, handle, "VerticallyCentreAOI", false)
@@ -175,47 +187,57 @@ end
     shutdown(camera::AndorSDK3Camera)
 
 Stop any acquisition, close the camera, and give back the camera's count of the library; the last holder finalizes it.
-Each step is attempted even when an earlier one failed, and the first failure is thrown at the end. The camera is
-`:closed` with its handle cleared afterward either way, and `initialize` may be called again. `shutdown` replaces the
+Each step is attempted even when an earlier one failed, and the first failure is thrown at the end. When the close
+succeeded the camera is `:closed`, its handle cleared, and `initialize` may be called again. When the close failed the
+camera keeps its handle, its record of the open index and its count of the library, and stays open (`:idle`): calling
+`shutdown` again retries the close, and no listing opens that index meanwhile. `shutdown` replaces the
 acquisition a `capture` in another task is waiting for, so that task throws and does not touch the closed camera.
 """
 function shutdown(camera::AndorSDK3Camera)
     @lock camera.lock begin
         camera.acquisition_id += 1
         failure = nothing
-        for step in Function[() -> camera.phase === :acquiring && stop!(camera),
-                             () -> close_held!(camera), () -> release_library!(camera.sdk, camera)]
+        for step in Function[() -> camera.phase === :acquiring && stop!(camera), () -> close_held!(camera)]
             try
                 step()
             catch e
                 failure === nothing && (failure = e)
             end
         end
-        set_phase!(camera, :closed)
+        if camera.handle == AT_HANDLE_UNINITIALISED
+            try
+                release_library!(camera.sdk, camera)
+            catch e
+                failure === nothing && (failure = e)
+            end
+            set_phase!(camera, :closed)
+        end
         failure === nothing || throw(failure)
     end
     return nothing
 end
 
 # --- The three setters -----------------------------------------------------------------------------------------
-function send_exposure!(camera::AndorSDK3Camera)
+# Each sender takes the value to send: a setter passes the camera's field, `capture` the one it read at its start.
+function send_exposure!(camera::AndorSDK3Camera, exposure::Float64 = camera.exposure_time)
     sdk, handle = camera.sdk, camera.handle
     low = get_float_min(sdk, handle, "ExposureTime")
     high = get_float_max(sdk, handle, "ExposureTime")
-    low <= camera.exposure_time <= high ||
-        throw(ArgumentError("AndorSDK3Camera $(camera.unique_id): exposure_time $(camera.exposure_time) s is outside " *
+    low <= exposure <= high ||
+        throw(ArgumentError("AndorSDK3Camera $(camera.unique_id): exposure_time $exposure s is outside " *
                             "the camera's range $low to $high s"))
-    set_float(sdk, handle, "ExposureTime", camera.exposure_time)
+    set_float(sdk, handle, "ExposureTime", exposure)
     return nothing
 end
 
-# What the camera reports about the exposure it will use, read once, after every setting that can change it: the
-# limits and values of the timing features depend on the others (M3 p.16). `ReadoutTime` is absent on Andor's simulated
-# camera.
+# What the camera reports about the exposure it will use and the pixels it will send, read after every setting that can
+# change it (the setters, `setfeature!`, and `capture` after its last write): the limits and values of the timing
+# features depend on the others (M3 p.16). `ReadoutTime` is absent on Andor's simulated camera.
 function refresh_actuals!(camera::AndorSDK3Camera)
     sdk, handle = camera.sdk, camera.handle
     camera.exposure_time_actual = get_float(sdk, handle, "ExposureTime")
     camera.readout_time_s = is_implemented(sdk, handle, "ReadoutTime") ? get_float(sdk, handle, "ReadoutTime") : NaN
+    camera.pixel_encoding = get_enum_string(sdk, handle, "PixelEncoding")
     return nothing
 end
 
@@ -237,9 +259,8 @@ end
 
 # The AOI is sent in Andor's order, width, left, height, top (M3 p.39), each within the range the camera reports,
 # then read back. A difference throws and leaves `roi` as the caller wrote it.
-function send_roi!(camera::AndorSDK3Camera)
+function send_roi!(camera::AndorSDK3Camera, roi::CameraROI = camera.roi)
     sdk, handle = camera.sdk, camera.handle
-    roi = camera.roi
     format = camera.camera_format
     (roi.width >= 1 && roi.height >= 1 && roi.x_start >= 1 && roi.y_start >= 1 &&
      roi.x_start + roi.width - 1 <= format.x_pixels && roi.y_start + roi.height - 1 <= format.y_pixels) ||
@@ -278,9 +299,9 @@ function CameraInterface.setroi!(camera::AndorSDK3Camera)
     return nothing
 end
 
-function send_trigger_mode!(camera::AndorSDK3Camera)
+function send_trigger_mode!(camera::AndorSDK3Camera, mode::TriggerMode = camera.trigger_mode)
     sdk, handle = camera.sdk, camera.handle
-    option = TRIGGER_MODE_STRINGS[camera.trigger_mode]
+    option = TRIGGER_MODE_STRINGS[mode]
     try
         set_enum_string(sdk, handle, "TriggerMode", option)
     catch e
@@ -317,12 +338,12 @@ function CameraInterface.settriggermode!(camera::AndorSDK3Camera)
 end
 
 # --- capture ---------------------------------------------------------------------------------------------------
-# Seconds a frame is given, read once before the start. With `frame_timeout_s` set, that. Otherwise `2 * period + 1`,
+# Seconds a frame is given, read once before the start. With `explicit` (the `frame_timeout_s` capture read at its start)
+# set, that. Otherwise `2 * period + 1`,
 # where the period is the longer of the camera's cycle time (the reciprocal of `FrameRate`) and its exposure plus
 # readout, as the camera reported them (plan 3.1, rule 6). With an external trigger the driver cannot know the period,
 # so `capture` requires `frame_timeout_s`. The caller holds the lock.
-function frame_deadline_s(camera::AndorSDK3Camera)
-    explicit = camera.frame_timeout_s
+function frame_deadline_s(camera::AndorSDK3Camera, explicit::Union{Nothing,Float64})
     if explicit !== nothing
         (isfinite(explicit) && explicit > 0) ||
             throw(ArgumentError("AndorSDK3Camera $(camera.unique_id): frame_timeout_s must be a positive number of " *
@@ -349,8 +370,6 @@ end
     @lock camera.lock begin
         camera.acquisition_id == id ||
             error("AndorSDK3Camera $(camera.unique_id): capture stopped by abort or shutdown")
-        camera.phase === :acquiring ||
-            error("AndorSDK3Camera $(camera.unique_id): capture interrupted: the camera is $(camera.phase)")
         arrived = poll_buffer(camera.sdk, camera.handle)
         arrived === nothing && return nothing
         address, size = arrived
@@ -389,8 +408,9 @@ when set, else `2 * period + 1` seconds, the period being the longer of the cycl
 with an external trigger `frame_timeout_s` is required and `capture` throws without a library call if it is not set.
 
 After the frame is read the acquisition is stopped (`AcquisitionStop`, `AT_Flush`), and a stop that fails throws. Any
-other failure, the deadline and an interrupt included, stops the acquisition too and then throws the error: a stop
-that fails as well does not replace it. A `shutdown` or `abort` from another task while `capture` waits makes `capture`
+other failure, the deadline included, stops the acquisition too and then throws the error: a stop that fails as well
+does not replace it. The exposure, region, trigger mode and timeout are read once at the start and that one set is
+checked and sent. A `shutdown` or `abort` from another task while `capture` waits makes `capture`
 throw without touching the camera. Never returns `nothing`. Throws unless the camera is idle.
 """
 function CameraInterface.capture(camera::AndorSDK3Camera)
@@ -402,21 +422,25 @@ function CameraInterface.capture(camera::AndorSDK3Camera)
     try
         @lock camera.lock begin
             require_phase(camera, "capture")
-            camera.trigger_mode === INTERNAL || camera.frame_timeout_s !== nothing ||
-                throw(ArgumentError("AndorSDK3Camera $(camera.unique_id): trigger mode $(camera.trigger_mode) needs " *
+            # what the caller asked for, read once: the fields may be edited meanwhile (the panel's menu does), and
+            # what is checked is what is sent
+            exposure, trigger_mode, explicit = camera.exposure_time, camera.trigger_mode, camera.frame_timeout_s
+            roi = CameraROI(camera.roi.x_start, camera.roi.y_start, camera.roi.width, camera.roi.height)
+            trigger_mode === INTERNAL || explicit !== nothing ||
+                throw(ArgumentError("AndorSDK3Camera $(camera.unique_id): trigger mode $trigger_mode needs " *
                                     "frame_timeout_s: the driver cannot know the period of an external trigger"))
-            camera.frame_timeout_s === nothing || frame_deadline_s(camera)       # refuse a bad timeout before any call
-            send_exposure!(camera)
-            send_roi!(camera)
-            send_trigger_mode!(camera)
-            refresh_actuals!(camera)
+            explicit === nothing || frame_deadline_s(camera, explicit)           # refuse a bad timeout before any call
+            send_exposure!(camera, exposure)
+            send_roi!(camera, roi)
+            send_trigger_mode!(camera, trigger_mode)
             camera.capture_mode = SINGLE_FRAME
             set_feature!(sdk, camera.handle, "CycleMode", "Fixed")
             set_feature!(sdk, camera.handle, "FrameCount", 1)
+            refresh_actuals!(camera)                                             # after the last write
             layout = read_layout(sdk, camera.handle, camera.unique_id)
             require_decodable(layout, camera.unique_id)
             camera.layout = layout
-            timeout_s = frame_deadline_s(camera)
+            timeout_s = frame_deadline_s(camera, explicit)
             camera.acquisition_id += 1
             id = camera.acquisition_id
             set_phase!(camera, :acquiring)
@@ -444,15 +468,15 @@ end
 """
     abort(camera::AndorSDK3Camera)
 
-Stop any acquisition: `AcquisitionStop`, then `AT_Flush`, whatever the camera's phase. The camera is left open and
-`:idle`. A call that fails is thrown, the first one if both did. A task waiting in `capture` sees the acquisition
+Stop any acquisition: `AcquisitionStop` when `CameraAcquiring` reads true, then `AT_Flush` either way, whatever the
+camera's phase, so `abort` on an idle camera sends no stop. The camera is left open and `:idle`. A call that fails is thrown, the first one if both did. A task waiting in `capture` sees the acquisition
 replaced and throws. Throws if the camera is not initialized.
 """
 function CameraInterface.abort(camera::AndorSDK3Camera)
     @lock camera.lock begin
         require_phase(camera, "abort"; allowed = (:idle, :acquiring))
         camera.acquisition_id += 1
-        stop!(camera)
+        stop!(camera; only_if_acquiring = true)
     end
     return nothing
 end
@@ -498,7 +522,8 @@ end
     AndorSDK3.setfeature!(camera::AndorSDK3Camera, name, value)
 
 Set the feature `name` by the Julia type of `value` (`Bool`, `Integer`, `AbstractFloat`, or `String` for an enumerated
-option) and return the value read back; `export_state` then reports that value. Only while the camera is idle; throws if
+option) and return the value read back; `export_state` then reports that value, with the exposure, readout time and
+pixel encoding the camera reports after the write. Only while the camera is idle; throws if
 the feature is not implemented or not writable, or if the read-back differs. Throws `ArgumentError`, with no library
 call, for a feature the driver sets itself (the area of interest and binning, `ExposureTime`, `FrameRate`,
 `FrameCount`, `CycleMode`, `TriggerMode`, `AccumulateCount`, `MetadataEnable`, `VerticallyCentreAOI`): use the camera's
@@ -516,6 +541,7 @@ function setfeature!(camera::AndorSDK3Camera, name::AbstractString, value)
             error("AndorSDK3Camera $(camera.unique_id): feature $name is not writable now")
         got = set_feature!(sdk, handle, name, value isa AbstractString ? String(value) : value)
         camera.feature_values[normalize_feature_name(name)] = String(name) => got
+        refresh_actuals!(camera)                 # the write may have changed the timing or the pixel encoding
         return got
     end
 end
@@ -586,7 +612,7 @@ function export_state(camera::AndorSDK3Camera)
             "trigger_mode" => string(camera.trigger_mode),
             "sequence_length" => camera.sequence_length,
             "frame_timeout_s" => camera.frame_timeout_s === nothing ? NaN : camera.frame_timeout_s,
-            "pixel_encoding" => camera.layout.encoding,
+            "pixel_encoding" => camera.pixel_encoding,
             "cooling_requested" => camera.cooling,
             "sensor_temperature_c" => celsius,
             "temperature_status" => status,

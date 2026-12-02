@@ -179,9 +179,9 @@ function probe_index!(sdk::SDK3Binding, index::Integer, keep = nothing)
     return (; model, serial, handle = kept ? handle : AT_HANDLE_UNINITIALISED, failure)
 end
 
-# Close the camera's own handle and forget it, whether or not the close succeeded: a handle that could not be closed is
-# not the driver's to hold on to, and the camera is no longer using it. The library is told of the close before the
-# buffers it may have held are let go.
+# Close the camera's own handle and forget it. A close that fails leaves the handle and the process's record of the open
+# index as they were, so a second `shutdown` retries the close and no listing opens that index meanwhile. The library is
+# told of the close before the buffers it may have held are let go; if the close fails they are kept for good.
 function close_held!(camera::AndorSDK3Camera)
     camera.handle == AT_HANDLE_UNINITIALISED && return nothing
     # the library may hand the number of a handle it has just closed to the next open, so no other task may open
@@ -190,11 +190,13 @@ function close_held!(camera::AndorSDK3Camera)
         handle = camera.handle
         try
             close_camera(camera.sdk, handle)
-            drop_buffers!(camera)
-        finally
-            forget_handle!(camera.sdk, handle)
-            camera.handle = AT_HANDLE_UNINITIALISED
+        catch
+            leak_buffers!(camera)
+            rethrow()
         end
+        drop_buffers!(camera)
+        forget_handle!(camera.sdk, handle)
+        camera.handle = AT_HANDLE_UNINITIALISED
     end
     return nothing
 end
@@ -204,6 +206,15 @@ end
 function drop_buffers!(camera)
     empty!(camera.buffers)
     empty!(camera.queued)
+    return nothing
+end
+
+# A buffer whose flush or close failed may still be written into by the library, and the camera may be dropped: this
+# process-wide set keeps it referenced for the life of the process.
+const LEAKED_BUFFERS = Base.IdSet{Vector{UInt8}}()
+const LEAK_LOCK = ReentrantLock()
+function leak_buffers!(camera)
+    @lock LEAK_LOCK union!(LEAKED_BUFFERS, camera.buffers)
     return nothing
 end
 
@@ -279,8 +290,9 @@ function set_default!(sdk::SDK3Binding, handle::Integer, name::AbstractString, v
 end
 
 # --- The frame -------------------------------------------------------------------------------------------------
-# Read the geometry of the frame the camera will deliver (M3 p.33-34, p.37): stride times height must equal the
-# image size. A camera without `AOIStride` (Andor's simulated camera) has none: the stride is the size over the height.
+# Read the geometry of the frame the camera will deliver (M3 p.33-34, p.37-38): the rows, stride times height, come first
+# and fit in the image size, which may be larger (padding at the end of the image, metadata). A camera without
+# `AOIStride` (Andor's simulated camera) has none: the stride is the size over the height.
 function read_layout(sdk::SDK3Binding, handle::Integer, unique_id::AbstractString)
     size = get_int(sdk, handle, "ImageSizeBytes")
     width = get_int(sdk, handle, "AOIWidth")
@@ -294,9 +306,8 @@ function read_layout(sdk::SDK3Binding, handle::Integer, unique_id::AbstractStrin
             error("AndorSDK3Camera $unique_id: ImageSizeBytes $size is not a whole number of rows of $height")
         stride = size ÷ height
     end
-    stride * height == size ||
-        error("AndorSDK3Camera $unique_id: AOIStride $stride times height $height is not ImageSizeBytes $size " *
-              "(is metadata on?)")
+    stride * height <= size ||
+        error("AndorSDK3Camera $unique_id: AOIStride $stride times height $height is more than ImageSizeBytes $size")
     return FrameLayout(width, height, stride, size, encoding)
 end
 
@@ -319,20 +330,24 @@ end
 # to `(height, width)` indexed `[y, x]` (M3 p.33-34, p.36). Nothing else permutes or flips it.
 function decode_frame(layout::FrameLayout, buffer::Vector{UInt8}, unique_id::AbstractString)
     require_decodable(layout, unique_id)
-    words = reinterpret(UInt16, view(buffer, 1:layout.image_size_bytes))
+    words = reinterpret(UInt16, view(buffer, 1:layout.stride_bytes*layout.height))
     return CameraInterface.rowmajor_to_yx(words, layout.width, layout.height; stride = layout.stride_bytes ÷ 2)
 end
 
 # --- The stop --------------------------------------------------------------------------------------------------
 # Stop an acquisition the way Andor's own sequence does (M3 p.32, p.46-47): `AcquisitionStop`, then `AT_Flush` whatever
-# the stop answered. The camera is `:idle` afterward and the buffers are let go once the flush succeeded. A call that
-# failed is thrown, the first one if both did. The caller holds `camera.lock`. A closed camera is not touched.
-function stop!(camera::AndorSDK3Camera)
+# the stop answered. With `only_if_acquiring` the stop is sent only when `CameraAcquiring` reads true (`abort`, which may
+# find the camera idle). The camera is `:idle` afterward and the buffers are let go once the flush succeeded; if the
+# flush failed they are kept for good. A call that failed is thrown, the first one if both did. The caller holds
+# `camera.lock`. A closed camera is not touched.
+function stop!(camera::AndorSDK3Camera; only_if_acquiring::Bool = false)
     camera.handle == AT_HANDLE_UNINITIALISED && return nothing
     sdk, handle = camera.sdk, camera.handle
     failure = nothing
     try
-        command(sdk, handle, "AcquisitionStop")
+        if !only_if_acquiring || get_bool(sdk, handle, "CameraAcquiring")
+            command(sdk, handle, "AcquisitionStop")
+        end
     catch e
         e isa AndorSDK3Error || rethrow()
         failure = e
@@ -342,6 +357,7 @@ function stop!(camera::AndorSDK3Camera)
         drop_buffers!(camera)
     catch e
         e isa AndorSDK3Error || rethrow()
+        leak_buffers!(camera)
         failure === nothing && (failure = e)
     end
     set_phase!(camera, :idle)

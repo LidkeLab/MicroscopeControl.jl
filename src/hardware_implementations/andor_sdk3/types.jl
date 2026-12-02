@@ -49,7 +49,7 @@ and `AndorSDK3.list_cameras` can share one process.
   `frame_timeout_s`, required with any external trigger because the driver cannot know the period.
   `setexposuretime!`, `setroi!` and `settriggermode!` send them, and so does every start: there is no cached
   "already set up". The driver never overwrites a field the caller set; what the camera reported is in
-  `exposure_time_actual`, `readout_time_s` and `layout`.
+  `exposure_time_actual`, `readout_time_s`, `pixel_encoding` and `layout`.
 - `features`: an ordered list of `"FeatureName" => value` pairs sent at `initialize` after the driver's own defaults
   and read back. A `Bool` goes to `AT_SetBool`, an `Integer` to `AT_SetInt`, an `AbstractFloat` to `AT_SetFloat`
   and a `String` to `AT_SetEnumString`. Order matters: changing the gain control changes `PixelEncoding`. The
@@ -96,6 +96,7 @@ mutable struct AndorSDK3Camera <: Camera
     feature_values::Dict{String,Pair{String,Any}}   # normalized name => (last spelling => value as read back)
     exposure_time_actual::Float64
     readout_time_s::Float64
+    pixel_encoding::String
     layout::FrameLayout
     # driver state
     handle::Cint                            # AT_H; AT_HANDLE_UNINITIALISED (-1) when closed
@@ -137,7 +138,7 @@ mutable struct AndorSDK3Camera <: Camera
                    frame_timeout_s === nothing ? nothing : Float64(frame_timeout_s),
                    SINGLE_FRAME,
                    CameraFormat(0, 0, 0.0, NaN, "SCMOS"), Dict{String,String}(), Dict{String,Pair{String,Any}}(),
-                   NaN, NaN, FrameLayout(0, 0, 0, 0, ""),
+                   NaN, NaN, "", FrameLayout(0, 0, 0, 0, ""),
                    AT_HANDLE_UNINITIALISED, :closed, false, 0, Vector{UInt8}[], Set{Ptr{UInt8}}(), false,
                    ReentrantLock())
     end
