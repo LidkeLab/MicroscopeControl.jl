@@ -45,11 +45,12 @@ source, not observed. Hardware checks are owed at each instrument's repin.
   own examples do); a failure of that stop is thrown, except that after another failure it does not replace the first
   error. The library is counted for the whole process under one lock (`AT_InitialiseLibrary` for the first holder,
   `AT_FinaliseLibrary` when the last gives it back), as are the indexes this process has open, so a listing or a
-  serial search never opens an index that a camera in the process holds. `shutdown` attempts every step (stop, close,
-  give back the library), throws the first failure, and leaves the camera `:closed` when the close succeeded; when the
-  close failed the camera keeps its handle and its record of the open index and stays open, so a second `shutdown`
-  retries the close. `abort` sends `AcquisitionStop` only when `CameraAcquiring` reads true, so it does not throw on an
-  idle camera. A buffer whose flush or close failed stays referenced for the life of the process, so the library cannot
+  serial search never opens an index that a camera in the process holds. `shutdown` attempts the close even when the
+  stop failed, gives back the library only after a close that succeeded, throws the first failure, and leaves the
+  camera `:closed` when the close succeeded; when the close failed the camera keeps its handle, its record of the open
+  index and its count of the library and stays open, so a second `shutdown` retries the close. `abort` always stops an
+  acquisition the driver started; on an idle camera it sends `AcquisitionStop` only when `CameraAcquiring` reads true,
+  so it does not throw there. A buffer whose flush or close failed stays referenced for the life of the process, so the library cannot
   write into freed memory. `shutdown` from
   another task while `capture` waits makes `capture` throw without touching the closed camera. The driver checks
   every library return code and cleans up with ordinary `try`/`finally`; it enforces no safety of its own: a Ctrl-C

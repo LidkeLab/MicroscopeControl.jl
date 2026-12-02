@@ -29,6 +29,7 @@ function list_cameras(sdk::SDK3Binding = AtCore())
     @lock REGISTRY_LOCK begin
         acquire_library!(sdk, use)
         rows = NamedTuple{(:index, :model, :serial),Tuple{Int,String,String}}[]
+        first_failure = nothing
         try
             count = get_int(sdk, AT_HANDLE_SYSTEM, "DeviceCount")
             for index in 0:count-1
@@ -39,6 +40,7 @@ function list_cameras(sdk::SDK3Binding = AtCore())
                     continue
                 end
                 look = probe_index!(sdk, index)
+                look.failure === nothing || first_failure !== nothing || (first_failure = look.failure)
                 push!(rows, look.failure === nothing ? (index = index, model = look.model, serial = look.serial) :
                             (index = index, model = "<$(describe_failure(look.failure))>", serial = ""))
             end
@@ -46,7 +48,13 @@ function list_cameras(sdk::SDK3Binding = AtCore())
             after_failure(() -> release_library!(sdk, use))
             rethrow()
         end
-        release_library!(sdk, use)
+        try
+            release_library!(sdk, use)
+        catch e
+            # the rows cannot be returned: an index's failure, which came first, is the one thrown
+            (e isa AndorSDK3Error && first_failure !== nothing) || rethrow()
+            throw(first_failure)
+        end
         return rows
     end
 end
@@ -187,7 +195,8 @@ end
     shutdown(camera::AndorSDK3Camera)
 
 Stop any acquisition, close the camera, and give back the camera's count of the library; the last holder finalizes it.
-Each step is attempted even when an earlier one failed, and the first failure is thrown at the end. When the close
+The close is attempted even when the stop failed, and the count is given back only after a close that succeeded; the
+first failure is thrown at the end. When the close
 succeeded the camera is `:closed`, its handle cleared, and `initialize` may be called again. When the close failed the
 camera keeps its handle, its record of the open index and its count of the library, and stays open (`:idle`): calling
 `shutdown` again retries the close, and no listing opens that index meanwhile. `shutdown` replaces the
@@ -400,14 +409,15 @@ end
     capture(camera::AndorSDK3Camera) -> Matrix{UInt16}
 
 Acquire one frame and return it as `(height, width)`, indexed `[y, x]`, `[1, 1]` at the top left, with the camera's row
-padding dropped. Every start sends every setting (exposure, region of interest, trigger mode), reads back what the
-camera reports (`exposure_time_actual`, `readout_time_s`), sets a fixed cycle of one frame and reads both back, reads
-the frame layout the camera reports (`layout`), flushes the library's queues, queues one buffer and starts. The frame
+padding dropped. Every start sends every setting (exposure, region of interest, trigger mode), sets a fixed cycle of
+one frame, then reads back what the camera reports (`exposure_time_actual`, `readout_time_s`, `pixel_encoding`) and
+the frame layout (`layout`), flushes the library's queues, queues one buffer and starts. The frame
 is awaited by polling, with a deadline fixed before the start (`frame_timeout_s`, which must be a positive number
 when set, else `2 * period + 1` seconds, the period being the longer of the cycle time and exposure plus readout);
 with an external trigger `frame_timeout_s` is required and `capture` throws without a library call if it is not set.
 
-After the frame is read the acquisition is stopped (`AcquisitionStop`, `AT_Flush`), and a stop that fails throws. Any
+After the frame is read the acquisition is stopped (`AcquisitionStop`, `AT_Flush`, as Andor's single-frame example
+does), and a stop that fails throws. Any
 other failure, the deadline included, stops the acquisition too and then throws the error: a stop that fails as well
 does not replace it. The exposure, region, trigger mode and timeout are read once at the start and that one set is
 checked and sent. A `shutdown` or `abort` from another task while `capture` waits makes `capture`
@@ -468,15 +478,18 @@ end
 """
     abort(camera::AndorSDK3Camera)
 
-Stop any acquisition: `AcquisitionStop` when `CameraAcquiring` reads true, then `AT_Flush` either way, whatever the
-camera's phase, so `abort` on an idle camera sends no stop. The camera is left open and `:idle`. A call that fails is thrown, the first one if both did. A task waiting in `capture` sees the acquisition
+Stop any acquisition: `AcquisitionStop`, then `AT_Flush` whatever the stop answered. During a `capture` the stop is
+always sent, even if the camera's one-frame cycle has already ended; on an idle camera it is sent only when
+`CameraAcquiring` reads true, so `abort` on an idle camera sends no stop. The camera is left open and `:idle`. A call that fails is thrown, the first one if both did. A task waiting in `capture` sees the acquisition
 replaced and throws. Throws if the camera is not initialized.
 """
 function CameraInterface.abort(camera::AndorSDK3Camera)
     @lock camera.lock begin
         require_phase(camera, "abort"; allowed = (:idle, :acquiring))
         camera.acquisition_id += 1
-        stop!(camera; only_if_acquiring = true)
+        # an acquisition the driver started is always stopped, as Andor's examples do, even when its fixed cycle has
+        # ended by itself; only an idle camera asks the library first
+        stop!(camera; only_if_acquiring = camera.phase === :idle)
     end
     return nothing
 end

@@ -487,6 +487,11 @@ sdk_method(f, T) = which(f, Tuple{T}).sig.parameters[2] === T
             @test camera.layout.image_size_bytes > camera.layout.stride_bytes * camera.layout.height
             @test camera.phase === :idle && queued_count(fake.cameras[1]) == 0
             @test violations(fake) == String[]
+            # an odd number of trailing bytes: only the rows are decoded
+            camera, fake = opened()
+            fake.cameras[1].size_override = Main.AndorSDK3Fake.row_stride(fake.cameras[1]) * 40 + 1
+            @test capture(camera) == expected_frame(1, 1, 40, 60)
+            @test violations(fake) == String[]
             # rows that do not fit in the image are refused before anything is queued
             camera, fake = opened()
             fake.cameras[1].size_override = 100 * 40       # fewer bytes than the 40 rows need
@@ -513,6 +518,12 @@ sdk_method(f, T) = which(f, Tuple{T}).sig.parameters[2] === T
             @test isnan(camera.readout_time_s)
             camera.roi = CameraROI(3, 4, 21, 10)
             @test capture(camera) == expected_frame(4, 3, 10, 21)
+            # end padding on a camera that does not report its row length: the rows are packed, not stretched to fill
+            camera.roi = CameraROI(1, 1, 48, 36)
+            fake.cameras[1].size_override = 96 * 36 + 72
+            @test capture(camera) == expected_frame(1, 1, 36, 48)
+            @test camera.layout.stride_bytes == 96
+            fake.cameras[1].size_override = 0
             temp, status = AS.sensor_temperature(camera)
             @test temp == 20.0 && status == ""
             shutdown(camera)
@@ -707,6 +718,29 @@ sdk_method(f, T) = which(f, Tuple{T}).sig.parameters[2] === T
             @test !fake.cameras[1].acquiring && camera.phase === :idle
             @test [(c.name, c.feature) for c in calls(fake)[n+1:end]] ==
                   [(:AT_GetBool, "CameraAcquiring"), (:AT_Command, "AcquisitionStop"), (:AT_Flush, "")]
+            @test violations(fake) == String[]
+        end
+
+        @testset "during a capture whose one-frame cycle has ended by itself, the stop is still sent" begin
+            fake = FakeAtCore(zyla_camera(); polls_before_frame = 100)
+            fake.cameras[1].needs_stop = true          # a library that refuses the next start until the stop
+            camera = AndorSDK3Camera(serial = "TEST-0001", sdk = fake, frame_timeout_s = 60.0)
+            initialize(camera)
+            task = Ref{Any}(nothing)
+            polled = Ref(0)
+            fake.hook = c -> begin
+                if c.name === :AT_WaitBuffer
+                    polled[] += 1
+                    # between two polls: the cycle ends by itself, then the abort runs before the driver polls again
+                    polled[] == 3 && (task[] = @async (fake.cameras[1].acquiring = false; abort(camera)))
+                end
+            end
+            err = try capture(camera) catch e e end
+            @test err isa ErrorException && occursin("stopped by abort", err.msg)
+            wait(task[])
+            fake.hook = nothing
+            fake.polls_before_frame = 1
+            @test capture(camera) == expected_frame(1, 1, 40, 60)
             @test violations(fake) == String[]
         end
 
@@ -1112,6 +1146,24 @@ sdk_method(f, T) = which(f, Tuple{T}).sig.parameters[2] === T
                 @test ref.value !== nothing
                 @test fake.cameras[1].open == fail_close
             end
+            # a failed close alone, with no failed flush before it to keep the buffer already
+            function strand_close()
+                fake = FakeAtCore(zyla_camera(serial = "TEST-A"), zyla_camera(serial = "TEST-B"))
+                other = AndorSDK3Camera(serial = "TEST-B", sdk = fake, unique_id = "b")
+                initialize(other)
+                camera = AndorSDK3Camera(serial = "TEST-A", sdk = fake)
+                initialize(camera)
+                push!(camera.buffers, zeros(UInt8, 64))               # as if the library still held it
+                ref = WeakRef(camera.buffers[1])
+                inject!(fake; call = :AT_Close, code = 10)
+                try shutdown(camera) catch end
+                clear_injections!(fake)
+                return ref, fake, other
+            end
+            ref, fake, other = strand_close()
+            GC.gc(); GC.gc()
+            @test ref.value !== nothing
+            @test fake.cameras[1].open
         end
 
         @testset "a probe that cannot be closed is thrown, and the library count is given back" begin
@@ -1583,6 +1635,16 @@ sdk_method(f, T) = which(f, Tuple{T}).sig.parameters[2] === T
             err = try AS.list_cameras(fake) catch e e end
             @test err isa AS.AndorSDK3Error && err.call == "AT_GetInt" && err.code == 17
             @test AS.LIBRARY[fake].count == 0
+
+            # an index's read failure, then a failed close of that probe or a failed finalize: the read failure is thrown
+            for cleanup in (:AT_Close, :AT_FinaliseLibrary)
+                fake = FakeAtCore(zyla_camera())
+                inject!(fake; call = :AT_GetString, feature = "SerialNumber", code = 17)
+                inject!(fake; call = cleanup, code = 10)
+                err = try AS.list_cameras(fake) catch e e end
+                @test err isa AS.AndorSDK3Error && err.feature == "SerialNumber" && err.code == 17
+                @test AS.LIBRARY[fake].count == 0
+            end
         end
 
         @testset "setfeature! and capture refresh what the camera reports after their last write" begin

@@ -174,9 +174,22 @@ function probe_index!(sdk::SDK3Binding, index::Integer, keep = nothing)
         e isa AndorSDK3Error || rethrow()
         failure = e
     finally
-        kept || close_camera(sdk, handle)
+        kept || close_probe(sdk, handle, failure)
     end
     return (; model, serial, handle = kept ? handle : AT_HANDLE_UNINITIALISED, failure)
+end
+
+# Close a handle opened only to look at it. If the look failed and the close fails too, the look's failure is thrown:
+# it came first.
+function close_probe(sdk::SDK3Binding, handle::Integer, failure)
+    failure === nothing && return close_camera(sdk, handle)
+    try
+        close_camera(sdk, handle)
+    catch e
+        e isa AndorSDK3Error || rethrow()
+        throw(failure)
+    end
+    return nothing
 end
 
 # Close the camera's own handle and forget it. A close that fails leaves the handle and the process's record of the open
@@ -292,7 +305,8 @@ end
 # --- The frame -------------------------------------------------------------------------------------------------
 # Read the geometry of the frame the camera will deliver (M3 p.33-34, p.37-38): the rows, stride times height, come first
 # and fit in the image size, which may be larger (padding at the end of the image, metadata). A camera without
-# `AOIStride` (Andor's simulated camera) has none: the stride is the size over the height.
+# `AOIStride` (Andor's simulated camera) pads no row: its rows are packed, two bytes a pixel for the encodings decoded
+# here (any other encoding is refused before a start).
 function read_layout(sdk::SDK3Binding, handle::Integer, unique_id::AbstractString)
     size = get_int(sdk, handle, "ImageSizeBytes")
     width = get_int(sdk, handle, "AOIWidth")
@@ -302,9 +316,7 @@ function read_layout(sdk::SDK3Binding, handle::Integer, unique_id::AbstractStrin
     if is_implemented(sdk, handle, "AOIStride")
         stride = get_int(sdk, handle, "AOIStride")
     else
-        size % height == 0 ||
-            error("AndorSDK3Camera $unique_id: ImageSizeBytes $size is not a whole number of rows of $height")
-        stride = size ÷ height
+        stride = encoding in DECODED_ENCODINGS ? 2 * width : size ÷ height
     end
     stride * height <= size ||
         error("AndorSDK3Camera $unique_id: AOIStride $stride times height $height is more than ImageSizeBytes $size")
