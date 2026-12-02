@@ -42,4 +42,9 @@ export save_h5, save_attributes_and_data
 include("skills.jl")
 export install_skills, uninstall_skills, list_skills
 
+# The instrument-agent layer's command machinery: a public submodule, not exported, so `using MicroscopeControl`
+# gains no name from it (`using MicroscopeControl.Agent` brings in its exports).
+include("agent/Agent.jl")
+public Agent
+
 end

@@ -11,6 +11,11 @@ const MC_PUBLIC_OBJECTS = Any[getfield(MicroscopeControl, n) for n in names(Micr
                               if isdefined(MicroscopeControl, n)]
 mc_public(obj) = any(o -> o === obj, MC_PUBLIC_OBJECTS)
 mc_internal(obj) = !mc_public(obj)
+# The agent layer is a public submodule: its own public names (exported, or declared `public` in it) are named on
+# its page by `@docs` blocks, and its "Internals" section takes every other docstring.
+const AGENT_PUBLIC_OBJECTS = Any[getfield(MicroscopeControl.Agent, n) for n in names(MicroscopeControl.Agent)
+                                 if isdefined(MicroscopeControl.Agent, n)]
+agent_internal(obj) = !any(o -> o === obj, AGENT_PUBLIC_OBJECTS)
 
 doc = makedocs(;
     modules=[MicroscopeControl],
@@ -36,6 +41,7 @@ doc = makedocs(;
             "Attenuators" => "api/attenuators.md",
             "Spatial light modulators" => "api/slm.md",
             "Triggerscope" => "api/triggerscope.md",
+            "Instrument agent: commands" => "api/agent.md",
             "Index" => "api/index.md",
         ],
     ],
