@@ -40,65 +40,81 @@ The cameras the library lists, as `(index, model, serial)`: each is opened to re
 that another object in this process holds is listed from that object's record without being opened, and an index that
 will not open (another program holds it, `AT_ERR_DEVICEINUSE`) is listed with the code in place of its model. It takes a
 count of the library, so it never finalizes the library under an open camera, and it holds the process's record of
-open handles for its whole run, so no other `initialize` or `list_cameras` opens an index meanwhile. A camera that was
-opened only to look at it and could not be closed again is still open in this process: its `model` says so, and a warning
-names it, once for each index, when the call has released its locks. Not exported.
+open handles for its whole run, so no other `initialize` or `list_cameras` opens an index meanwhile. There is one row for
+each index, read off the record of open handles when the listing is over: a camera that was opened only to look at it
+and could not be closed again is still open in this process, and its `model` says so and gives each distinct error its
+close gave (`AndorSDK3.export_state` lists them too); one that a later close in the same call did close is an ordinary
+row. The driver writes no log message. Not exported.
 """
 function list_cameras(sdk::SDK3Binding = AtCore())
     use = LibraryUse(false)
-    found = NamedTuple{(:index, :model, :serial),Tuple{Int,String,String}}[]
-    with_diagnostics() do
-        @lock REGISTRY_LOCK begin
-            stranded = track_stranded(sdk)
-            cause = nothing
-            try
-                acquire_library!(sdk, use, stranded)
-                count = get_int(sdk, AT_HANDLE_SYSTEM, "DeviceCount")
-                for index in 0:count-1
-                    at = held_at(sdk, index)
-                    if at !== nothing
-                        held = open_handles(sdk)[at]
-                        push!(found, (index = index, model = listed_model(held, held.model), serial = held.serial))
-                        continue
-                    end
-                    look = probe_index!(sdk, index, entry -> false, stranded)
-                    if look.failure !== nothing
-                        push!(found, (index = index, model = "<could not open: $(describe_failure(look.failure))>", serial = ""))
-                    else
-                        stuck = held_at(sdk, index)                 # looked at, and its close failed
-                        model = stuck === nothing ? look.model : listed_model(open_handles(sdk)[stuck], look.model)
-                        push!(found, (index = index, model = model, serial = look.serial))
-                    end
+    @lock REGISTRY_LOCK begin
+        a = Attempts()
+        observed = Observed[]
+        attempt!(a, "list the cameras") do
+            acquire_library!(sdk, use)
+            count = get_int(sdk, AT_HANDLE_SYSTEM, "DeviceCount")
+            for index in 0:count-1
+                at = held_at(sdk, index)
+                if at !== nothing
+                    held = open_handles(sdk)[at]
+                    push!(observed, Observed(index, held.model, held.serial, nothing))
+                    continue
                 end
-            catch e
-                cause = e
+                look = probe_index!(sdk, index)
+                push!(observed, Observed(index, look.model, look.serial, look.failure))
             end
-            a = Attempts()
-            attempt!(() -> release_library!(sdk, use), a, "release the library")
-            failures = conclude!(a, "list_cameras", cause)
-            if cause !== nothing
-                isempty(failures) || diagnose(() -> @error "AndorSDK3.list_cameras: giving back the library failed too" failures)
-                throw(cause)
-            end
-            isempty(failures) || throw(last(first(failures)))
         end
+        # the rows are the record's, as it stands when the looking is over
+        rows = a.interrupt === nothing && isempty(a.failures) ? listed_rows(sdk, observed) : nothing
+        attempt!(() -> release_library!(sdk, use), a, "release the library")
+        throw_failures!(a)
+        return rows
     end
-    return found
 end
 
-# What a listing shows as a camera's model: a probe handle that could not be closed is marked, because the camera is
-# then open in this process although nothing but this call looked at it.
-function listed_model(entry::HeldHandle, model::AbstractString)
-    shown = isempty(model) ? "<open in this process>" : String(model)
-    return entry.owner === :probe ? shown * " [still open: closing it after a look failed]" : shown
+# What looking at one index found, when it was looked at. Its ownership at the end of the operation is read from the
+# record then (`final_entry`), not from here.
+struct Observed
+    index::Int
+    model::String
+    serial::String
+    failure::Union{Nothing,AndorSDK3Error}
+end
+
+# The record of the handle open at `index` now, or `nothing`.
+function final_entry(sdk::SDK3Binding, index::Integer)
+    at = held_at(sdk, index)
+    return at === nothing ? nothing : open_handles(sdk)[at]
+end
+
+# One row for each index observed, with the ownership it has now. A probe handle that is still open is marked, with the
+# distinct errors of its closes, because the camera is then open in this process although nothing but a look opened it.
+function listed_rows(sdk::SDK3Binding, observed)
+    rows = NamedTuple{(:index, :model, :serial),Tuple{Int,String,String}}[]
+    for o in observed
+        entry = final_entry(sdk, o.index)
+        if entry === nothing
+            model = o.failure === nothing ? o.model : "<could not open: $(describe_failure(o.failure))>"
+            push!(rows, (index = o.index, model = model, serial = o.failure === nothing ? o.serial : ""))
+        elseif entry.owner === :probe
+            base = o.failure === nothing ? (isempty(entry.model) ? "<open in this process>" : entry.model) :
+                   "<could not be read: $(describe_failure(o.failure))>"
+            push!(rows, (index = o.index, model = base * " [still open: closing it after a look failed: " *
+                                                  describe_errors(entry) * "]", serial = entry.serial))
+        else
+            push!(rows, (index = o.index, model = isempty(entry.model) ? "<open in this process>" : entry.model,
+                         serial = entry.serial))
+        end
+    end
+    return rows
 end
 
 # Find the camera whose serial is `camera.serial`, take its handle over (`camera.handle`) and return its model. Cameras
 # this process already holds are never opened again; the ones opened to look are closed. Throws, listing what was
-# found. Holds the record of open handles throughout, so no other opener can take an index between the look and the
-# take-over. A probe that could not be closed is added to `stranded`, which the operation reports, and is listed in the
-# error when the search fails, read off the record as it stands then.
-function find_camera!(camera::AndorSDK3Camera, stranded::Stranded = Stranded())
+# found, with one line for each index observed and the ownership it has when the search ends. Holds the record of open
+# handles throughout, so no other opener can take an index between the look and the take-over.
+function find_camera!(camera::AndorSDK3Camera)
     sdk = camera.sdk
     @lock REGISTRY_LOCK begin
         count = get_int(sdk, AT_HANDLE_SYSTEM, "DeviceCount")
@@ -109,11 +125,11 @@ function find_camera!(camera::AndorSDK3Camera, stranded::Stranded = Stranded())
             entry = open_handles(sdk)[held]
             entry.owner === :probe &&
                 error("AndorSDK3Camera $(camera.unique_id): the camera with serial $(camera.serial) was opened at index " *
-                      "$(entry.index) only to read its serial, and closing it again failed; it stays open in this " *
-                      "process, and `initialize` can take it once a close succeeds")
+                      "$(entry.index) only to read its serial, and closing it again failed ($(describe_errors(entry))); " *
+                      "it stays open in this process, and `initialize` can take it once a close succeeds")
             error("AndorSDK3Camera $(camera.unique_id): the camera with serial $(camera.serial) is already open in this process")
         end
-        found = String[]
+        observed = Observed[]
         real_seen = 0
         in_use = false
         take = entry -> begin
@@ -128,28 +144,35 @@ function find_camera!(camera::AndorSDK3Camera, stranded::Stranded = Stranded())
             at = held_at(sdk, index)
             if at !== nothing
                 other = open_handles(sdk)[at]
-                # a probe handle that could not be closed is listed below, from the record as it stands at the end
-                other.owner === :probe ||
-                    push!(found, "index $index: $(other.model), serial $(other.serial) (open in this process)")
+                push!(observed, Observed(index, other.model, other.serial, nothing))
                 is_simulated(other.model) || (real_seen += 1)
                 continue
             end
-            look = probe_index!(sdk, index, take, stranded)
+            look = probe_index!(sdk, index, take)
             if look.failure !== nothing
                 in_use |= look.failure.code == AT_ERR_DEVICEINUSE
-                push!(found, "index $index: could not be opened: $(describe_failure(look.failure))")
+                push!(observed, Observed(index, "", "", look.failure))
                 continue
             end
             is_simulated(look.model) || (real_seen += 1)
             look.kept && return look.model
-            push!(found, "index $index: $(look.model), serial $(look.serial)")
+            push!(observed, Observed(index, look.model, look.serial, nothing))
         end
-        for entry in open_handles(sdk)
-            entry.owner === :probe || continue
-            e = stranded_error(stranded, entry.index)
-            push!(found, "index $(entry.index): could not be closed again, still open in this process" *
+        found = String[]
+        for o in observed
+            entry = final_entry(sdk, o.index)
+            push!(found, entry !== nothing && entry.owner === :probe ?
+                         "index $(o.index): could not be closed again, still open in this process" *
                          (isempty(entry.model) ? "" : " ($(entry.model), serial $(entry.serial))") *
-                         (e === nothing ? "" : ": $(sprint(showerror, e))"))
+                         ": $(describe_errors(entry))" :
+                         entry !== nothing ? "index $(o.index): $(entry.model), serial $(entry.serial) (open in this process)" :
+                         o.failure !== nothing ? "index $(o.index): could not be opened: $(describe_failure(o.failure))" :
+                         "index $(o.index): $(o.model), serial $(o.serial)")
+        end
+        for entry in stranded_probes(sdk)             # a probe at an index the library no longer lists
+            any(o -> o.index == entry.index, observed) && continue
+            push!(found, "index $(entry.index): could not be closed again, still open in this process: " *
+                         describe_errors(entry))
         end
         message = "AndorSDK3Camera $(camera.unique_id): no camera with serial $(camera.serial); the library lists " *
                   "$count camera(s)" * (isempty(found) ? "." : ":\n  " * join(found, "\n  "))
@@ -172,31 +195,31 @@ default zero-size one is sent as given and refused as `setroi!` refuses it. On L
 operation that may open an index first refuses (throws, rather than letting the library crash the process) when
 Andor's scratch files in `/tmp` exist and belong to another account; the message names each file and its owner, and the
 same operation refuses a 32-bit Julia before the library is loaded. A failure at any step closes what was opened and
-gives back the library count before it is rethrown, so `initialize` can be called again. The camera is `:half_open`
-from the first step until `initialize` completes: if the close itself fails, or an interrupt arrives while the undoing
-waits for the process's record of handles, it stays so with its handle and its count of the library; it was never set
-up, so every operation but `shutdown` refuses it, and `shutdown` closes what it holds.
+gives back the library count before it is rethrown, so `initialize` can be called again; a failure of the undoing
+itself, and the interrupt that arrives with an error, travel in the exception stack beneath the error thrown
+(`current_exceptions()`). The driver writes no log message, and nothing runs after `initialize` has completed that can
+make it throw. The camera is `:half_open` from the first step until `initialize` completes: if the close itself
+fails, or an interrupt arrives while the undoing waits for the process's record of handles, it stays so with its handle
+and its count of the library; it was never set up, so every operation but `shutdown` refuses it, and `shutdown` closes
+what it holds.
 """
 function initialize(camera::AndorSDK3Camera)
-    with_diagnostics() do
-        @lock camera.lock begin
-            camera.phase === :closed ||
-                error("AndorSDK3Camera $(camera.unique_id): initialize refused: the camera is already open (phase " *
-                      "$(camera.phase)); call `shutdown` first")
-            camera.last_error = nothing
-            # From here until it completes, the camera is one that only `shutdown` can finish: an interrupt at any
-            # point, the undoing's wait for the registry included, leaves it so, with whatever it took.
-            set_phase!(camera, :half_open)
-            stranded = track_stranded(camera.sdk)
-            try
-                acquire_library!(camera.sdk, camera, stranded)
-                model = find_camera!(camera, stranded)
-                open_camera_state!(camera, model)
-                set_phase!(camera, :idle)
-            catch err
-                roll_back_initialize!(camera, err)
-                rethrow()
-            end
+    @lock camera.lock begin
+        camera.phase === :closed ||
+            error("AndorSDK3Camera $(camera.unique_id): initialize refused: the camera is already open (phase " *
+                  "$(camera.phase)); call `shutdown` first")
+        camera.last_error = nothing
+        # From here until it completes, the camera is one that only `shutdown` can finish: an interrupt at any
+        # point, the undoing's wait for the registry included, leaves it so, with whatever it took.
+        set_phase!(camera, :half_open)
+        try
+            acquire_library!(camera.sdk, camera)
+            model = find_camera!(camera)
+            open_camera_state!(camera, model)
+            set_phase!(camera, :idle)
+        catch err
+            roll_back_initialize!(camera, err)
+            rethrow()
         end
     end
     return nothing
@@ -246,12 +269,12 @@ function open_camera_state!(camera::AndorSDK3Camera, model::AbstractString)
     return nothing
 end
 
-# Undo a failed `initialize` (which failed with `cause`): close the camera if it was opened, forget it, and give back
-# the library count. Every step is attempted, under the registry lock (taken before the deferral) and with Ctrl-C
-# deferred. A step that fails is reported, because `cause` is what is rethrown; an interrupt, in a step or waiting for
-# the lock or at the end of the deferral, wins, with `cause` and the failures reported. The camera has been `:half_open`
-# since `initialize` began, so an interrupt that skips all of this leaves it where `shutdown` finishes it; it is
-# `:closed` only when it holds nothing.
+# Undo a failed `initialize`, which failed with `cause`, the exception the caller is handling: close the camera if it was
+# opened, forget it, and give back the library count. Every step is attempted, under the registry lock (taken before the
+# deferral) and with Ctrl-C deferred. A step that fails is thrown over `cause`, which is what the caller then gets; an
+# interrupt, in a step or waiting for the lock or at the end of the deferral, wins, over the failures and `cause`. It
+# waits for nothing else. The camera has been `:half_open` since `initialize` began, so an interrupt that skips all of
+# this leaves it where `shutdown` finishes it; it is `:closed` only when it holds nothing.
 function roll_back_initialize!(camera::AndorSDK3Camera, cause)
     sdk = camera.sdk
     a = Attempts()
@@ -261,9 +284,8 @@ function roll_back_initialize!(camera::AndorSDK3Camera, cause)
         closed && camera.library_held && attempt!(() -> release_library!(sdk, camera), a, "release the library")
         set_phase!(camera, camera.handle == AT_HANDLE_UNINITIALISED && !camera.library_held ? :closed : :half_open)
     end
-    failures = conclude!(a, "AndorSDK3Camera $(camera.unique_id): initialize", cause)
-    isempty(failures) ||
-        diagnose(() -> @error "AndorSDK3Camera $(camera.unique_id): undoing a failed initialize failed too" failures cause)
+    failures = conclude!(a)
+    isempty(failures) || throw_over(cause, last.(failures))
     return nothing
 end
 
@@ -272,8 +294,8 @@ end
 
 Stop any acquisition (confirmed), close the camera, and give back the camera's count of the library; the last holder
 finalizes it. Every step runs even if an earlier one failed, with Ctrl-C deferred, and the failures are thrown at the
-end as one `AndorSDK3ShutdownError` (an interrupt that arrived is rethrown as the interrupt, after the failures are
-logged). The stop runs under the camera's lock alone; the close and the release of the library run under the process's
+end as one `AndorSDK3ShutdownError` (an interrupt that arrived is thrown as the interrupt, over that error in the
+exception stack). The stop runs under the camera's lock alone; the close and the release of the library run under the process's
 record of handles, which is waited for after the stop: an interrupt that arrives during that wait ends `shutdown` with
 the camera stopped and still open, and a second `shutdown` finishes it. `shutdown` replaces the acquisition a `capture`
 in another task is waiting for, so that task throws and does not touch the closed camera. It closes the handle and gives
@@ -286,36 +308,32 @@ camera too.
 """
 function shutdown(camera::AndorSDK3Camera)
     a = Attempts()
-    with_diagnostics() do
-        try
-            @lock camera.lock begin
-                camera.phase === :closed || (camera.acquisition_id += 1)
-                camera.phase in (:closed, :idle, :half_open) || deferred!(() -> stop!(camera), a, "stop")
-                sdk = camera.sdk
-                locked_deferred!(REGISTRY_LOCK, a, "shutdown") do
-                    closed = camera.handle == AT_HANDLE_UNINITIALISED || attempt!(() -> close_held!(camera), a, "close")
-                    if closed
-                        attempt!(a, "release the library") do
-                            camera.library_held ? release_library!(sdk, camera) : settle_library!(sdk)
-                        end
-                        set_phase!(camera, camera.library_held ? :half_open : :closed)
-                    else
-                        camera.phase === :half_open || set_phase!(camera, :unknown)
+    try
+        @lock camera.lock begin
+            camera.phase === :closed || (camera.acquisition_id += 1)
+            camera.phase in (:closed, :idle, :half_open) || deferred!(() -> stop!(camera), a, "stop")
+            sdk = camera.sdk
+            locked_deferred!(REGISTRY_LOCK, a, "shutdown") do
+                closed = camera.handle == AT_HANDLE_UNINITIALISED || attempt!(() -> close_held!(camera), a, "close")
+                if closed
+                    attempt!(a, "release the library") do
+                        camera.library_held ? release_library!(sdk, camera) : settle_library!(sdk)
                     end
+                    set_phase!(camera, camera.library_held ? :half_open : :closed)
+                else
+                    camera.phase === :half_open || set_phase!(camera, :unknown)
                 end
-                camera.phase === :closed && isempty(a.failures) && a.interrupt === nothing &&
-                    (camera.last_error = nothing)
             end
-        catch e
-            e isa InterruptException || rethrow()
-            a.interrupt = e                     # between the steps, or waiting for the lock: the steps so far are kept
+            camera.phase === :closed && isempty(a.failures) && a.interrupt === nothing &&
+                (camera.last_error = nothing)
         end
-        failures = a.failures
-        isempty(failures) ||
-            diagnose(() -> @error "AndorSDK3Camera $(camera.unique_id): shutdown did not complete cleanly" failures)
+    catch e
+        e isa InterruptException || rethrow()
+        a.interrupt = e                     # between the steps, or waiting for the lock: the steps so far are kept
     end
-    a.interrupt === nothing || throw(a.interrupt)
-    isempty(a.failures) || throw(AndorSDK3ShutdownError(camera.unique_id, a.failures))
+    failed = isempty(a.failures) ? Any[] : Any[AndorSDK3ShutdownError(camera.unique_id, a.failures)]
+    a.interrupt === nothing || throw_over(a.interrupt, failed)
+    isempty(failed) || throw(only(failed))
     return nothing
 end
 
@@ -407,16 +425,11 @@ function send_trigger_mode!(camera::AndorSDK3Camera)
         set_enum_string(sdk, handle, "TriggerMode", option)
     catch e
         e isa AndorSDK3Error || rethrow()
-        # the options are a diagnostic: an interrupt while reading them wins, with the refusal reported
+        # the options are a courtesy: an interrupt while reading them wins, and the refusal, being handled, is beneath it
         options = try
             join(enum_options(sdk, handle, "TriggerMode"), ", ")
         catch e2
-            if e2 isa InterruptException
-                diagnose() do
-                    @error "AndorSDK3Camera $(camera.unique_id): interrupted while listing the trigger options after a refusal" refusal = e
-                end
-                rethrow()
-            end
+            e2 isa InterruptException && rethrow()
             "(could not be read)"
         end
         error("AndorSDK3Camera $(camera.unique_id): the camera refused trigger mode \"$option\": " *
@@ -435,12 +448,10 @@ Send `camera.trigger_mode` as the camera's `TriggerMode` string (`"Internal"`, `
 `"External Exposure"`) and read it back. A refusal throws, listing the camera's options. Only while the camera is idle.
 """
 function CameraInterface.settriggermode!(camera::AndorSDK3Camera)
-    with_diagnostics() do
-        @lock camera.lock begin
-            require_phase(camera, "settriggermode!")
-            send_trigger_mode!(camera)
-            refresh_actuals!(camera)
-        end
+    @lock camera.lock begin
+        require_phase(camera, "settriggermode!")
+        send_trigger_mode!(camera)
+        refresh_actuals!(camera)
     end
     return nothing
 end
@@ -471,11 +482,12 @@ function frame_deadline_s(camera::AndorSDK3Camera)
     return timeout
 end
 
-# What one look found: the frame, decoded, and what became of its stop (`nothing`, or the error the stop ended with; an
-# interrupt in the stop is returned, not thrown, and `capture` throws it once it has left the lock).
+# What one look found: the frame, decoded, and what became of its stop: empty, or the exception stack the stop ended with,
+# oldest first (a failure and the interrupt that arrived with it). An interrupt in the stop is returned, not thrown, and
+# `capture` throws it, over what went with it, once it has left the lock.
 struct Arrival
     frame::Matrix{UInt16}
-    stop_error::Union{Nothing,Exception}
+    stop_stack::Vector{Any}
 end
 
 # One look for the frame, under the lock, in a function of its own: the lock, the two checks, the poll and, when a
@@ -501,13 +513,15 @@ end
                   "$(camera.layout.image_size_bytes)")
         frame = decode_frame(camera.layout, buffer, camera.unique_id)
         # the stop is made in this hold, by `stop_deferred!`, whose own take of the lock is a reentrant one
-        stop_error = try
+        stop_stack = Any[]
+        outer = length(current_exceptions())
+        try
             stop_deferred!(camera)
-            nothing
         catch e
-            e
+            append!(stop_stack, accompanying(outer))
+            push!(stop_stack, e)
         end
-        return Arrival(frame, stop_error)
+        return Arrival(frame, stop_stack)
     end
 end
 
@@ -536,24 +550,19 @@ when set, else `2 * period + 1` seconds, the period being the longer of the cycl
 with an external trigger `frame_timeout_s` is required and `capture` throws without a library call if it is not set.
 
 Any failure, the deadline and an interrupt run the stop, which is confirmed, and then the error is thrown; the camera
-ends `:idle`, or `:unknown` if the stop could not be confirmed (it then refuses to start again until `abort` succeeds).
+ends `:idle`, or `:unknown` if the stop could not be confirmed (it then refuses to start again until `abort` succeeds). A
+stop that fails too is in `last_error`, and in the exception stack beneath the error thrown (`current_exceptions()`); an
+interrupt in the stop is thrown over both. The driver writes no log message.
 A `shutdown` or `abort` from another task while `capture` waits makes `capture` throw without touching the camera.
 A frame that arrived but whose stop then failed is returned, with the camera `:unknown` and the failure in
-`last_error` and logged. Never returns `nothing`. Throws unless the camera is idle.
+`last_error`. Never returns `nothing`. Throws unless the camera is idle.
 """
 function CameraInterface.capture(camera::AndorSDK3Camera)
-    return with_diagnostics() do
-        capture_frame(camera)
-    end
-end
-
-# `capture` under `with_diagnostics`: what it has to say is said when it holds no lock.
-function capture_frame(camera::AndorSDK3Camera)
     sdk = camera.sdk
     id = 0                      # nonzero once the camera may be acquiring: from then on a failure runs the stop
     buffer = UInt8[]
     frame = nothing
-    stop_error = nothing
+    stop_stack = Any[]
     timeout_s = 0.0
     try
         @lock camera.lock begin
@@ -589,18 +598,16 @@ function capture_frame(camera::AndorSDK3Camera)
         end
         arrival = wait_for_frame!(camera, id, buffer, timeout_s)
         frame = arrival.frame
-        stop_error = arrival.stop_error
+        stop_stack = arrival.stop_stack
     catch err
         cleanup_after_failure!(camera, id, err)
         rethrow()
     end
-    # The frame is whole and valid and its stop has been made (`poll_once`). A stop that failed is recorded, logged and
-    # makes the next start throw; it does not take the frame away. An interrupt is thrown, as it would have been where
-    # it arrived.
-    if stop_error !== nothing
-        stop_error isa InterruptException && throw(stop_error)
-        @error "AndorSDK3Camera $(camera.unique_id): the frame was read but the stop failed; the camera is " *
-               "unconfirmed until abort succeeds" exception = stop_error
+    # The frame is whole and valid and its stop has been made (`poll_once`). A stop that failed is recorded in `last_error`
+    # and makes the next start throw; it does not take the frame away. An interrupt is thrown, as it would have been where
+    # it arrived, over the failure that came with it.
+    if !isempty(stop_stack) && last(stop_stack) isa InterruptException
+        throw_over(last(stop_stack), @view stop_stack[1:end-1])
     end
     return frame
 end
@@ -616,13 +623,10 @@ and throws. Throws if the camera is not initialized, and if it is `:half_open` (
 `shutdown` is accepted).
 """
 function CameraInterface.abort(camera::AndorSDK3Camera)
-    with_diagnostics() do
-        absorbed = @lock camera.lock begin
-            require_phase(camera, "abort"; allowed = (:idle, :acquiring, :unknown))
-            camera.acquisition_id += 1
-            deferred(() -> stop!(camera), "stop")
-        end
-        note_absorbed_stop(camera, absorbed)
+    @lock camera.lock begin
+        require_phase(camera, "abort"; allowed = (:idle, :acquiring, :unknown))
+        camera.acquisition_id += 1
+        deferred(() -> stop!(camera), "stop")
     end
     return nothing
 end
@@ -721,7 +725,10 @@ The camera's state for `save_h5`, all attributes HDF5-safe: the identity (`uniqu
 feature given in `features` or set with `AndorSDK3.setfeature!`, as last read back, under the spelling it was last set with) and what the camera reported
 (`exposure_time_actual`, `readout_time_s`, `pixel_encoding`, `sensor_temperature_c`, `temperature_status`,
 `temperature_fresh`), and the driver's state (`phase`, `is_running`, `last_error`, which is empty once a later stop,
-`initialize` or `shutdown` succeeds). A temperature that could not be read is `NaN` with `temperature_fresh = false`; it
+`initialize` or `shutdown` succeeds, and `probes_not_closed`: each probe handle of this camera's library binding that
+was opened only to look at it and could not be closed, as `index N: error | error; ...` with every distinct error its
+close gave, empty when there is none; it is read under the process's record of handles, so it waits for a listing in
+progress). A temperature that could not be read is `NaN` with `temperature_fresh = false`; it
 never makes the export throw. `data` is `nothing`; `children` is empty.
 """
 function export_state(camera::AndorSDK3Camera)
@@ -766,6 +773,7 @@ function export_state(camera::AndorSDK3Camera)
             "phase" => string(camera.phase),
             "is_running" => camera.is_running,
             "last_error" => camera.last_error === nothing ? "" : sprint(showerror, camera.last_error),
+            "probes_not_closed" => join(["index $(h.index): $(describe_errors(h))" for h in stranded_probes(camera.sdk)], "; "),
         )
         for (name, value) in values(camera.feature_values)
             attributes["feature.$name"] = value

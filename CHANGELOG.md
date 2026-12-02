@@ -42,7 +42,10 @@ source, not observed. Hardware checks are owed at each instrument's repin.
   `abort` succeeds). The library and the handles open in it are counted for the whole process, under one lock: a
   failed close or finalize leaves the handle or the library recorded for the next `shutdown` to retry (a camera whose
   `initialize` has not completed, or failed and could not be closed, is `:half_open` and accepts only `shutdown`), each
-  ownership transfer is safe against Ctrl-C, and no logger runs while the driver holds a lock. `shutdown` from another task while `capture` waits makes `capture` throw without touching the
+  ownership transfer is safe against Ctrl-C, and the driver writes no log message: a failure that comes with a thrown
+  error (a failed undoing, a failed stop, an interrupt that arrives with a library error) travels in Julia's exception
+  stack beneath it (`current_exceptions()`), and a probe that could not be closed is in `AndorSDK3.list_cameras`' rows
+  and in `export_state`'s `probes_not_closed`, with every distinct error its close gave. `shutdown` from another task while `capture` waits makes `capture` throw without touching the
   closed camera. `live`, `sequence`, `getdata` and `getlastframe` throw in this version. The library is
   `Libraries.libatcore`, overridden by `MICROSCOPECONTROL_LIBATCORE` (default: `libatcore.so` on Linux,
   `C:\Program Files\Andor SDK3\atcore.dll` on Windows); a 32-bit Julia is refused. On Linux every operation that may open an
