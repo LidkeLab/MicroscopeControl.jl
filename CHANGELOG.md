@@ -38,8 +38,10 @@ source, not observed. Hardware checks are owed at each instrument's repin.
   `:idle`, or `:unknown` (it then refuses to start until `abort` succeeds). `live`, `sequence`, `getdata` and
   `getlastframe` throw in this version. The library is `Libraries.libatcore`, overridden by
   `MICROSCOPECONTROL_LIBATCORE` (default: `libatcore.so` on Linux, `C:\Program Files\Andor SDK3\atcore.dll` on Windows).
-  Ran against a recording fake of `atcore` only (`test/andor_sdk3_fake.jl`); no Andor library or camera was used. A
-  hardware check is owed at the instrument's repin.
+  On Linux `initialize` first checks Andor's fixed-name scratch files in `/tmp` (`atdebug.log` and six more): SDK3
+  3.15.30175 crashes the process inside `AT_Open` when one belongs to another account (`fs.protected_regular=2`), so the
+  driver throws, naming each file and its owner, instead. Ran against a recording fake of `atcore` only
+  (`test/andor_sdk3_fake.jl`); no Andor library or camera was used. A hardware check is owed at the instrument's repin.
 - Stage exports include `position_fresh::Bool`: true when this export read every exported axis successfully
   (always true for simulated stages); false when falling back to the last-read position.
 - `lights_off(lights)` and `lights_off(l1, l2, ...)` attempt every light even

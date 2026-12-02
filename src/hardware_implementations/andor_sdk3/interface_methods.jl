@@ -130,7 +130,9 @@ interface, sensor size and pixel size into `info` and `camera_format`), send the
 one accumulation, metadata off, the AOI not vertically centred, `SensorCooling` as `cooling`; each skipped when the
 camera does not implement it), then each of `features` in order with a read-back, then the exposure, the region of
 interest and the trigger mode. Throws when no camera has that serial, listing the cameras found, and when the camera
-is already initialized. A failure at any step closes what was opened and gives back the library count before it is
+is already initialized. On Linux, with the real library, it first refuses (throws, rather than letting the
+library crash the process) when Andor's fixed-name scratch files in `/tmp` exist and belong to another account; the
+message names each file and its owner. A failure at any step closes what was opened and gives back the library count before it is
 rethrown, so `initialize` can be called again.
 """
 function initialize(camera::AndorSDK3Camera)

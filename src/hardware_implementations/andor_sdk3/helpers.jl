@@ -23,9 +23,48 @@ const LEAKED_BUFFERS = Vector{Vector{UInt8}}()
 # always available.
 require_library(::SDK3Binding) = nothing
 function require_library(::AtCore)
-    Libraries.isavailable(libatcore) && return nothing
-    error("Andor SDK3 library not found (looked for \"$(libatcore)\"). Install Andor's SDK3 or set " *
-          "MICROSCOPECONTROL_LIBATCORE to the path of the core library (libatcore.so on Linux, atcore.dll on Windows).")
+    Libraries.isavailable(libatcore) ||
+        error("Andor SDK3 library not found (looked for \"$(libatcore)\"). Install Andor's SDK3 or set " *
+              "MICROSCOPECONTROL_LIBATCORE to the path of the core library (libatcore.so on Linux, atcore.dll on Windows).")
+    Sys.islinux() && require_own_scratch_files()
+    return nothing
+end
+
+# On Linux, SDK3 3.15.30175 keeps scratch files under fixed names in /tmp. When one exists but belongs to another
+# account, Ubuntu's `fs.protected_regular=2` stops the library reopening it, the library does not check, and the
+# process dies with SIGSEGV inside `AT_Open` (in libatdevregcam.so). Checked on the HSM computer: exit 139 with another
+# account's files present, and a normal open and frame once they were removed.
+const ANDOR_SCRATCH_FILES = ["/tmp/atdebug.log", "/tmp/atdevregcam.log", "/tmp/atdevcore.log", "/tmp/atdevsimcam.log",
+                             "/tmp/patternout.txt", "/tmp/patternout_text.txt",
+                             "/tmp/andor_pat_temp_CIS2051RO_AF.xml"]
+
+current_uid() = Int(ccall(:getuid, Cuint, ()))
+
+# The files among `paths` that exist and are owned by an account other than `uid`, as `path => owner uid`. A missing
+# file and one that `uid` owns are fine. Pure but for `stat`.
+function foreign_scratch_files(paths, uid::Integer)
+    found = Pair{String,Int}[]
+    for path in paths
+        ispath(path) || continue
+        owner = Int(stat(path).uid)
+        owner == uid || push!(found, String(path) => owner)
+    end
+    return found
+end
+
+# Throw, naming each file and its owner, instead of letting the library crash the process. Called before the first
+# library call.
+function require_own_scratch_files(paths = ANDOR_SCRATCH_FILES, uid::Integer = current_uid())
+    found = foreign_scratch_files(paths, uid)
+    isempty(found) && return nothing
+    describe((path, owner)) = begin
+        passwd = Libc.getpwuid(UInt(owner), false)
+        name = passwd === nothing ? "uid $owner" : "$(passwd.username) (uid $owner)"
+        "$path, owned by $name"
+    end
+    error("Andor SDK3 would crash this process (SIGSEGV in AT_Open): its scratch files in /tmp belong to another " *
+          "account and Linux (fs.protected_regular=2) will not let it reopen them: " *
+          join(describe.(found), "; ") * ". Remove them, or run the cameras from the account that owns them.")
 end
 
 function acquire_library!(sdk::SDK3Binding)

@@ -101,6 +101,36 @@ sdk_method(f, T) = which(f, Tuple{T}).sig.parameters[2] === T
         @test MicroscopeControl.Libraries.libatcore isa String
     end
 
+    @testset "Another account's scratch files are refused before the library is used" begin
+        mktempdir() do dir
+            mine = joinpath(dir, "atdebug.log")
+            theirs = joinpath(dir, "atdevcore.log")
+            missing_file = joinpath(dir, "patternout.txt")
+            write(mine, "x")
+            write(theirs, "x")
+            uid = AS.current_uid()
+            @test uid == Int(stat(mine).uid)
+            paths = [mine, theirs, missing_file]
+            # a file the current account owns, and a missing one, are fine
+            @test AS.foreign_scratch_files(paths, uid) == Pair{String,Int}[]
+            @test AS.require_own_scratch_files(paths, uid) === nothing
+            # the same files seen from another account: the existing ones are foreign, the missing one still is not
+            other = uid + 1
+            @test AS.foreign_scratch_files(paths, other) == [mine => uid, theirs => uid]
+            err = try AS.require_own_scratch_files(paths, other) catch e e end
+            @test err isa ErrorException
+            @test occursin(mine, err.msg) && occursin(theirs, err.msg) && !occursin(missing_file, err.msg)
+            @test occursin("owned by", err.msg) && occursin("uid $uid", err.msg)
+            @test occursin("Remove them, or run the cameras from the account that owns them", err.msg)
+        end
+        # the files the library is known to create, and nothing else
+        @test length(AS.ANDOR_SCRATCH_FILES) == 7 && all(startswith("/tmp/"), AS.ANDOR_SCRATCH_FILES)
+        # a fake binding never reaches the check, whatever /tmp holds on this machine
+        camera, fake = opened()
+        @test camera.phase === :idle
+        shutdown(camera)
+    end
+
     @testset "Interface methods are defined on the type itself" begin
         T = AndorSDK3Camera
         for f in (MicroscopeControl.initialize, MicroscopeControl.shutdown, MicroscopeControl.export_state,
