@@ -573,7 +573,8 @@ Stop any acquisition and confirm it, whatever the camera's phase: `AcquisitionSt
 must read false (an error from `AcquisitionStop` on a camera that was not acquiring is not a failure if the camera is
 then found stopped). The camera is left open and `:idle`. If the stop cannot be confirmed, or a read fails, the camera is
 `:unknown`, `abort` throws, and `abort` may be called again. A task waiting in `capture` sees the acquisition replaced
-and throws. Throws if the camera is not initialized.
+and throws. Throws if the camera is not initialized, and if it is `:half_open` (`initialize` failed and the camera could
+not be closed: only `shutdown` is accepted).
 """
 function CameraInterface.abort(camera::AndorSDK3Camera)
     absorbed = @lock camera.lock begin

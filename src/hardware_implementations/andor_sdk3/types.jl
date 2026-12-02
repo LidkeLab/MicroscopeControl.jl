@@ -68,8 +68,10 @@ The driver starts no task, and its waits do not sit in the library: a wait calls
 which returns at once, and `sleep`s, so a Ctrl-C lands in the caller's own code. Every wait has a deadline. `AT_Command`
 (the start and the stop) does block until the camera has done the action (the SDK3 manual, 2.3.7), and the driver cannot
 interrupt it. A camera is in one phase,
-`:closed`, `:idle`, `:acquiring` or `:unknown` (a stop was not confirmed), and `is_running` is true exactly in the last
-two; a start is allowed only from `:idle`, and an `:unknown` camera refuses until `abort` confirms a stop.
+`:closed`, `:idle`, `:acquiring`, `:unknown` (a stop was not confirmed) or `:half_open` (`initialize` failed and closing
+the camera failed too), and `is_running` is true exactly in `:acquiring` and `:unknown`. A start is allowed only from
+`:idle`; an `:unknown` camera refuses until `abort` confirms a stop; a `:half_open` camera was never set up and accepts
+only `shutdown`, which retries the close.
 
 `[limitation]` This version has `capture`, `abort` and the three setters. `live`, `sequence`, `getdata` and
 `getlastframe` throw, making no library call.
