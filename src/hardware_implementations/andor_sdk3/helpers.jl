@@ -14,9 +14,9 @@
 # second initialization ("AT_InitialiseLibrary may be called again later by the same process if camera control is
 # again required", M3 p.27), but with a USB 3 Zyla on Linux, SDK3 3.15.30175, an `AT_InitialiseLibrary` after an
 # `AT_FinaliseLibrary` in one process never returned: it waited inside the USB transport. Whether a second one with no
-# finalize between also hangs was not tried; the driver never makes one. `HELD` lists the cameras open in the library,
-# so an index is never opened twice, a listing reports an open camera from its record, and the exit hook knows whether
-# a camera is still open. The lock order is the camera's lock, then this one, and nothing holding this one takes a
+# finalize between also hangs was not tried; the driver makes one only to retry a first one that failed. `HELD` lists
+# the cameras open in the library, so an index is never opened twice, a listing reports an open camera from its
+# record, and the exit hook knows whether a camera is still open. The lock order is the camera's lock, then this one, and nothing holding this one takes a
 # camera's lock. `list_cameras` and `find_camera!` hold it from the library's initialization through the opens of the
 # indexes they look at, so neither another opener nor the exit hook can come between.
 const REGISTRY_LOCK = ReentrantLock()
