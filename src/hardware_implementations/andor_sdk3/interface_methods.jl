@@ -22,8 +22,9 @@ The cameras the library lists, as `(index, model, serial)`: each is opened to re
 that another object in this process holds is listed from that object's record without being opened, and an index that
 will not open or read (another program holds it, `AT_ERR_DEVICEINUSE`) is listed with the call that failed and its code in
 place of its model; if a later step fails too, the first failure is thrown. It initializes the library if this process has not
-and never finalizes it, and it holds the process's record of open handles for its whole run, so no other `initialize`
-or `list_cameras` opens an index meanwhile. Not exported.
+and never finalizes it; once the exit hook has finalized it, it throws with no library call. It holds the process's
+record of open handles for its whole run, so no other `initialize` or `list_cameras` opens an index meanwhile. Not
+exported.
 """
 function list_cameras(sdk::SDK3Binding = AtCore())
     @lock REGISTRY_LOCK begin
@@ -53,13 +54,15 @@ function list_cameras(sdk::SDK3Binding = AtCore())
     end
 end
 
-# Find the camera whose serial is `camera.serial`, take its handle over (`camera.handle`) and return its model. Cameras
-# this process already holds are never opened again; the ones opened to look are closed. Throws, listing what was
-# found, with one line for each index. Holds the record of open handles throughout, so no other opener can take an
-# index between the look and the take-over.
+# Initialize the library if this process has not, find the camera whose serial is `camera.serial`, take its handle over
+# (`camera.handle`) and return its model. Cameras this process already holds are never opened again; the ones opened to
+# look are closed. Throws, listing what was found, with one line for each index. Holds the record of open handles
+# throughout, so no other opener can take an index between the look and the take-over, and the exit hook cannot
+# finalize the library between its initialization and the open.
 function find_camera!(camera::AndorSDK3Camera)
     sdk = camera.sdk
     @lock REGISTRY_LOCK begin
+        use_library!(sdk)
         count = get_int(sdk, AT_HANDLE_SYSTEM, "DeviceCount")
         is_implemented(sdk, AT_HANDLE_SYSTEM, "SoftwareVersion") &&
             (camera.info["sdk_version"] = get_string(sdk, AT_HANDLE_SYSTEM, "SoftwareVersion"))
@@ -113,7 +116,8 @@ Andor's scratch files in `/tmp` exist and belong to another account; the message
 same operation refuses a 32-bit Julia before the library is loaded. A failure at any step closes what was opened
 before it is rethrown, so `initialize` can be called again; a failure of that cleanup does not replace the error
 thrown. If the close failed, the camera stays open (`:idle`, holding its handle) and `shutdown` retries it. The library
-is initialized once per process and finalized at exit, never by `shutdown`.
+is initialized once per process and never finalized by `shutdown`; once the exit hook has finalized it, `initialize`
+throws with no library call.
 """
 function initialize(camera::AndorSDK3Camera)
     @lock camera.lock begin
@@ -121,7 +125,6 @@ function initialize(camera::AndorSDK3Camera)
             error("AndorSDK3Camera $(camera.unique_id): initialize refused: the camera is already open; call " *
                   "`shutdown` first")
         try
-            use_library!(camera.sdk)
             model = find_camera!(camera)
             open_camera_state!(camera, model)
             set_phase!(camera, :idle)
@@ -185,7 +188,8 @@ end
 """
     shutdown(camera::AndorSDK3Camera)
 
-Stop any acquisition and close the camera. The library stays initialized: it is finalized once, at exit. The close is
+Stop any acquisition and close the camera. The library stays initialized: the exit hook finalizes it, if no camera is
+open then. The close is
 attempted even when the stop failed; the first failure is thrown at the end. When the close
 succeeded the camera is `:closed`, its handle cleared, and `initialize` may be called again. When the close failed the
 camera keeps its handle and its record of the open index, and stays open (`:idle`): calling

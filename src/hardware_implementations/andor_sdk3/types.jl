@@ -39,10 +39,12 @@ default is the unversioned `libatcore.so`, found through the loader's path (Ando
 **The constructor is pure**: it makes no library call and loads no library, on any system. The camera opens in
 `initialize`, which opens the camera whose `SerialNumber` equals `serial` (never
 the one at an index, which can be one of Andor's simulated cameras) and throws, listing every camera it found, when
-none does. `initialize` on an open camera throws. `shutdown` stops any acquisition,
-closes the camera. The library is initialized once per process, at the first `initialize` or `AndorSDK3.list_cameras`,
-and finalized once at exit, never by `shutdown` (a second initialization in one process hangs on the real library), so
-several cameras and `AndorSDK3.list_cameras` can share one process and a camera can be initialized again.
+none does. `initialize` on an open camera throws. `shutdown` stops any acquisition and
+closes the camera. The library is initialized once per process, at the first `initialize` or
+`AndorSDK3.list_cameras`, and is not finalized while the process runs (on the real library an initialization after a
+finalize never returned), so several cameras and `AndorSDK3.list_cameras` can share one process and a camera can be
+initialized again. An exit hook finalizes it when the process ends, if no camera is open then; after that, `initialize`
+and `AndorSDK3.list_cameras` throw in that process, with no library call.
 
 # What a caller sets
 - `exposure_time::Float64`: seconds; `roi::CameraROI`: sensor pixels with origin 1 (`x_start`, `y_start`, `width`,
