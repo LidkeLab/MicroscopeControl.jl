@@ -32,9 +32,13 @@ source, not observed. Hardware checks are owed at each instrument's repin.
   `AndorSDK3.sensor_temperature`, `AndorSDK3.getfeature` and `AndorSDK3.setfeature!` (not exported). Camera settings
   beyond these are an ordered list of `features` (`"Name" => value`) sent at `initialize` and read back; the features
   the driver sets itself (the area of interest and binning, exposure, trigger and cycle settings) are refused there
-  and in `setfeature!`. Every start sends every setting; the request (`exposure_time`) and the report
-  (`exposure_time_actual`, read after the last setting, with `readout_time_s` and `pixel_encoding`, also after each
-  `setfeature!`) are separate fields. `capture` reads the exposure, region, trigger mode and timeout once at its start and
+  and in `setfeature!`. Every start sends every setting, the trigger mode first, except that in `EXTERNAL_EXPOSURE` no
+  exposure is sent: the trigger pulse sets it and the camera does not write `ExposureTime` then, so
+  `setexposuretime!` throws while `trigger_mode` asks for that mode or the camera is still in it. The request
+  (`exposure_time`) and the report (`exposure_time_actual`, read after the last setting, with `readout_time_s` and
+  `pixel_encoding`, also after each `setfeature!`) are separate fields; in External Exposure the report is the value
+  the camera gives, not the width of the pulse. `initialize` and `capture` each read
+  the trigger mode once and send the exposure, or not, by it. `capture` reads the exposure, region, trigger mode and timeout once at its start and
   checks and sends that one set. A model that has `AOIBinning` and not `AOIHBin`/`AOIVBin` (Neo) is set to `1x1` at
   `initialize`. A frame is `(height, width)`, `[y, x]`, converted once with `rowmajor_to_yx`, the camera's row padding
   dropped (an image larger than its rows, padded at the end, decodes from the rows); `Mono16` and `Mono12` are decoded, any other
@@ -44,8 +48,11 @@ source, not observed. Hardware checks are owed at each instrument's repin.
   and after any failure or the deadline, the acquisition is stopped (`AcquisitionStop`, then `AT_Flush`, as Andor's
   own examples do); a failure of that stop is thrown, except that after another failure it does not replace the first
   error. The library is initialized once per process, at the first `initialize` or `list_cameras`
-  (`AT_InitialiseLibrary`), and finalized once at exit (`AT_FinaliseLibrary`, by an `atexit` hook), never while the
-  process runs; the indexes this process has open are recorded under one lock, so a listing or a
+  (`AT_InitialiseLibrary`; a first one that failed is tried again at the next use), and is not finalized while the
+  process runs: on the real library an initialization after a finalize never returned. An `atexit` hook finalizes it
+  (`AT_FinaliseLibrary`) if no camera is open at exit; with one open the library is left up, so a later exit hook that
+  shuts the camera down still works. After that finalize, `initialize` and `list_cameras` throw, with no library call.
+  The indexes this process has open are recorded under one lock, so a listing or a
   serial search never opens an index that a camera in the process holds. `shutdown` attempts the close even when the
   stop failed, throws the first failure, and leaves the camera `:closed` when the close succeeded; when the close
   failed the camera keeps its handle and its record of the open index and stays open, so a second `shutdown` retries
@@ -61,9 +68,10 @@ source, not observed. Hardware checks are owed at each instrument's repin.
   `C:\Program Files\Andor SDK3\atcore.dll` on Windows); a 32-bit Julia is refused. On Linux every operation that may open an
   index first checks Andor's scratch files in `/tmp` (names beginning `atdebug`, `atdev`, `patternout` or
   `andor_pat_temp_`): SDK3 3.15.30175 crashes the process inside `AT_Open` when one belongs to another account
-  (`fs.protected_regular=2`), so the driver throws, naming each file and its owner, instead. Ran against a recording
-  fake of `atcore` only (`test/andor_sdk3_fake.jl`); no Andor library or camera was used. A hardware check is owed at
-  the instrument's repin.
+  (`fs.protected_regular=2`), so the driver throws, naming each file and its owner, instead. Tested against a
+  recording fake of `atcore` (`test/andor_sdk3_fake.jl`); how the driver initializes and finalizes the library, and
+  what it sends in External Exposure, follow how a real Zyla answered. A hardware check is owed at the instrument's
+  repin.
 - **Instrument-agent layer, part 1: the command machinery**, in the new submodule `MicroscopeControl.Agent`, public
   and not exported (`using MicroscopeControl` gains no name; `using MicroscopeControl.Agent` brings in its exports).
   An instrument declares its commands in a `CommandTable` it owns with `register_command!`, each an immutable
@@ -177,17 +185,6 @@ source, not observed. Hardware checks are owed at each instrument's repin.
 
 ### Fixed
 
-- `AndorSDK3Camera`: the library was initialized again whenever the last holder (a camera, or `list_cameras` while it
-  ran) had finalized it, so a listing followed by `initialize`, or `shutdown` followed by `initialize`, called
-  `AT_InitialiseLibrary` a second time in one process. On the real library (SDK3 3.15.30175, USB 3 Zyla, Linux) the
-  second call never returns: it waits inside the USB transport for a control transfer to the camera. The driver now
-  initializes the library once per binding per process and finalizes it once, at exit; `shutdown` no longer finalizes
-  it. The holder count behind this was an internal field and is gone.
-- `AndorSDK3Camera` with `trigger_mode = EXTERNAL_EXPOSURE`: the driver sent `ExposureTime` at `initialize` and at every
-  start, and the Zyla does not write it in that mode (`AT_SetFloat` answers `AT_ERR_NOTWRITABLE`; the pulse sets the
-  exposure), so the second start, and an `initialize` of a camera already in that mode, threw. The trigger mode is now
-  sent before the exposure, and no exposure is sent in `EXTERNAL_EXPOSURE`; `exposure_time_actual` is still read back.
-  `setexposuretime!` in that mode throws and says why, with no library call. Found with a USB 3 Zyla, SDK3 3.15.30175.
 - `DCAM4Camera` checks exposure and ROI read-back failures and throws before accepting failed-read zeros.
 - CSC `getlastframe` returns `nothing` on timeout; capture/sequences throw. Default timeouts follow exposure;
   explicit timeouts are kept, and refused timeout writes preserve the cache.
