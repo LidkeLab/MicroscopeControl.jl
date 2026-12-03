@@ -39,17 +39,23 @@ default is the unversioned `libatcore.so`, found through the loader's path (Ando
 **The constructor is pure**: it makes no library call and loads no library, on any system. The camera opens in
 `initialize`, which opens the camera whose `SerialNumber` equals `serial` (never
 the one at an index, which can be one of Andor's simulated cameras) and throws, listing every camera it found, when
-none does. `initialize` on an open camera throws. `shutdown` stops any acquisition,
-closes the camera and gives back its count of the library; the last holder finalizes the library, so several cameras
-and `AndorSDK3.list_cameras` can share one process.
+none does. `initialize` on an open camera throws. `shutdown` stops any acquisition and
+closes the camera. The library is initialized once per process, at the first `initialize` or
+`AndorSDK3.list_cameras`, and is not finalized while the process runs (on the real library an initialization after a
+finalize never returned), so several cameras and `AndorSDK3.list_cameras` can share one process and a camera can be
+initialized again. An exit hook finalizes it when the process ends, if no camera is open then; after that, `initialize`
+and `AndorSDK3.list_cameras` throw in that process, with no library call.
 
 # What a caller sets
 - `exposure_time::Float64`: seconds; `roi::CameraROI`: sensor pixels with origin 1 (`x_start`, `y_start`, `width`,
   `height`; a zero-size `roi`, the default, means the full sensor and `initialize` replaces it); `trigger_mode`;
   `frame_timeout_s`, required with any external trigger because the driver cannot know the period.
   `setexposuretime!`, `setroi!` and `settriggermode!` send them, and so does every start: there is no cached
-  "already set up". The driver never overwrites a field the caller set; what the camera reported is in
-  `exposure_time_actual`, `readout_time_s`, `pixel_encoding` and `layout`.
+  "already set up". The trigger mode is sent first, and in `EXTERNAL_EXPOSURE` no exposure is sent: the trigger pulse
+  sets it and the camera does not write `ExposureTime` then, so `setexposuretime!` throws while `trigger_mode` asks for
+  that mode or the camera is still in it. The driver never overwrites a field the caller set; what the camera reported
+  is in `exposure_time_actual`, `readout_time_s`, `pixel_encoding` and `layout`. In External Exposure
+  `exposure_time_actual` is the value the camera reports for `ExposureTime`, not the width of the trigger pulse.
 - `features`: an ordered list of `"FeatureName" => value` pairs sent at `initialize` after the driver's own defaults
   and read back. A `Bool` goes to `AT_SetBool`, an `Integer` to `AT_SetInt`, an `AbstractFloat` to `AT_SetFloat`
   and a `String` to `AT_SetEnumString`. Order matters: changing the gain control changes `PixelEncoding`. The
@@ -105,7 +111,6 @@ mutable struct AndorSDK3Camera <: Camera
     acquisition_id::Int                     # a waiting call notices that a stop or a new start replaced its acquisition
     buffers::Vector{Vector{UInt8}}          # the library holds pointers into these until a flush or a close succeeds
     queued::Set{Ptr{UInt8}}                 # the addresses queued and not yet returned
-    library_held::Bool                      # this camera holds a count of the library
     lock::ReentrantLock                     # every library call on this camera is made under it
 
     function AndorSDK3Camera(; serial::AbstractString,
@@ -139,7 +144,7 @@ mutable struct AndorSDK3Camera <: Camera
                    SINGLE_FRAME,
                    CameraFormat(0, 0, 0.0, NaN, "SCMOS"), Dict{String,String}(), Dict{String,Pair{String,Any}}(),
                    NaN, NaN, "", FrameLayout(0, 0, 0, 0, ""),
-                   AT_HANDLE_UNINITIALISED, :closed, false, 0, Vector{UInt8}[], Set{Ptr{UInt8}}(), false,
+                   AT_HANDLE_UNINITIALISED, :closed, false, 0, Vector{UInt8}[], Set{Ptr{UInt8}}(),
                    ReentrantLock())
     end
 end

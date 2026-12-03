@@ -19,6 +19,10 @@ function opened(; fake = FakeAtCore(zyla_camera()), serial = "TEST-0001", kwargs
     return camera, fake
 end
 
+# A fake whose camera delivers at the first poll: `capture` then returns before it compares the clock with its deadline,
+# so a test about the lifecycle or the trigger cannot fail on a slow machine.
+first_poll(cameras...) = FakeAtCore(cameras...; polls_before_frame = 0)
+
 # `is_running` is true exactly in :acquiring, after every operation.
 running_invariant(camera) = camera.is_running == (camera.phase === :acquiring)
 
@@ -31,6 +35,15 @@ function trace_length(f; kwargs...)
     before = length(calls(fake))
     f(camera)
     return length(calls(fake)) - before, before
+end
+
+# Runs, when set, just after `use_library!` returns for a fake: the point between the library's initialization and the
+# open that a lock released there would leave open to another task.
+const AFTER_USE_LIBRARY = Ref{Union{Nothing,Function}}(nothing)
+function AS.use_library!(sdk::FakeAtCore)
+    invoke(AS.use_library!, Tuple{AS.SDK3Binding}, sdk)
+    AFTER_USE_LIBRARY[] === nothing || AFTER_USE_LIBRARY[]()
+    return nothing
 end
 
 sdk_method(f, T) = which(f, Tuple{T}).sig.parameters[2] === T
@@ -123,8 +136,8 @@ sdk_method(f, T) = which(f, Tuple{T}).sig.parameters[2] === T
             @test AS.foreign_scratch_files(joinpath(dir, "absent"), 0) == Pair{String,Int}[]
         end
 
-        # the call site: every operation that may open an index refuses, with no library call, whatever the library's
-        # count; the binding supplies the folder and the account, so a temporary folder stands in for /tmp
+        # the call site: every operation that may open an index refuses, with no library call, whether or not the library
+        # is up; the binding supplies the folder and the account, so a temporary folder stands in for /tmp
         if Sys.isunix()
             mktempdir() do dir
                 uid = Int(stat(dir).uid)
@@ -137,7 +150,7 @@ sdk_method(f, T) = which(f, Tuple{T}).sig.parameters[2] === T
                 err = try initialize(camera) catch e e end
                 @test err isa ErrorException && occursin(file, err.msg) && occursin("owned by", err.msg)
                 @test occursin("uid $uid", err.msg) && occursin("Remove them, or run the cameras from", err.msg)
-                @test isempty(calls(fake)) && camera.phase === :closed && !camera.library_held
+                @test isempty(calls(fake)) && camera.phase === :closed
                 err = try AS.list_cameras(fake) catch e e end
                 @test err isa ErrorException && occursin(file, err.msg)
                 @test isempty(calls(fake))
@@ -145,7 +158,7 @@ sdk_method(f, T) = which(f, Tuple{T}).sig.parameters[2] === T
                 fake.uid = uid
                 initialize(camera)
                 @test camera.phase === :idle && fake.initialised
-                fake.uid = uid + 1                    # one appeared (or changed hands) while the first camera holds the library
+                fake.uid = uid + 1                    # one appeared (or changed hands) while the library is up
                 other = AndorSDK3Camera(serial = "TEST-B", sdk = fake)
                 n = length(calls(fake))
                 err = try initialize(other) catch e e end
@@ -221,7 +234,7 @@ sdk_method(f, T) = which(f, Tuple{T}).sig.parameters[2] === T
             @test violations(fake) == String[]
             shutdown(camera)
             @test violations(fake) == String[]
-            @test !fake.initialised
+            @test fake.initialised                 # the library stays up, finalized once at exit
         end
 
         @testset "a missing serial throws, listing what was found, and gives everything back" begin
@@ -233,8 +246,8 @@ sdk_method(f, T) = which(f, Tuple{T}).sig.parameters[2] === T
             @test occursin("TEST-A", err.msg) && occursin("TEST-B", err.msg)
             @test !occursin("libusb", err.msg)          # real cameras opened: this is not the Linux open failure
             @test all(!c.open for c in fake.cameras)
-            @test !fake.initialised
-            @test camera.phase === :closed && camera.handle == -1 && !camera.library_held
+            @test fake.initialised
+            @test camera.phase === :closed && camera.handle == -1
             @test violations(fake) == String[]
         end
 
@@ -245,7 +258,7 @@ sdk_method(f, T) = which(f, Tuple{T}).sig.parameters[2] === T
             @test err isa ErrorException
             @test occursin("libusb-1.0-0-dev", err.msg) == Sys.islinux()
             @test occursin("usbfs_memory_mb", err.msg) == Sys.islinux()
-            @test !fake.initialised
+            @test fake.initialised
             # only Andor's simulated camera opened: the setup a real camera needs is still unproven
             fake = FakeAtCore(simcam_camera())
             err = try initialize(AndorSDK3Camera(serial = "TEST-0001", sdk = fake)) catch e e end
@@ -273,7 +286,7 @@ sdk_method(f, T) = which(f, Tuple{T}).sig.parameters[2] === T
             err = try initialize(other) catch e e end
             @test err isa ErrorException && occursin("already open in this process", err.msg)
             @test count(c -> c.name === :AT_Open, calls(fake)) == n      # it never opened the held index again
-            @test other.phase === :closed && !other.library_held
+            @test other.phase === :closed
             shutdown(camera)
             @test violations(fake) == String[]
         end
@@ -289,9 +302,9 @@ sdk_method(f, T) = which(f, Tuple{T}).sig.parameters[2] === T
             given = sets[7:10]
             @test given == [(:AT_SetInt, "MultitrackCount"), (:AT_SetFloat, "ExternalTriggerDelay"),
                             (:AT_SetBool, "SensorCooling"), (:AT_SetEnumString, "PixelReadoutRate")]
-            @test sets[11] == (:AT_SetFloat, "ExposureTime")
-            @test [s[2] for s in sets[12:15]] == ["AOIWidth", "AOILeft", "AOIHeight", "AOITop"]
-            @test sets[16] == (:AT_SetEnumString, "TriggerMode")
+            @test sets[11] == (:AT_SetEnumString, "TriggerMode")      # first: in External Exposure no exposure is sent
+            @test sets[12] == (:AT_SetFloat, "ExposureTime")
+            @test [s[2] for s in sets[13:16]] == ["AOIWidth", "AOILeft", "AOIHeight", "AOITop"]
             cam = fake.cameras[1]
             @test cam.features["MultitrackCount"].value == 3
             @test cam.features["ExternalTriggerDelay"].value == 0.5
@@ -308,7 +321,7 @@ sdk_method(f, T) = which(f, Tuple{T}).sig.parameters[2] === T
             camera = AndorSDK3Camera(serial = "TEST-0001", sdk = fake, features = ["NoSuchFeature" => 1])
             err = try initialize(camera) catch e e end
             @test err isa ErrorException && occursin("NoSuchFeature is not implemented", err.msg)
-            @test camera.phase === :closed && !fake.initialised && !fake.cameras[1].open
+            @test camera.phase === :closed && fake.initialised && !fake.cameras[1].open
 
             fake = FakeAtCore(zyla_camera())
             cam = fake.cameras[1]
@@ -316,7 +329,7 @@ sdk_method(f, T) = which(f, Tuple{T}).sig.parameters[2] === T
             camera = AndorSDK3Camera(serial = "TEST-0001", sdk = fake, features = ["MultitrackCount" => 3])
             err = try initialize(camera) catch e e end
             @test err isa ErrorException && occursin("MultitrackCount", err.msg) && occursin("99", err.msg)
-            @test camera.phase === :closed && !fake.initialised && !cam.open
+            @test camera.phase === :closed && fake.initialised && !cam.open
             @test violations(fake) == String[]
         end
 
@@ -333,10 +346,9 @@ sdk_method(f, T) = which(f, Tuple{T}).sig.parameters[2] === T
                 @test_throws Exception initialize(camera)
                 @test camera.phase === :closed
                 @test camera.handle == -1
-                @test !camera.library_held
                 @test running_invariant(camera)
                 @test !fake.cameras[1].open
-                @test !fake.initialised
+                @test fake.initialised == (k > 1)       # the first call is AT_InitialiseLibrary, which failed
                 @test violations(fake) == String[]
                 clear_injections!(fake)
                 initialize(camera)
@@ -540,7 +552,7 @@ sdk_method(f, T) = which(f, Tuple{T}).sig.parameters[2] === T
             seq = calls(fake)[n+1:end]
             names = [(c.name, c.feature) for c in seq]
             at(x) = findfirst(==(x), names)
-            @test at((:AT_SetFloat, "ExposureTime")) < at((:AT_SetInt, "AOIWidth")) < at((:AT_SetEnumString, "TriggerMode")) <
+            @test at((:AT_SetEnumString, "TriggerMode")) < at((:AT_SetFloat, "ExposureTime")) < at((:AT_SetInt, "AOIWidth")) <
                   at((:AT_SetEnumString, "CycleMode")) < at((:AT_SetInt, "FrameCount")) <
                   at((:AT_GetInt, "ImageSizeBytes")) < at((:AT_Flush, "")) < at((:AT_QueueBuffer, "")) <
                   at((:AT_Command, "AcquisitionStart")) < at((:AT_WaitBuffer, ""))
@@ -645,25 +657,51 @@ sdk_method(f, T) = which(f, Tuple{T}).sig.parameters[2] === T
     end
 
     @testset "Failure: a code at every call of capture" begin
-        n, before = trace_length(capture)
+        # the camera delivers at the second poll and the clock advances 1 ms per read, so the deadline (over a second) is
+        # never reached by the two polls and the injection by call number lands on the same call in every run, however
+        # slow the machine. `longest_wait` is the longest run of polls with nothing between them: a driver that swallowed
+        # an injected failure and waits for a frame that was never queued exceeds two and fails, where it would otherwise
+        # poll until the deadline.
+        longest_wait = Ref(0)
+        function still_fake()
+            fake = FakeAtCore(zyla_camera())
+            ticks = Ref(UInt64(0))
+            fake.clock = () -> (ticks[] += UInt64(1_000_000))
+            run = Ref(0)
+            fake.hook = c -> begin
+                run[] = c.name === :AT_WaitBuffer ? run[] + 1 : 0
+                longest_wait[] = max(longest_wait[], run[])
+            end
+            return fake
+        end
+        n, before = trace_length(capture; fake = still_fake())
         @test n > 25
-        camera, fake = opened()
+        camera, fake = opened(fake = still_fake())
         capture(camera)
         names = [(c.name, c.feature) for c in calls(fake)[before+1:end]]
         arrived = findlast(c -> c[1] === :AT_WaitBuffer, names)          # the poll that returned the frame
         @test names[arrived+1:end] == [(:AT_Command, "AcquisitionStop"), (:AT_Flush, "")] && arrived + 2 == n
+        @test longest_wait[] == 2
         for k in 1:n
-            camera, fake = opened()
+            camera, fake = opened(fake = still_fake())
             inject!(fake; nth = before + k, code = 10)
+            longest_wait[] = 0
             err = try capture(camera) catch e e end
             @test err isa Exception
+            @test longest_wait[] <= 2
             if k > arrived
                 # the frame was read and only its stop failed: that failure is thrown, and the frame is not returned
                 @test err isa AS.AndorSDK3Error && err.name == "AT_ERR_CONNECTION"
             end
+            if k == arrived + 1
+                # the AcquisitionStop failed: the flush still followed, and once it succeeded the buffer was let go
+                @test calls(fake)[end].name === :AT_Flush && isempty(camera.buffers)
+            end
             @test camera.phase === :idle && running_invariant(camera)
             @test violations(fake) == String[]
             @test queued_count(fake.cameras[1]) == 0 && !fake.cameras[1].acquiring
+            # a stop that failed leaves a Zyla refusing the next start until it is stopped: the caller's `abort` does it
+            k > arrived && abort(camera)
             @test capture(camera) == expected_frame(1, 1, 40, 60)       # startable again
             @test isempty(camera.buffers)
             @test violations(fake) == String[]
@@ -795,14 +833,14 @@ sdk_method(f, T) = which(f, Tuple{T}).sig.parameters[2] === T
     end
 
     @testset "shutdown" begin
-        @testset "stops, closes and finalizes, in order; again at once; then initialize again" begin
-            camera, fake = opened()
+        @testset "stops and closes, in order, leaving the library up; again at once; then initialize again" begin
+            camera, fake = opened(fake = first_poll(zyla_camera()))
             capture(camera)
             n = length(calls(fake))
             shutdown(camera)
-            @test [c.name for c in calls(fake)[n+1:end]] == [:AT_Close, :AT_FinaliseLibrary]
-            @test camera.phase === :closed && camera.handle == -1 && !camera.is_running && !camera.library_held
-            @test !fake.initialised
+            @test [c.name for c in calls(fake)[n+1:end]] == [:AT_Close]
+            @test camera.phase === :closed && camera.handle == -1 && !camera.is_running
+            @test fake.initialised
             n = length(calls(fake))
             shutdown(camera)
             @test length(calls(fake)) == n
@@ -820,31 +858,22 @@ sdk_method(f, T) = which(f, Tuple{T}).sig.parameters[2] === T
             n = length(calls(fake))
             shutdown(camera)
             names = [(c.name, c.feature) for c in calls(fake)[n+1:end]]
-            @test names == [(:AT_Command, "AcquisitionStop"), (:AT_Flush, ""), (:AT_Close, ""), (:AT_FinaliseLibrary, "")]
-            @test camera.phase === :closed && !fake.cameras[1].open && !fake.initialised
+            @test names == [(:AT_Command, "AcquisitionStop"), (:AT_Flush, ""), (:AT_Close, "")]
+            @test camera.phase === :closed && !fake.cameras[1].open && fake.initialised
             @test violations(fake) == String[]
         end
 
-        @testset "each step failing alone and together: the close follows a failed stop, the library waits for a good close, the first failure is thrown" begin
-            # the close fails: the camera stays open with its handle and its count of the library, and a second
-            # shutdown retries the close
+        @testset "each step failing alone and together: the close follows a failed stop, the first failure is thrown" begin
+            # the close fails: the camera stays open with its handle, and a second shutdown retries the close
             camera, fake = opened()
             inject!(fake; call = :AT_Close, code = 10)
             err = try shutdown(camera) catch e e end
             @test err isa AS.AndorSDK3Error && err.call == "AT_Close"
-            @test camera.phase === :idle && camera.handle != -1 && camera.library_held && fake.initialised
+            @test camera.phase === :idle && camera.handle != -1 && fake.initialised
             @test length(AS.open_handles(fake)) == 1 && fake.cameras[1].open
             shutdown(camera)
-            @test camera.phase === :closed && camera.handle == -1 && !camera.library_held && !fake.initialised
+            @test camera.phase === :closed && camera.handle == -1 && fake.initialised
             @test isempty(AS.open_handles(fake)) && !fake.cameras[1].open
-            @test violations(fake) == String[]
-
-            # the library release fails: the camera is closed
-            camera, fake = opened()
-            inject!(fake; call = :AT_FinaliseLibrary, code = 10)
-            err = try shutdown(camera) catch e e end
-            @test err isa AS.AndorSDK3Error && err.call == "AT_FinaliseLibrary"
-            @test camera.phase === :closed && !camera.library_held
             @test violations(fake) == String[]
 
             # the stop and the close fail together; the close is not given up on, and the stop's failure is the one thrown
@@ -855,14 +884,164 @@ sdk_method(f, T) = which(f, Tuple{T}).sig.parameters[2] === T
             inject!(fake; call = :AT_Close, code = 5, times = -1)
             err = try shutdown(camera) catch e e end
             @test err isa AS.AndorSDK3Error && err.call == "AT_Command" && err.code == 10
-            @test any(c -> c.name === :AT_Close, calls(fake)) && !any(c -> c.name === :AT_FinaliseLibrary, calls(fake))
-            @test camera.phase === :idle && camera.handle != -1 && camera.library_held       # the close failed too
+            @test any(c -> c.name === :AT_Close, calls(fake))
+            @test !any(c -> c.name === :AT_FinaliseLibrary, calls(fake))
+            @test camera.phase === :idle && camera.handle != -1       # the close failed too
         end
 
     end
 
-    @testset "Two cameras and list_cameras share the library count" begin
-        fake = FakeAtCore(zyla_camera(serial = "TEST-A"), zyla_camera(serial = "TEST-B"), zyla_camera(serial = "TEST-C"))
+    @testset "The library is initialized once per process and never finalized while it runs" begin
+        # on the real library an AT_InitialiseLibrary after an AT_FinaliseLibrary never returned
+        fake = first_poll(zyla_camera())
+        @test length(AS.list_cameras(fake)) == 1
+        camera = AndorSDK3Camera(serial = "TEST-0001", sdk = fake)
+        initialize(camera)
+        @test capture(camera) == expected_frame(1, 1, 40, 60)
+        shutdown(camera)
+        initialize(camera)
+        shutdown(camera)
+        @test count(c -> c.name === :AT_InitialiseLibrary, calls(fake)) == 1
+        @test count(c -> c.name === :AT_FinaliseLibrary, calls(fake)) == 0
+        @test fake.initialised && AS.library_state(fake) === :up
+        @test violations(fake) == String[]
+    end
+
+    @testset "The exit hook finalizes only with no camera open; after it the library is finished for the process" begin
+        finalized(fake) = count(c -> c.name === :AT_FinaliseLibrary, calls(fake))
+        fake = first_poll(zyla_camera())
+        AS.finalise_at_exit(fake)                               # never initialized: nothing to finalize
+        @test isempty(calls(fake)) && AS.library_state(fake) === :down
+
+        # a camera still open at exit, never shut down or with a close that failed: the library is left up, and a later
+        # exit hook's shutdown still reaches it
+        camera, fake = opened(fake = first_poll(zyla_camera()))
+        AS.finalise_at_exit(fake)
+        @test finalized(fake) == 0 && fake.initialised && AS.library_state(fake) === :up
+        inject!(fake; call = :AT_Close, code = 10)
+        @test_throws AS.AndorSDK3Error shutdown(camera)
+        AS.finalise_at_exit(fake)
+        @test finalized(fake) == 0 && fake.initialised
+        shutdown(camera)
+        @test camera.phase === :closed && calls(fake)[end].name === :AT_Close
+        @test violations(fake) == String[]
+
+        # no camera open: one finalize, the last library call; every later use throws, with no library call
+        camera, fake = opened(fake = first_poll(zyla_camera()))
+        @test capture(camera) == expected_frame(1, 1, 40, 60)
+        shutdown(camera)
+        AS.finalise_at_exit(fake)
+        @test finalized(fake) == 1 && calls(fake)[end].name === :AT_FinaliseLibrary && !fake.initialised
+        @test AS.library_state(fake) === :finalized
+        n = length(calls(fake))
+        for use in (() -> AS.list_cameras(fake), () -> initialize(camera), () -> AS.use_library!(fake))
+            err = try use() catch e e end
+            @test err isa ErrorException && occursin("finalized at exit", err.msg) &&
+                  occursin("cannot be initialized again in this process", err.msg)
+        end
+        @test camera.phase === :closed && camera.handle == -1
+        AS.finalise_at_exit(fake)                               # again: nothing
+        @test length(calls(fake)) == n
+        @test violations(fake) == String[]
+
+        # a finalize the library refuses is thrown and not retried, and the library is finished all the same
+        fake = first_poll(zyla_camera())
+        AS.list_cameras(fake)
+        inject!(fake; call = :AT_FinaliseLibrary, code = 10)
+        err = try AS.finalise_at_exit(fake) catch e e end
+        @test err isa AS.AndorSDK3Error && err.call == "AT_FinaliseLibrary"
+        AS.finalise_at_exit(fake)
+        @test finalized(fake) == 1
+        n = length(calls(fake))
+        err = try AS.list_cameras(fake) catch e e end
+        @test err isa ErrorException && occursin("finalized at exit", err.msg)
+        @test length(calls(fake)) == n
+    end
+
+    @testset "The exit hook is registered once, for the real library, at its first successful initialization" begin
+        # the hooks the driver has registered in this process: closures of its module
+        driver_hooks() = [h for h in Base.atexit_hooks if parentmodule(h) === AS]
+        @test AS.registers_exit_hook(AS.AtCore())
+        before = driver_hooks()
+        # a fake registers none, whatever it does
+        fake = first_poll(zyla_camera())
+        @test !AS.registers_exit_hook(fake)
+        AS.list_cameras(fake)
+        camera = AndorSDK3Camera(serial = "TEST-0001", sdk = fake)
+        initialize(camera); capture(camera); shutdown(camera); initialize(camera); shutdown(camera)
+        @test driver_hooks() == before
+        # a fake that stands for the real library: none after a failed first initialization, one at the retry, and no more
+        fake = first_poll(zyla_camera())
+        fake.exit_hook = true
+        inject!(fake; call = :AT_InitialiseLibrary, code = 10)
+        @test_throws AS.AndorSDK3Error AS.list_cameras(fake)
+        @test driver_hooks() == before && AS.library_state(fake) === :down
+        camera = AndorSDK3Camera(serial = "TEST-0001", sdk = fake)
+        initialize(camera)
+        added = [h for h in driver_hooks() if !any(b -> b === h, before)]
+        @test length(added) == 1
+        capture(camera); shutdown(camera); AS.list_cameras(fake); initialize(camera); shutdown(camera)
+        @test length(driver_hooks()) == length(before) + 1
+        @test count(c -> c.name === :AT_InitialiseLibrary, calls(fake)) == 2      # the refused one and the retry
+        # what was registered is this library's exit hook: run, it finalizes it (and at this process's exit, run again,
+        # it does nothing)
+        foreach(h -> h(), added)
+        @test calls(fake)[end].name === :AT_FinaliseLibrary && AS.library_state(fake) === :finalized
+        @test violations(fake) == String[]
+    end
+
+    @testset "At exit the driver's hook runs before an application's earlier one, which finds the library finished" begin
+        # a separate process, so Julia's own exit runs the hooks, in its own order (newest first)
+        script = """
+            using MicroscopeControl
+            include($(repr(joinpath(@__DIR__, "andor_sdk3_fake.jl"))))
+            using .AndorSDK3Fake
+            const AS = MicroscopeControl.HardwareImplementations.AndorSDK3
+            closed = FakeAtCore(zyla_camera(); polls_before_frame = 0)      # no camera open at exit
+            kept = FakeAtCore(zyla_camera(); polls_before_frame = 0)        # a camera left open
+            closed.exit_hook = kept.exit_hook = true                        # both stand for the real library
+            camera = AndorSDK3Camera(serial = "TEST-0001", sdk = kept)
+            # the application's own exit hook, registered before the library's first use
+            atexit() do
+                listed = try AS.list_cameras(closed); "listed" catch e sprint(showerror, e) end
+                shut = try shutdown(camera); "closed" catch e sprint(showerror, e) end
+                println("listing at exit: ", listed)
+                println("shutdown at exit: ", shut)
+                for (name, f) in ("closed" => closed, "kept" => kept)
+                    println(name, " calls: ", join(callnames(f), " "))
+                    println(name, " violations: ", length(violations(f)))
+                end
+                flush(stdout)
+            end
+            AS.list_cameras(closed)
+            initialize(camera)
+            capture(camera)
+            """
+        mktempdir() do dir
+            outfile, errfile = joinpath(dir, "stdout.txt"), joinpath(dir, "stderr.txt")
+            cmd = `$(Base.julia_cmd()) --startup-file=no --project=$(Base.active_project()) -e $script`
+            process = run(pipeline(ignorestatus(cmd); stdout = outfile, stderr = errfile))
+            success(process) || @info "the child process failed" stderr = read(errfile, String)
+            @test success(process)
+            lines = Dict(String(k) => String(v) for (k, v) in
+                         (split(l, ": "; limit = 2) for l in readlines(outfile) if occursin(": ", l)))
+            @test occursin("finalized at exit", get(lines, "listing at exit", "")) &&
+                  occursin("cannot be initialized again in this process", get(lines, "listing at exit", ""))
+            @test get(lines, "shutdown at exit", "") == "closed"
+            closed = split(get(lines, "closed calls", ""))
+            kept = split(get(lines, "kept calls", ""))
+            # with no camera open the library was finalized, as the last call, before the application's hook ran
+            @test count(==("AT_InitialiseLibrary"), closed) == 1 && count(==("AT_FinaliseLibrary"), closed) == 1
+            @test !isempty(closed) && last(closed) == "AT_FinaliseLibrary"
+            # with the camera open it was left up, so the application's shutdown closed the camera
+            @test count(==("AT_InitialiseLibrary"), kept) == 1 && !("AT_FinaliseLibrary" in kept)
+            @test !isempty(kept) && last(kept) == "AT_Close"
+            @test get(lines, "closed violations", "") == "0" && get(lines, "kept violations", "") == "0"
+        end
+    end
+
+    @testset "Two cameras and list_cameras share the one initialization of the library" begin
+        fake = first_poll(zyla_camera(serial = "TEST-A"), zyla_camera(serial = "TEST-B"), zyla_camera(serial = "TEST-C"))
         a = AndorSDK3Camera(serial = "TEST-A", sdk = fake, unique_id = "a")
         b = AndorSDK3Camera(serial = "TEST-C", sdk = fake, unique_id = "c")
         initialize(a)
@@ -878,21 +1057,21 @@ sdk_method(f, T) = which(f, Tuple{T}).sig.parameters[2] === T
         @test all(r.model == "ZYLA-4.2P-USB3" for r in listing)
         @test [fake.cameras[1].handle, fake.cameras[3].handle] == handles
         @test fake.cameras[1].open && fake.cameras[3].open && !fake.cameras[2].open
-        @test count(c -> c.name === :AT_FinaliseLibrary, calls(fake)) == 0
         shutdown(a)
-        @test fake.initialised && count(c -> c.name === :AT_FinaliseLibrary, calls(fake)) == 0
         @test capture(b) == expected_frame(1, 1, 40, 60)
         shutdown(b)
-        @test count(c -> c.name === :AT_FinaliseLibrary, calls(fake)) == 1 && !fake.initialised
+        # nothing finalizes the library while the process runs
+        @test fake.initialised && count(c -> c.name === :AT_FinaliseLibrary, calls(fake)) == 0
+        @test count(c -> c.name === :AT_InitialiseLibrary, calls(fake)) == 1
         @test violations(fake) == String[]
 
-        # listing alone takes a count and gives it back; a camera another program holds is listed with its code
+        # listing alone initializes the library and leaves it up; a camera another program holds is listed with its code
         fake = FakeAtCore(zyla_camera(serial = "TEST-A"), zyla_camera(serial = "TEST-B"))
         fake.cameras[2].open_code = 38
         listing = AS.list_cameras(fake)
         @test listing[1].serial == "TEST-A"
         @test listing[2].serial == "" && occursin("AT_ERR_DEVICEINUSE (38)", listing[2].model)
-        @test !fake.initialised
+        @test fake.initialised
         @test all(!c.open for c in fake.cameras)
         @test violations(fake) == String[]
     end
@@ -950,21 +1129,14 @@ sdk_method(f, T) = which(f, Tuple{T}).sig.parameters[2] === T
 
     @testset "The stop: AcquisitionStop, then the flush" begin
 
-        @testset "a stop on a camera that is not acquiring: the library may answer either way" begin
-            camera, fake = opened()
+        @testset "each finished cycle is stopped, and an abort on the idle camera after them sends no stop" begin
+            camera, fake = opened(fake = first_poll(zyla_camera()))
             for _ in 1:3                                       # each cycle ends by itself, and the stop follows
                 @test capture(camera) == expected_frame(1, 1, 40, 60)
                 @test camera.phase === :idle
             end
             abort(camera)
             @test camera.phase === :idle && violations(fake) == String[]
-            # a library that refuses the stop of a finished acquisition: the frame was read, the stop failed, so it throws
-            camera, fake = opened()
-            fake.cameras[1].idle_stop_code = 5
-            err = try capture(camera) catch e e end
-            @test err isa AS.AndorSDK3Error && err.feature == "AcquisitionStop" && err.code == 5
-            @test camera.phase === :idle && isempty(camera.buffers) && queued_count(fake.cameras[1]) == 0
-            @test violations(fake) == String[]
         end
 
         @testset "a library that wants a finished acquisition stopped before the next start" begin
@@ -1030,6 +1202,7 @@ sdk_method(f, T) = which(f, Tuple{T}).sig.parameters[2] === T
             n = length(calls(fake))
             @test AS.stop_if_current!(camera, camera.acquisition_id - 1) === nothing     # a stale identity: no call
             @test length(calls(fake)) == n
+            fake.cameras[1].idle_stop_code = 0                                          # (a Zyla refuses a stop when idle)
             AS.stop_if_current!(camera, camera.acquisition_id)                          # the current one: the stop
             @test [c.name for c in calls(fake)[n+1:end]] == [:AT_Command, :AT_Flush]
             # a closed camera is not touched by a stop, whatever asks for it
@@ -1039,6 +1212,146 @@ sdk_method(f, T) = which(f, Tuple{T}).sig.parameters[2] === T
             @test length(calls(fake)) == n && camera.phase === :closed && !camera.is_running
             @test violations(fake) == String[]
         end
+    end
+
+    @testset "External Exposure: the pulse sets the exposure, so none is sent" begin
+        # found with a USB 3 Zyla, SDK3 3.15.30175: ExposureTime is not writable in this mode (AT_SetFloat answers 5)
+        sent_exposure(fake, n = 0) = count(c -> c.name === :AT_SetFloat && c.feature == "ExposureTime", calls(fake)[n+1:end])
+        camera, fake = opened(fake = first_poll(zyla_camera()), trigger_mode = AS.EXTERNAL_EXPOSURE, frame_timeout_s = 5.0)
+        cam = fake.cameras[1]
+        @test cam.features["TriggerMode"].value == "External Exposure"
+        n = length(calls(fake))
+        # what the camera reports is read again at every start: here it changes between the two
+        for reported in (0.0098304, 0.0123)
+            cam.features["ExposureTime"].value = reported
+            @test capture(camera) == expected_frame(1, 1, 40, 60)
+            @test camera.phase === :idle
+            @test camera.exposure_time_actual == reported
+        end
+        @test sent_exposure(fake, n) == 0
+        @test violations(fake) == String[]
+        # the trigger mode goes first, so a camera that is already in the mode leaves it before an exposure is sent
+        for mode in (AS.INTERNAL, AS.EXTERNAL_EXPOSURE)
+            fake = first_poll(zyla_camera())
+            fake.cameras[1].features["TriggerMode"].value = "External Exposure"
+            camera = AndorSDK3Camera(serial = "TEST-0001", sdk = fake, trigger_mode = mode, frame_timeout_s = 5.0)
+            initialize(camera)
+            @test fake.cameras[1].features["TriggerMode"].value == AS.TRIGGER_MODE_STRINGS[mode]
+            @test sent_exposure(fake) == (mode === AS.INTERNAL ? 1 : 0)
+            @test capture(camera) == expected_frame(1, 1, 40, 60)
+            @test violations(fake) == String[]
+        end
+        # setexposuretime! says why it cannot, with no library call
+        camera, fake = opened(fake = first_poll(zyla_camera()), trigger_mode = AS.EXTERNAL_EXPOSURE)
+        n = length(calls(fake))
+        err = try setexposuretime!(camera) catch e e end
+        @test err isa ErrorException && occursin("comes from the trigger pulse", err.msg)
+        @test length(calls(fake)) == n && violations(fake) == String[]
+        # leaving the mode, the exposure is sent again
+        camera.trigger_mode = AS.INTERNAL
+        settriggermode!(camera)
+        camera.exposure_time = 0.02
+        setexposuretime!(camera)
+        @test camera.exposure_time_actual == 0.02 && violations(fake) == String[]
+    end
+
+    @testset "setexposuretime! goes by the mode the camera is in, not only the field" begin
+        in_mode(msg) = occursin("the camera is in trigger mode \"External Exposure\"", msg) &&
+                       occursin("settriggermode!", msg) && occursin("next start", msg)
+        no_exposure_set(fake, n) = !any(c -> c.name === :AT_SetFloat && c.feature == "ExposureTime", calls(fake)[n+1:end])
+        # the field set back by hand: the camera is still in External Exposure
+        camera, fake = opened(fake = first_poll(zyla_camera()), trigger_mode = AS.EXTERNAL_EXPOSURE)
+        camera.trigger_mode = AS.INTERNAL
+        camera.exposure_time = 0.02
+        n = length(calls(fake))
+        err = try setexposuretime!(camera) catch e e end
+        @test err isa ErrorException && in_mode(err.msg)
+        @test no_exposure_set(fake, n) && violations(fake) == String[]
+        @test camera.trigger_mode === AS.INTERNAL && camera.exposure_time == 0.02         # the request is kept
+        # the next start sends the trigger mode first, then the exposure
+        @test capture(camera) == expected_frame(1, 1, 40, 60)
+        @test fake.cameras[1].features["ExposureTime"].value == 0.02 && violations(fake) == String[]
+        # a settriggermode! the camera refused: the camera is still in External Exposure
+        camera, fake = opened(fake = first_poll(zyla_camera()), trigger_mode = AS.EXTERNAL_EXPOSURE)
+        camera.trigger_mode = AS.INTERNAL
+        inject!(fake; call = :AT_SetEnumString, feature = "TriggerMode", code = 5)
+        @test_throws ErrorException settriggermode!(camera)
+        n = length(calls(fake))
+        err = try setexposuretime!(camera) catch e e end
+        @test err isa ErrorException && in_mode(err.msg)
+        @test no_exposure_set(fake, n) && violations(fake) == String[]
+        # and once the mode is sent, the exposure is
+        settriggermode!(camera)
+        camera.exposure_time = 0.03
+        setexposuretime!(camera)
+        @test camera.exposure_time_actual == 0.03 && violations(fake) == String[]
+    end
+
+    @testset "initialize reads the requested trigger mode once, for the trigger and the exposure" begin
+        # the field changes while the trigger mode is read back (the panel edits it from another task)
+        for (asked, edited) in ((AS.EXTERNAL_EXPOSURE, AS.INTERNAL), (AS.INTERNAL, AS.EXTERNAL_EXPOSURE))
+            fake = first_poll(zyla_camera())
+            camera = AndorSDK3Camera(serial = "TEST-0001", sdk = fake, trigger_mode = asked, exposure_time = 0.025,
+                                     frame_timeout_s = 5.0)
+            edits = Ref(0)
+            fake.hook = c -> (c.name === :AT_GetEnumIndex && c.feature == "TriggerMode" && edits[] == 0 &&
+                              (edits[] += 1; camera.trigger_mode = edited))
+            err = try initialize(camera); nothing catch e e end
+            fake.hook = nothing
+            @test err === nothing && edits[] == 1
+            cam = fake.cameras[1]
+            @test cam.features["TriggerMode"].value == AS.TRIGGER_MODE_STRINGS[asked]
+            # External Exposure asked: no exposure sent; Internal asked: the exposure asked for was sent
+            @test cam.features["ExposureTime"].value == (asked === AS.INTERNAL ? 0.025 : 0.01)
+            @test camera.phase === :idle && violations(fake) == String[]
+        end
+    end
+
+    @testset "The Zyla profile answers as the real camera did; the simulated profile keeps the old answers" begin
+        # found with a USB 3 Zyla, SDK3 3.15.30175
+        camera, fake = opened(fake = first_poll(zyla_camera()))
+        h = camera.handle
+        cam = fake.cameras[1]
+        @test AS.AT_Command(fake, h, "AcquisitionStop") == 5                 # idle: refused
+        cam.features["TriggerMode"].value = "External Exposure"
+        @test AS.AT_SetFloat(fake, h, "ExposureTime", 0.02) == 5             # not writable in External Exposure
+        @test length(violations(fake)) == 1
+        cam.features["TriggerMode"].value = "Internal"
+        empty!(fake.violations)
+        capture(camera)
+        @test AS.AT_Command(fake, h, "AcquisitionStart") == 0
+        out = Ref(Cint(0))
+        cam.acquiring = false                                                # a fixed cycle ends by itself ...
+        @test AS.AT_GetBool(fake, h, "CameraAcquiring", out) == 0 && out[] == 1     # ... and still reads acquiring
+        empty!(fake.violations)
+        @test AS.AT_Command(fake, h, "AcquisitionStart") == 5                # refused until the stop
+        @test AS.AT_Command(fake, h, "AcquisitionStop") == 0
+        @test AS.AT_GetBool(fake, h, "CameraAcquiring", out) == 0 && out[] == 0
+        # the simulated camera: stop on idle succeeds, nothing stays acquiring, a second start succeeds
+        fake = first_poll(simcam_camera())
+        camera = AndorSDK3Camera(serial = "SIM-0001", sdk = fake)
+        initialize(camera)
+        h = camera.handle
+        cam = fake.cameras[1]
+        @test AS.AT_Command(fake, h, "AcquisitionStop") == 0
+        @test AS.AT_SetEnumString(fake, h, "TriggerMode", "External Exposure") == 0
+        @test AS.AT_SetFloat(fake, h, "ExposureTime", 0.02) == 0
+        @test AS.AT_SetEnumString(fake, h, "TriggerMode", "Internal") == 0
+        # by the raw calls: a start, its one frame delivered, and a second start with no stop between
+        size = AS.get_int(fake, h, "ImageSizeBytes")
+        buffer = Vector{UInt8}(undef, size)
+        GC.@preserve buffer begin
+            @test AS.AT_QueueBuffer(fake, h, pointer(buffer), size) == 0
+            @test AS.AT_Command(fake, h, "AcquisitionStart") == 0
+            deliver!(cam)
+            @test !cam.acquiring && length(cam.output) == 1
+            @test AS.AT_GetBool(fake, h, "CameraAcquiring", out) == 0 && out[] == 0
+            @test AS.AT_Command(fake, h, "AcquisitionStart") == 0
+            @test AS.AT_Command(fake, h, "AcquisitionStop") == 0 && AS.AT_Flush(fake, h) == 0
+        end
+        @test capture(camera) isa Matrix{UInt16}
+        @test capture(camera) isa Matrix{UInt16}
+        @test violations(fake) == String[]
     end
 
     @testset "a trigger mode that did not take" begin
@@ -1061,9 +1374,9 @@ sdk_method(f, T) = which(f, Tuple{T}).sig.parameters[2] === T
         @test err isa ErrorException && occursin("stopped by abort or shutdown", err.msg)
         @test fetch(task[]) === nothing                                   # shutdown itself succeeded
         @test camera.phase === :closed && camera.handle == -1 && !camera.is_running
-        @test !fake.initialised && !fake.cameras[1].open
-        # the waiter made no call on the closed camera, or after the library was finalized
-        @test findlast(c -> c.name === :AT_FinaliseLibrary, calls(fake)) == length(calls(fake))
+        @test fake.initialised && !fake.cameras[1].open
+        # the waiter made no call on the closed camera: the shutdown's close is the last call
+        @test calls(fake)[end].name === :AT_Close
         @test violations(fake) == String[]
         # and the object can be initialized and used again
         fake.hook = nothing
@@ -1107,7 +1420,7 @@ sdk_method(f, T) = which(f, Tuple{T}).sig.parameters[2] === T
             inject!(fake; call = :AT_Close, code = 10)
             err = try shutdown(a) catch e e end
             @test err isa AS.AndorSDK3Error && err.call == "AT_Close"
-            @test a.phase === :idle && a.handle != -1 && a.library_held && AS.LIBRARY[fake].count == 2
+            @test a.phase === :idle && a.handle != -1
             @test [h.index for h in AS.open_handles(fake)] == [0, 1] && fake.cameras[1].open
             n = length(calls(fake))
             @test [r.serial for r in AS.list_cameras(fake)] == ["TEST-A", "TEST-B"]       # from the records
@@ -1115,12 +1428,12 @@ sdk_method(f, T) = which(f, Tuple{T}).sig.parameters[2] === T
             @test err isa ErrorException && occursin("already open in this process", err.msg)
             @test !any(c -> c.name === :AT_Open, calls(fake)[n+1:end])
             shutdown(a)                                                                      # the retry closes it
-            @test a.phase === :closed && a.handle == -1 && !a.library_held && !fake.cameras[1].open
-            @test [h.index for h in AS.open_handles(fake)] == [1] && AS.LIBRARY[fake].count == 1
+            @test a.phase === :closed && a.handle == -1 && !fake.cameras[1].open
+            @test [h.index for h in AS.open_handles(fake)] == [1]
             initialize(a)
             shutdown(a)
             shutdown(b)
-            @test !fake.initialised && violations(fake) == String[]
+            @test fake.initialised && violations(fake) == String[]
         end
 
         @testset "a buffer whose flush or close failed stays referenced after the camera is dropped" begin
@@ -1166,20 +1479,20 @@ sdk_method(f, T) = which(f, Tuple{T}).sig.parameters[2] === T
             @test fake.cameras[1].open
         end
 
-        @testset "a probe that cannot be closed is thrown, and the library count is given back" begin
+        @testset "a probe that cannot be closed is thrown, and the library stays up" begin
             two() = FakeAtCore(zyla_camera(serial = "TEST-A"), zyla_camera(serial = "TEST-B"))
             fake = two()
             inject!(fake; call = :AT_Close, code = 10)                        # index 0, opened only to look at it
             camera = AndorSDK3Camera(serial = "TEST-B", sdk = fake)
             err = try initialize(camera) catch e e end
             @test err isa AS.AndorSDK3Error && err.call == "AT_Close"
-            @test camera.phase === :closed && camera.handle == -1 && !camera.library_held
-            @test isempty(AS.open_handles(fake)) && !fake.initialised
+            @test camera.phase === :closed && camera.handle == -1
+            @test isempty(AS.open_handles(fake)) && fake.initialised
             fake = two()
             inject!(fake; call = :AT_Close, code = 10)
             err = try AS.list_cameras(fake) catch e e end
             @test err isa AS.AndorSDK3Error && err.call == "AT_Close"
-            @test isempty(AS.open_handles(fake)) && !fake.initialised
+            @test isempty(AS.open_handles(fake)) && fake.initialised
         end
 
         @testset "a close that fails while initialize is undone: the cause is what is thrown" begin
@@ -1189,40 +1502,18 @@ sdk_method(f, T) = which(f, Tuple{T}).sig.parameters[2] === T
             err = try initialize(camera) catch e e end
             @test err isa ErrorException && occursin("NoSuchFeature", err.msg)
             # the close failed: the camera is open as far as the library is concerned, and `shutdown` retries it
-            @test camera.phase === :idle && camera.handle != -1 && camera.library_held
+            @test camera.phase === :idle && camera.handle != -1
             @test length(AS.open_handles(fake)) == 1 && fake.initialised
             clear_injections!(fake)
             shutdown(camera)
-            @test camera.phase === :closed && camera.handle == -1 && !camera.library_held
-            @test isempty(AS.open_handles(fake)) && !fake.initialised && violations(fake) == String[]
-        end
-
-        @testset "a failed finalize leaves the library up for the next holder or the last close" begin
-            camera, fake = opened()
-            inject!(fake; call = :AT_FinaliseLibrary, code = 10)
-            err = try shutdown(camera) catch e e end
-            @test err isa AS.AndorSDK3Error && err.call == "AT_FinaliseLibrary"
-            @test camera.phase === :closed && fake.initialised
-            @test AS.LIBRARY[fake].up && AS.LIBRARY[fake].count == 0
-            second = AndorSDK3Camera(serial = "TEST-0001", sdk = fake, unique_id = "second")
-            initialize(second)                                                 # takes the library without initializing it again
-            @test count(c -> c.name === :AT_InitialiseLibrary, calls(fake)) == 1
-            shutdown(second)                                                   # the last close finalizes it
-            @test !fake.initialised && violations(fake) == String[]
-
-            # a failed finalize after list_cameras: the next list_cameras does it
-            fake = FakeAtCore(zyla_camera())
-            inject!(fake; call = :AT_FinaliseLibrary, code = 10)
-            @test_throws AS.AndorSDK3Error AS.list_cameras(fake)
-            @test fake.initialised
-            AS.list_cameras(fake)
-            @test !fake.initialised && violations(fake) == String[]
+            @test camera.phase === :closed && camera.handle == -1
+            @test isempty(AS.open_handles(fake)) && fake.initialised && violations(fake) == String[]
         end
 
         @testset "list_cameras and initialize: a code at every call, then the next use works" begin
             two() = FakeAtCore(zyla_camera(serial = "TEST-A"), zyla_camera(serial = "TEST-B"))
             # a close that fails leaves the handle open in the library (tested above); the other calls leave nothing behind
-            keepers(trace) = [k for (k, name) in enumerate(trace) if !(name in (:AT_Close, :AT_FinaliseLibrary))]
+            keepers(trace) = [k for (k, name) in enumerate(trace) if name !== :AT_Close]
             listed = let fake = two()
                 AS.list_cameras(fake)
                 callnames(fake)
@@ -1236,10 +1527,11 @@ sdk_method(f, T) = which(f, Tuple{T}).sig.parameters[2] === T
                 inject!(fake; nth = k, code = 10)
                 try AS.list_cameras(fake) catch end
                 @test violations(fake) == String[]
-                @test !fake.initialised && all(!c.open for c in fake.cameras) && isempty(AS.open_handles(fake))
+                @test fake.initialised == (k > 1)           # the first call is AT_InitialiseLibrary, which failed
+                @test all(!c.open for c in fake.cameras) && isempty(AS.open_handles(fake))
                 clear_injections!(fake)
                 @test [r.index for r in AS.list_cameras(fake)] == [0, 1]
-                @test !fake.initialised && violations(fake) == String[]
+                @test fake.initialised && violations(fake) == String[]
             end
             for k in keepers(started)
                 fake = two()
@@ -1251,9 +1543,9 @@ sdk_method(f, T) = which(f, Tuple{T}).sig.parameters[2] === T
                 clear_injections!(fake)
                 camera.phase === :closed && initialize(camera)
                 shutdown(camera)
-                @test camera.phase === :closed && !camera.library_held
+                @test camera.phase === :closed
                 @test [r.index for r in AS.list_cameras(fake)] == [0, 1]
-                @test !fake.initialised && all(!c.open for c in fake.cameras) && isempty(AS.open_handles(fake))
+                @test fake.initialised && all(!c.open for c in fake.cameras) && isempty(AS.open_handles(fake))
                 @test violations(fake) == String[]
             end
         end
@@ -1275,7 +1567,7 @@ sdk_method(f, T) = which(f, Tuple{T}).sig.parameters[2] === T
             @test violations(fake) == String[]
             fake.hook = nothing
             foreach(shutdown, (a1, a2, b))
-            @test !fake.initialised && violations(fake) == String[]
+            @test fake.initialised && violations(fake) == String[]
         end
     end
 
@@ -1312,7 +1604,7 @@ sdk_method(f, T) = which(f, Tuple{T}).sig.parameters[2] === T
         late = AndorSDK3Camera(serial = "TEST-0001", sdk = fake2)
         push!(late.features, "AOIHBin" => 2)
         @test_throws ArgumentError initialize(late)
-        @test late.phase === :closed && !fake2.initialised && violations(fake2) == String[]
+        @test late.phase === :closed && fake2.initialised && violations(fake2) == String[]
         # what the camera was told afterwards is what is exported
         @test AS.setfeature!(camera, "MultitrackCount", 4) == 4
         @test AS.setfeature!(camera, "ExternalTriggerDelay", 0.25) == 0.25
@@ -1338,7 +1630,7 @@ sdk_method(f, T) = which(f, Tuple{T}).sig.parameters[2] === T
             fake = FakeAtCore(zyla_camera())
             camera = AndorSDK3Camera(serial = "TEST-0001", sdk = fake, roi = bad)
             @test_throws ArgumentError initialize(camera)
-            @test camera.phase === :closed && !fake.initialised && camera.roi.width == bad.width
+            @test camera.phase === :closed && fake.initialised && camera.roi.width == bad.width
             @test violations(fake) == String[]
         end
         fake = FakeAtCore(zyla_camera())                                       # the documented unset region is the sensor
@@ -1350,8 +1642,8 @@ sdk_method(f, T) = which(f, Tuple{T}).sig.parameters[2] === T
     @testset "What the camera reports is read after the last setting" begin
         fake = FakeAtCore(zyla_camera())
         cam = fake.cameras[1]
-        # the exposure the camera will use changes when the trigger mode is sent (the sensor's timing is coupled)
-        fake.hook = c -> (c.name === :AT_SetEnumString && c.feature == "TriggerMode" && (cam.features["ExposureTime"].value = 0.0123))
+        # the exposure the camera will use changes when the region is sent, the last setting (the sensor's timing is coupled)
+        fake.hook = c -> (c.name === :AT_SetInt && c.feature == "AOITop" && (cam.features["ExposureTime"].value = 0.0123))
         camera = AndorSDK3Camera(serial = "TEST-0001", sdk = fake)
         initialize(camera)
         @test camera.exposure_time == 0.01 && camera.exposure_time_actual == 0.0123
@@ -1364,22 +1656,71 @@ sdk_method(f, T) = which(f, Tuple{T}).sig.parameters[2] === T
 
     @testset "The registry lock is held across every open, close, initialise and finalise" begin
         lifecycle = (:AT_InitialiseLibrary, :AT_FinaliseLibrary, :AT_Open, :AT_Close)
+        recorded = (lifecycle..., :AT_GetInt)
         held = Pair{Symbol,Bool}[]
         fake = FakeAtCore(zyla_camera(serial = "TEST-A"), zyla_camera(serial = "TEST-B"))
-        fake.hook = c -> c.name in lifecycle && push!(held, c.name => islocked(AS.REGISTRY_LOCK))
+        # `DeviceCount` is read between the library's initialization and the opens, which is no lifecycle call but the
+        # lock must be held there as well
+        fake.hook = c -> (c.name in lifecycle || (c.name === :AT_GetInt && c.feature == "DeviceCount")) &&
+                         push!(held, c.name => islocked(AS.REGISTRY_LOCK))
         b = AndorSDK3Camera(serial = "TEST-B", sdk = fake)
         initialize(b)                                        # a probe opened and closed, then the camera opened
         AS.list_cameras(fake)                                # B is held, A is probed
-        shutdown(b)                                          # the camera's own close, then the finalize
+        shutdown(b)                                          # the camera's own close
         bad = AndorSDK3Camera(serial = "TEST-A", sdk = fake, features = ["NoSuchFeature" => 1])
         @test_throws ErrorException initialize(bad)          # the close that undoes an initialize
         a = AndorSDK3Camera(serial = "TEST-A", sdk = fake)
         initialize(a)
         AS.close_held!(a)                                    # called on its own
-        AS.release_library!(fake, a)
-        @test Set(first.(held)) == Set(lifecycle) && count(==(:AT_Close), first.(held)) >= 4
+        AS.finalise_at_exit(fake)                            # the exit hook's finalize
+        @test Set(first.(held)) == Set(recorded) && count(==(:AT_Close), first.(held)) >= 4
+        @test count(==(:AT_GetInt), first.(held)) >= 4
         @test all(last, held)
         @test violations(fake) == String[]
+    end
+
+    @testset "initialize and list_cameras hold the registry lock from the library's initialization through the open" begin
+        # what the exit hook of another thread does is take the lock and finalize. `AFTER_USE_LIBRARY` runs it as
+        # `use_library!` returns: where the lock would be free if the library were initialized before the entry point
+        # took it (its own lock around `find_camera!` alone would not cover that point). The probe only tries the lock,
+        # so it cannot block; `ran` shows it fired.
+        for entry in (initialize, AS.list_cameras)
+            fake = first_poll(zyla_camera())
+            camera = AndorSDK3Camera(serial = "TEST-0001", sdk = fake)
+            took = Ref(false)
+            ran = Ref(0)
+            AFTER_USE_LIBRARY[] = () -> begin
+                ran[] += 1
+                fetch(Threads.@spawn begin
+                    if trylock(AS.REGISTRY_LOCK)
+                        try
+                            took[] = true
+                            AS.finalise_at_exit(fake)
+                        finally
+                            unlock(AS.REGISTRY_LOCK)
+                        end
+                    end
+                end)
+            end
+            err = try
+                entry === initialize ? initialize(camera) : AS.list_cameras(fake)
+                nothing
+            catch e
+                e
+            finally
+                AFTER_USE_LIBRARY[] = nothing
+            end
+            @test ran[] == 1                                 # the probe ran, once, through the fake's own seam
+            @test !took[]
+            @test err === nothing
+            @test !any(c -> c.name === :AT_FinaliseLibrary, calls(fake))
+            if entry === initialize
+                @test camera.phase === :idle && AS.library_state(fake) === :up && fake.initialised
+                @test capture(camera) == expected_frame(1, 1, 40, 60)
+                shutdown(camera)
+            end
+            @test violations(fake) == String[]
+        end
     end
 
     @testset "A closed handle's number, reused by another open, is not erased from the record" begin
@@ -1402,9 +1743,9 @@ sdk_method(f, T) = which(f, Tuple{T}).sig.parameters[2] === T
         @test b.phase === :idle && fake.cameras[2].open
         @test [h.handle for h in AS.open_handles(fake)] == [b.handle]      # not erased with a's
         @test fake.cameras[1].open == false
-        # nothing about b is stale: it shuts down on its own handle, and the library is finalized last
+        # nothing about b is stale: it shuts down on its own handle
         shutdown(b)
-        @test isempty(AS.open_handles(fake)) && !fake.initialised
+        @test isempty(AS.open_handles(fake)) && fake.initialised
         @test violations(fake) == String[]
 
         # the same while a failed initialize is undone: the close that rolls it back is the one the other open meets
@@ -1425,7 +1766,7 @@ sdk_method(f, T) = which(f, Tuple{T}).sig.parameters[2] === T
         @test a.phase === :closed && b.phase === :idle && fake.cameras[2].open && !fake.cameras[1].open
         @test [h.handle for h in AS.open_handles(fake)] == [b.handle]
         shutdown(b)
-        @test isempty(AS.open_handles(fake)) && !fake.initialised
+        @test isempty(AS.open_handles(fake)) && fake.initialised
         @test violations(fake) == String[]
     end
 
@@ -1445,7 +1786,7 @@ sdk_method(f, T) = which(f, Tuple{T}).sig.parameters[2] === T
             push!(late.features, name => 1)
             @test_throws ArgumentError initialize(late)
             @test !any(c -> c.feature == name, calls(other))               # the name never reached the library
-            @test late.phase === :closed && !other.initialised
+            @test late.phase === :closed && other.initialised
         end
         @test length(calls(fake)) == n
         # a name that is not an owned one under that reading is not refused as owned: the camera answers instead (and
@@ -1619,7 +1960,7 @@ sdk_method(f, T) = which(f, Tuple{T}).sig.parameters[2] === T
             @test violations(fake) == String[]
         end
 
-        @testset "discovery names the call that failed, and a failed cleanup does not replace the first failure" begin
+        @testset "discovery names the call that failed, and a failed close does not replace the first failure" begin
             fake = FakeAtCore(zyla_camera())
             inject!(fake; call = :AT_GetString, feature = "SerialNumber", code = 17, times = -1)
             listing = AS.list_cameras(fake)
@@ -1627,31 +1968,28 @@ sdk_method(f, T) = which(f, Tuple{T}).sig.parameters[2] === T
             @test !occursin("could not open", listing[1].model)
             err = try initialize(AndorSDK3Camera(serial = "TEST-0001", sdk = fake)) catch e e end
             @test err isa ErrorException && occursin("AT_GetString(\"SerialNumber\") failed: AT_ERR_COMM (17)", err.msg)
-            @test !fake.initialised && violations(fake) == String[]
+            @test fake.initialised && violations(fake) == String[]
 
             fake = FakeAtCore(zyla_camera())
             inject!(fake; call = :AT_GetInt, feature = "DeviceCount", code = 17)
-            inject!(fake; call = :AT_FinaliseLibrary, code = 10)
             err = try AS.list_cameras(fake) catch e e end
             @test err isa AS.AndorSDK3Error && err.call == "AT_GetInt" && err.code == 17
-            @test AS.LIBRARY[fake].count == 0
+            @test fake.initialised
 
-            # an index's read failure, then a failed close of that probe or a failed finalize: the read failure is thrown
-            for cleanup in (:AT_Close, :AT_FinaliseLibrary)
-                fake = FakeAtCore(zyla_camera())
-                inject!(fake; call = :AT_GetString, feature = "SerialNumber", code = 17)
-                inject!(fake; call = cleanup, code = 10)
-                err = try AS.list_cameras(fake) catch e e end
-                @test err isa AS.AndorSDK3Error && err.feature == "SerialNumber" && err.code == 17
-                @test AS.LIBRARY[fake].count == 0
-            end
+            # an index's read failure, then a failed close of that probe: the read failure is thrown
+            fake = FakeAtCore(zyla_camera())
+            inject!(fake; call = :AT_GetString, feature = "SerialNumber", code = 17)
+            inject!(fake; call = :AT_Close, code = 10)
+            err = try AS.list_cameras(fake) catch e e end
+            @test err isa AS.AndorSDK3Error && err.feature == "SerialNumber" && err.code == 17
+            @test fake.initialised
             # index 0's read failure, then a failed close of index 1's probe: index 0's failure is thrown
             fake = FakeAtCore(zyla_camera(serial = "TEST-A"), zyla_camera(serial = "TEST-B"))
             inject!(fake; call = :AT_GetString, feature = "SerialNumber", code = 17)
             inject!(fake; call = :AT_Close, code = 10, skip = 1)           # index 0's close succeeds, index 1's fails
             err = try AS.list_cameras(fake) catch e e end
             @test err isa AS.AndorSDK3Error && err.feature == "SerialNumber" && err.code == 17
-            @test AS.LIBRARY[fake].count == 0
+            @test fake.initialised
         end
 
         @testset "setfeature! and capture refresh what the camera reports after their last write" begin
