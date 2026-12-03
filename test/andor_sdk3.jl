@@ -1193,19 +1193,22 @@ sdk_method(f, T) = which(f, Tuple{T}).sig.parameters[2] === T
     @testset "External Exposure: the pulse sets the exposure, so none is sent" begin
         # found with a USB 3 Zyla, SDK3 3.15.30175: ExposureTime is not writable in this mode (AT_SetFloat answers 5)
         sent_exposure(fake, n = 0) = count(c -> c.name === :AT_SetFloat && c.feature == "ExposureTime", calls(fake)[n+1:end])
-        camera, fake = opened(trigger_mode = AS.EXTERNAL_EXPOSURE, frame_timeout_s = 5.0)
-        @test fake.cameras[1].features["TriggerMode"].value == "External Exposure"
+        camera, fake = opened(fake = first_poll(zyla_camera()), trigger_mode = AS.EXTERNAL_EXPOSURE, frame_timeout_s = 5.0)
+        cam = fake.cameras[1]
+        @test cam.features["TriggerMode"].value == "External Exposure"
         n = length(calls(fake))
-        for _ in 1:2
+        # what the camera reports is read again at every start: here it changes between the two
+        for reported in (0.0098304, 0.0123)
+            cam.features["ExposureTime"].value = reported
             @test capture(camera) == expected_frame(1, 1, 40, 60)
             @test camera.phase === :idle
+            @test camera.exposure_time_actual == reported
         end
         @test sent_exposure(fake, n) == 0
-        @test camera.exposure_time_actual == 0.01                       # still read back
         @test violations(fake) == String[]
         # the trigger mode goes first, so a camera that is already in the mode leaves it before an exposure is sent
         for mode in (AS.INTERNAL, AS.EXTERNAL_EXPOSURE)
-            fake = FakeAtCore(zyla_camera())
+            fake = first_poll(zyla_camera())
             fake.cameras[1].features["TriggerMode"].value = "External Exposure"
             camera = AndorSDK3Camera(serial = "TEST-0001", sdk = fake, trigger_mode = mode, frame_timeout_s = 5.0)
             initialize(camera)
@@ -1215,7 +1218,7 @@ sdk_method(f, T) = which(f, Tuple{T}).sig.parameters[2] === T
             @test violations(fake) == String[]
         end
         # setexposuretime! says why it cannot, with no library call
-        camera, fake = opened(trigger_mode = AS.EXTERNAL_EXPOSURE)
+        camera, fake = opened(fake = first_poll(zyla_camera()), trigger_mode = AS.EXTERNAL_EXPOSURE)
         n = length(calls(fake))
         err = try setexposuretime!(camera) catch e e end
         @test err isa ErrorException && occursin("comes from the trigger pulse", err.msg)
@@ -1226,6 +1229,58 @@ sdk_method(f, T) = which(f, Tuple{T}).sig.parameters[2] === T
         camera.exposure_time = 0.02
         setexposuretime!(camera)
         @test camera.exposure_time_actual == 0.02 && violations(fake) == String[]
+    end
+
+    @testset "setexposuretime! goes by the mode the camera is in, not only the field" begin
+        in_mode(msg) = occursin("the camera is in trigger mode \"External Exposure\"", msg) &&
+                       occursin("settriggermode!", msg) && occursin("next start", msg)
+        no_exposure_set(fake, n) = !any(c -> c.name === :AT_SetFloat && c.feature == "ExposureTime", calls(fake)[n+1:end])
+        # the field set back by hand: the camera is still in External Exposure
+        camera, fake = opened(fake = first_poll(zyla_camera()), trigger_mode = AS.EXTERNAL_EXPOSURE)
+        camera.trigger_mode = AS.INTERNAL
+        camera.exposure_time = 0.02
+        n = length(calls(fake))
+        err = try setexposuretime!(camera) catch e e end
+        @test err isa ErrorException && in_mode(err.msg)
+        @test no_exposure_set(fake, n) && violations(fake) == String[]
+        @test camera.trigger_mode === AS.INTERNAL && camera.exposure_time == 0.02         # the request is kept
+        # the next start sends the trigger mode first, then the exposure
+        @test capture(camera) == expected_frame(1, 1, 40, 60)
+        @test fake.cameras[1].features["ExposureTime"].value == 0.02 && violations(fake) == String[]
+        # a settriggermode! the camera refused: the camera is still in External Exposure
+        camera, fake = opened(fake = first_poll(zyla_camera()), trigger_mode = AS.EXTERNAL_EXPOSURE)
+        camera.trigger_mode = AS.INTERNAL
+        inject!(fake; call = :AT_SetEnumString, feature = "TriggerMode", code = 5)
+        @test_throws ErrorException settriggermode!(camera)
+        n = length(calls(fake))
+        err = try setexposuretime!(camera) catch e e end
+        @test err isa ErrorException && in_mode(err.msg)
+        @test no_exposure_set(fake, n) && violations(fake) == String[]
+        # and once the mode is sent, the exposure is
+        settriggermode!(camera)
+        camera.exposure_time = 0.03
+        setexposuretime!(camera)
+        @test camera.exposure_time_actual == 0.03 && violations(fake) == String[]
+    end
+
+    @testset "initialize reads the requested trigger mode once, for the trigger and the exposure" begin
+        # the field changes while the trigger mode is read back (the panel edits it from another task)
+        for (asked, edited) in ((AS.EXTERNAL_EXPOSURE, AS.INTERNAL), (AS.INTERNAL, AS.EXTERNAL_EXPOSURE))
+            fake = first_poll(zyla_camera())
+            camera = AndorSDK3Camera(serial = "TEST-0001", sdk = fake, trigger_mode = asked, exposure_time = 0.025,
+                                     frame_timeout_s = 5.0)
+            edits = Ref(0)
+            fake.hook = c -> (c.name === :AT_GetEnumIndex && c.feature == "TriggerMode" && edits[] == 0 &&
+                              (edits[] += 1; camera.trigger_mode = edited))
+            err = try initialize(camera); nothing catch e e end
+            fake.hook = nothing
+            @test err === nothing && edits[] == 1
+            cam = fake.cameras[1]
+            @test cam.features["TriggerMode"].value == AS.TRIGGER_MODE_STRINGS[asked]
+            # External Exposure asked: no exposure sent; Internal asked: the exposure asked for was sent
+            @test cam.features["ExposureTime"].value == (asked === AS.INTERNAL ? 0.025 : 0.01)
+            @test camera.phase === :idle && violations(fake) == String[]
+        end
     end
 
     @testset "The Zyla profile answers as the real camera did; the simulated profile keeps the old answers" begin

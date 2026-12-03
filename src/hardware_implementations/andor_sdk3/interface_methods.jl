@@ -178,8 +178,10 @@ function open_camera_state!(camera::AndorSDK3Camera, model::AbstractString)
     if camera.roi.width == 0 && camera.roi.height == 0
         camera.roi = CameraROI(1, 1, width, height)
     end
-    send_trigger_mode!(camera)
-    send_exposure!(camera)
+    # the mode is read once: the exposure is sent, or not, by the mode that was sent (the panel may edit the field)
+    mode = camera.trigger_mode
+    send_trigger_mode!(camera, mode)
+    send_exposure!(camera, camera.exposure_time, mode)
     send_roi!(camera)
     refresh_actuals!(camera)
     return nothing
@@ -247,16 +249,25 @@ end
 
 Send `camera.exposure_time` (seconds) and read back what the camera set into `exposure_time_actual`; the request is
 never overwritten. An exposure outside the camera's range throws `ArgumentError` naming the range, with no set.
-With `trigger_mode` `EXTERNAL_EXPOSURE` it throws, with no library call: the exposure comes from the trigger pulse.
-Only while the camera is idle.
+In External Exposure the trigger pulse sets the exposure and the camera does not write `ExposureTime`, so it throws
+instead of sending one: with no library call when `trigger_mode` is `EXTERNAL_EXPOSURE`, and otherwise when the
+camera's `TriggerMode`, read first, is still External Exposure (`trigger_mode` was changed and not yet sent, or the
+camera refused it); `settriggermode!` or the next start sends `trigger_mode` and changes it. Only while the camera
+is idle.
 """
 function CameraInterface.setexposuretime!(camera::AndorSDK3Camera)
     @lock camera.lock begin
         require_phase(camera, "setexposuretime!")
-        camera.trigger_mode === EXTERNAL_EXPOSURE &&
+        mode = camera.trigger_mode
+        mode === EXTERNAL_EXPOSURE &&
             error("AndorSDK3Camera $(camera.unique_id): setexposuretime! refused: with trigger mode EXTERNAL_EXPOSURE " *
                   "the exposure comes from the trigger pulse, and the camera does not write ExposureTime")
-        send_exposure!(camera)
+        # the field is a request; the camera is in the mode last sent, which may still be External Exposure
+        get_enum_string(camera.sdk, camera.handle, "TriggerMode") == TRIGGER_MODE_STRINGS[EXTERNAL_EXPOSURE] &&
+            error("AndorSDK3Camera $(camera.unique_id): setexposuretime! refused: the camera is in trigger mode " *
+                  "\"External Exposure\", where the trigger pulse sets the exposure and the camera does not write " *
+                  "ExposureTime; `settriggermode!` or the next start sends trigger_mode $mode and changes it")
+        send_exposure!(camera, camera.exposure_time, mode)
         refresh_actuals!(camera)
     end
     return nothing
@@ -586,7 +597,9 @@ The camera's state for `save_h5`, all attributes HDF5-safe: the identity (`uniqu
 feature given in `features` or set with `AndorSDK3.setfeature!`, as last read back, under the spelling it was last set with) and what the camera reported
 (`exposure_time_actual`, `readout_time_s`, `pixel_encoding`, `sensor_temperature_c`, `temperature_status`,
 `temperature_fresh`), and the driver's state (`phase`, `is_running`). A temperature that could not be read is `NaN` with `temperature_fresh = false`; it
-never makes the export throw. `data` is `nothing`; `children` is empty.
+never makes the export throw. In External Exposure the trigger pulse sets the exposure: `exposure_time` was not sent,
+and `exposure_time_actual` is the value the camera reports for `ExposureTime`, not the pulse width. `data` is
+`nothing`; `children` is empty.
 """
 function export_state(camera::AndorSDK3Camera)
     celsius, status, fresh = NaN, "", false

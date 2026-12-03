@@ -51,8 +51,11 @@ and `AndorSDK3.list_cameras` throw in that process, with no library call.
   `height`; a zero-size `roi`, the default, means the full sensor and `initialize` replaces it); `trigger_mode`;
   `frame_timeout_s`, required with any external trigger because the driver cannot know the period.
   `setexposuretime!`, `setroi!` and `settriggermode!` send them, and so does every start: there is no cached
-  "already set up". The driver never overwrites a field the caller set; what the camera reported is in
-  `exposure_time_actual`, `readout_time_s`, `pixel_encoding` and `layout`.
+  "already set up". The trigger mode is sent first, and in `EXTERNAL_EXPOSURE` no exposure is sent: the trigger pulse
+  sets it and the camera does not write `ExposureTime` then, so `setexposuretime!` throws while `trigger_mode` asks for
+  that mode or the camera is still in it. The driver never overwrites a field the caller set; what the camera reported
+  is in `exposure_time_actual`, `readout_time_s`, `pixel_encoding` and `layout`. In External Exposure
+  `exposure_time_actual` is the value the camera reports for `ExposureTime`, not the width of the trigger pulse.
 - `features`: an ordered list of `"FeatureName" => value` pairs sent at `initialize` after the driver's own defaults
   and read back. A `Bool` goes to `AT_SetBool`, an `Integer` to `AT_SetInt`, an `AbstractFloat` to `AT_SetFloat`
   and a `String` to `AT_SetEnumString`. Order matters: changing the gain control changes `PixelEncoding`. The
