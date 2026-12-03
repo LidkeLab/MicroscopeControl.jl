@@ -37,6 +37,15 @@ function trace_length(f; kwargs...)
     return length(calls(fake)) - before, before
 end
 
+# Runs, when set, just after `use_library!` returns for a fake: the point between the library's initialization and the
+# open that a lock released there would leave open to another task.
+const AFTER_USE_LIBRARY = Ref{Union{Nothing,Function}}(nothing)
+function AS.use_library!(sdk::FakeAtCore)
+    invoke(AS.use_library!, Tuple{AS.SDK3Binding}, sdk)
+    AFTER_USE_LIBRARY[] === nothing || AFTER_USE_LIBRARY[]()
+    return nothing
+end
+
 sdk_method(f, T) = which(f, Tuple{T}).sig.parameters[2] === T
 
 @testset "Andor SDK3: lifecycle and capture (fake atcore)" begin
@@ -648,15 +657,18 @@ sdk_method(f, T) = which(f, Tuple{T}).sig.parameters[2] === T
     end
 
     @testset "Failure: a code at every call of capture" begin
-        n, before = trace_length(capture)
+        # the camera delivers at the second poll and the clock stands still, so the deadline never ends the wait and the
+        # injection by call number lands on the same call in every run, however slow the machine
+        still_fake() = (fake = FakeAtCore(zyla_camera()); fake.clock = () -> UInt64(0); fake)
+        n, before = trace_length(capture; fake = still_fake())
         @test n > 25
-        camera, fake = opened()
+        camera, fake = opened(fake = still_fake())
         capture(camera)
         names = [(c.name, c.feature) for c in calls(fake)[before+1:end]]
         arrived = findlast(c -> c[1] === :AT_WaitBuffer, names)          # the poll that returned the frame
         @test names[arrived+1:end] == [(:AT_Command, "AcquisitionStop"), (:AT_Flush, "")] && arrived + 2 == n
         for k in 1:n
-            camera, fake = opened()
+            camera, fake = opened(fake = still_fake())
             inject!(fake; nth = before + k, code = 10)
             err = try capture(camera) catch e e end
             @test err isa Exception
@@ -1642,6 +1654,35 @@ sdk_method(f, T) = which(f, Tuple{T}).sig.parameters[2] === T
         AS.finalise_at_exit(fake)                            # the exit hook's finalize
         @test Set(first.(held)) == Set(lifecycle) && count(==(:AT_Close), first.(held)) >= 4
         @test all(last, held)
+        @test violations(fake) == String[]
+    end
+
+    @testset "initialize holds the registry lock from the library's initialization through the open" begin
+        # what the exit hook of another thread does is take the lock and finalize. `AFTER_USE_LIBRARY` runs it as
+        # `use_library!` returns, where the lock would be free if `initialize` took it only for `find_camera!`.
+        fake = first_poll(zyla_camera())
+        took = Ref(false)
+        AFTER_USE_LIBRARY[] = () -> fetch(Threads.@spawn begin
+            if trylock(AS.REGISTRY_LOCK)
+                try
+                    took[] = true
+                    AS.finalise_at_exit(fake)
+                finally
+                    unlock(AS.REGISTRY_LOCK)
+                end
+            end
+        end)
+        camera = AndorSDK3Camera(serial = "TEST-0001", sdk = fake)
+        try
+            initialize(camera)
+        finally
+            AFTER_USE_LIBRARY[] = nothing
+        end
+        @test !took[]
+        @test camera.phase === :idle && AS.library_state(fake) === :up && fake.initialised
+        @test !any(c -> c.name === :AT_FinaliseLibrary, calls(fake))
+        @test capture(camera) == expected_frame(1, 1, 40, 60)
+        shutdown(camera)
         @test violations(fake) == String[]
     end
 
