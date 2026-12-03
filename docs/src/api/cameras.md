@@ -73,8 +73,9 @@ every driver calls, and each driver's SDK bindings.
 Modules = [HardwareInterfaces.CameraInterface, HardwareImplementations.SimulatedCamera,
            HardwareImplementations.DCAM4, HardwareImplementations.AndorSDK3, HardwareImplementations.ThorCamCSC,
            HardwareImplementations.ThorCamDCx]
-Filter = t -> Main.mc_internal(t) && t !== HardwareInterfaces.CameraInterface.rowmajor_to_yx
+Filter = t -> Main.mc_internal(t) && t !== HardwareInterfaces.CameraInterface.rowmajor_to_yx &&
+             t !== HardwareInterfaces.CameraInterface.rowmajor_to_yx!
 ```
 
-`CameraInterface.rowmajor_to_yx`, the conversion every hardware camera driver calls, is documented on the [Image layout](@ref)
-page.
+`CameraInterface.rowmajor_to_yx`, the conversion every hardware camera driver calls, and its in-place form
+`rowmajor_to_yx!` are documented on the [Image layout](@ref) page.

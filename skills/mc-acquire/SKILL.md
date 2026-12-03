@@ -296,7 +296,9 @@ Two consequences on `DCAM4Camera` (traced):
 | `live(cam)` | `LIVE`, `is_running = 1` | `getlastframe(cam)` `(H, W)` per call; stop as above |
 
 **[guarantee, 0.2.7-DEV]** `getlastframe(cam)` returns an `(H, W)` frame or `nothing` when no frame arrives (on the CSC
-camera since 0.2.7); check before indexing.
+camera since 0.2.7); check before indexing. `AndorSDK3Camera` in a live view is the exception: its `getlastframe`
+throws at its frame deadline or on a library error (and stops the live view), and returns `nothing` only when the live
+view was stopped or another reader took the frame it waited for.
 With `roi = CameraROI(1, 1, 64, 32)`
 (width 64, height 32) the Sim camera returns `(32, 64)` and `(32, 64, N)`.
 
@@ -439,7 +441,8 @@ passes an interrupt on. A camera is in service exactly while it is in neither se
 start and stop marks it unknown when its postcondition fails, and a live view reserves it for its whole run (above).
 Covered here: `SimCamera` (run by the suite) and `DCAM4Camera` (run against the fake DCAM SDK in `test/`). Not covered:
 `ThorcamDCXCamera`, `ThorCamCSCCamera` (below) and `AndorSDK3Camera`, whose `capture`, `sequence`, `getdata`, `live` and
-`getlastframe` are run against the fake `atcore` in `test/` but for which none of these methods is written. `mc-system-design`'s `Bench` uses these functions; write the methods
+`getlastframe` are run against the fake `atcore` in `test/` but for which no `read_sequence`, `stop_camera!`,
+`camera_ok` or `live_started` method is written. `mc-system-design`'s `Bench` uses these functions; write the methods
 for a camera you add.
 
 <!-- mc-test: camera -->
@@ -684,8 +687,10 @@ after the clean one returns true. Per driver:
 **[limitation, 0.2.7-DEV]** `ThorcamDCXCamera`, `ThorCamCSCCamera` and `AndorSDK3Camera` are
 not covered: they have no methods here, so
 the fallback refuses to read them and never says they stopped. The two Thorlabs drivers do not report what such a
-method would have to check (traced); `AndorSDK3Camera` reports it (`phase` and `is_running` say whether it is stopped; its
-`getdata(cam)` returns the stack and stops it, or throws after trying to stop it), so a method for it can be written.
+method would have to check (traced); `AndorSDK3Camera` reports what its driver last did (`phase` and `is_running` are
+the driver's state, not the camera's: after a stop that failed the driver is `:idle` and the camera may still be
+acquiring; its sequence stops when the driver reads the last frame, and a read or stop that fails throws), so a
+method for it can be written.
 
 - DCx: `abort` ignores the status of the stop and of every free, and clears `is_running` regardless; a failed
   allocation in `sequence` returns without freeing the buffers it had allocated; its poller has no deadline, and

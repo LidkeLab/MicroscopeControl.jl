@@ -46,6 +46,17 @@ end
         @test_throws ArgumentError rowmajor_to_yx(UInt16[1, 2, 3, 4], 3, 1; stride = 2)
     end
 
+    @testset "rowmajor_to_yx! writes the same frame into a destination, a frame of a stack included" begin
+        img = layout_image(3, 5)
+        stack = zeros(UInt16, 3, 5, 2)
+        out = CameraInterface.rowmajor_to_yx!(view(stack, :, :, 2), layout_rowmajor(img; stride = 8), 5, 3; stride = 8)
+        @test out == img && stack[:, :, 2] == img && all(iszero, stack[:, :, 1])
+        @test CameraInterface.rowmajor_to_yx!(zeros(UInt16, 3, 5), layout_rowmajor(img), 5, 3) ==
+              rowmajor_to_yx(layout_rowmajor(img), 5, 3)
+        @test_throws DimensionMismatch CameraInterface.rowmajor_to_yx!(zeros(UInt16, 5, 3), layout_rowmajor(img), 5, 3)
+        @test_throws ArgumentError CameraInterface.rowmajor_to_yx!(zeros(UInt16, 2, 2), UInt16[1, 2, 3], 2, 2)
+    end
+
     @testset "SimCamera shape is (height, width[, N])" begin
         cam = SimCamera(exposure_time = 0.01)
         cam.roi = CameraROI(1, 1, 64, 32)          # width 64, height 32

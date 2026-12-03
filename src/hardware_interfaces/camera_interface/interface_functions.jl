@@ -11,6 +11,8 @@ Get the last image frame from the camera
 - `image`: The image frame, `(height, width)` indexed `[y, x]`, `[1, 1]` at the top left, or `nothing`
   when no frame arrives (for example a CSC poll timeout or failed read). Check for `nothing` before indexing or
   displaying; drivers must not fabricate a frame. CSC `capture` and sequence `getdata` throw on a missing frame.
+  `AndorSDK3Camera` in a live view throws at its frame deadline or on a library error (and stops the live view), and
+  returns `nothing` when the live view was stopped or another reader took the frame it waited for.
 
 Image layout: lab decision 0040; see `docs/src/conventions.md`. A driver converts its SDK's row-major buffer once,
 with `rowmajor_to_yx`, and returns the result as it is.

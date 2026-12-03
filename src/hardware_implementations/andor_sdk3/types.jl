@@ -57,8 +57,9 @@ several cameras and `AndorSDK3.list_cameras` can share one process and a camera 
   `exposure_time_actual`, `readout_time_s`, `pixel_encoding`, `frame_rate_actual` and `layout`.
 - `sequence_length::Int`: the frames of a `sequence`; `frame_rate::Union{Nothing,Float64}`: the rate of a
   sequence in Hz, where `nothing` (the default) means the fastest rate the camera reports.
-  Only an internal trigger sets the rate, and only when the camera says `FrameRate` is writable; the rate the camera
-  settled on is read back into `frame_rate_actual` (`NaN` until the first `sequence`, and when the camera reports none).
+  Only an internal trigger sets the rate, and only when the camera says `FrameRate` is writable. The rate the camera
+  reports is read into `frame_rate_actual` at every start and after every setting, as `exposure_time_actual` is
+  (`NaN` before `initialize`, and on a camera whose `FrameRate` is not implemented or not readable).
 - `features`: an ordered list of `"FeatureName" => value` pairs sent at `initialize` after the driver's own defaults
   and read back. A `Bool` goes to `AT_SetBool`, an `Integer` to `AT_SetInt`, an `AbstractFloat` to `AT_SetFloat`
   and a `String` to `AT_SetEnumString`. Order matters: changing the gain control changes `PixelEncoding`. The
@@ -71,33 +72,49 @@ several cameras and `AndorSDK3.list_cameras` can share one process and a camera 
 # What the driver does
 Pixels are decoded here, not through `atutility`: `Mono16` and `Mono12` frames (16-bit, little endian) and
 `Mono12Packed` frames (two pixels in three bytes, M3 p.35) come back as `Matrix{UInt16}` `(height, width)`, `[y, x]`,
-converted once with `rowmajor_to_yx` with the camera's row padding dropped; a stack is `(height, width, frames)`. Other
-encodings throw, naming the encoding. Metadata is off and binning is 1 x 1.
+with the camera's row padding dropped; a stack is `(height, width, frames)`. Each frame is decoded once, straight into
+what is returned (a frame of the stack, or a new matrix): the 16-bit encodings with `rowmajor_to_yx!`, and
+`Mono12Packed` unpacked into `[y, x]`. `Mono12Packed` needs the camera's `AOIStride` to find its rows: on a camera
+without it a start in that encoding throws before the acquisition starts. Other encodings throw, naming the encoding.
+Metadata is off and binning is 1 x 1.
 
 The driver starts no task, and its waits do not sit in the library: a wait calls `AT_WaitBuffer` with a timeout of zero,
 which returns at once, and `sleep`s, releasing the camera's lock between polls, so an `abort` from another task runs
 while a `capture` or a `getdata` waits. Every wait has a deadline, which in a sequence applies to each next frame and
-not to the whole. `AT_Command` (the start and the stop) does block until the camera has done the action (the SDK3
-manual, 2.3.7). A camera is in one phase, `:closed`, `:idle` or `:acquiring`, and `is_running` is true exactly in
-`:acquiring`. A start (`capture`, `live`, `sequence`) is allowed only from `:idle`.
+not to the whole; the last sleep ends at the deadline, and a frame that arrives after it is not accepted.
+`AT_Command` (the start and the stop) does block until the camera has done the action (the SDK3 manual, 2.3.7). The
+driver's own state is one phase, `:closed`, `:idle` or `:acquiring`, with `is_running` true exactly in `:acquiring`;
+it says what the driver last did, not what the camera reports (after a stop that failed the driver is `:idle` and the
+camera may still be acquiring). A start (`capture`, `live`, `sequence`) is allowed only from `:idle`.
+
+Every buffer queued to the library is held by one process-wide root from its queuing until an `AT_Flush` or `AT_Close`
+of its handle succeeds, so a camera dropped while a sequence runs never leaves the library writing into freed memory; a
+buffer whose flush and close failed is held for the life of the process. A stop is `AcquisitionStop` and then
+`AT_Flush`; a stop that the camera answers with `AT_ERR_NOTWRITABLE`, and after which `CameraAcquiring` reads false,
+counts as stopped (an idle Zyla answers so), and any other failure throws. Every stop ends the acquisition for every
+read waiting on it, so a waiting reader makes no further library call.
 
 # Acquisition
 - `capture`: one frame, then the stop.
 - `sequence`: `sequence_length` frames on a fixed cycle. The driver queues a ring of
   `K = min(N, max(8, ceil(frame_rate_actual / 2)))` buffers (about half a second of frames) and queues each buffer
   again as it is read while frames remain to come, so frames arrive in order. The stack is read with
-  `getdata(camera)` (every frame not yet delivered, then the stop) or in bundles with `getdata(camera, n)`
-  (the next `n` frames; the sequence keeps running, and `getdata(camera)` or `abort` ends it). A reader that falls
-  behind makes the camera overflow its own memory (`AT_ERR_HARDWARE_OVERFLOW`): the driver stops and throws, saying how
-  many frames it had read. A sequence of `N <= K` frames cannot overflow. `getlastframe` during a sequence reads what
-  the camera has finished into `pending` and returns a copy of the newest frame not yet delivered by `getdata`, or
-  `nothing`; it takes nothing from `getdata`. The cost: frames read by `getlastframe` and not yet delivered are held in
-  memory.
+  `getdata(camera)` (every frame not yet delivered) or in bundles with `getdata(camera, n)` (the next `n` frames).
+  When the driver takes the last of the `N` frames from the library, by whichever call, it stops the acquisition
+  (`AcquisitionStop`, `AT_Flush`) and `is_running` becomes false; the frames not yet delivered stay, and `getdata`
+  keeps returning them until all `N` are delivered. The next start or `abort` drops them. If frames are not read or not
+  transferred fast enough, the camera overflows its own memory (`AT_ERR_HARDWARE_OVERFLOW`): the driver stops and
+  throws, saying how many frames it had read. `getlastframe` during a sequence reads what the camera has finished, at
+  most one ring's worth of frames per call, into `pending` and returns a copy of the newest frame not yet delivered by
+  `getdata`, or `nothing`; it takes nothing from `getdata`. The cost: frames read by `getlastframe` and not yet
+  delivered are held in memory, as the stack `getdata` returns would hold them.
 - `live`: continuous view by software trigger. The camera is set to `TriggerMode` `"Software"` and `CycleMode`
-  `"Continuous"` (the `trigger_mode` field is not used and not changed), and each `getlastframe` queues one buffer,
-  sends `SoftwareTrigger` and returns that frame, so a reader that stalls cannot overflow the camera. `live` throws,
-  before any library call, on a camera without a `SoftwareTrigger` command (Andor's simulated camera). `getdata(camera)`
-  during a live view returns the same frame.
+  `"Continuous"` (the `trigger_mode` field is not used and not changed). The software triggers are numbered, and each
+  `getlastframe` waits for the frame of one trigger: when no trigger is outstanding it queues the buffer and sends the
+  next one; when another reader's trigger is outstanding it sends none and waits for that frame, and returns `nothing`
+  if the other reader takes it. A reader that stalls cannot overflow the camera. `live` throws, before any library
+  call, on a camera without a `SoftwareTrigger` command (Andor's simulated camera). `getdata(camera)` during a live
+  view returns the next frame, as `getlastframe` does.
 
 The driver checks every library return code and throws an error naming the call and its code, and cleans up after a
 failure with an ordinary `try`/`finally`; the error thrown is the first one. It does not make a camera safe against an
@@ -124,7 +141,7 @@ mutable struct AndorSDK3Camera <: Camera
     info::Dict{String,String}               # model, firmware, interface, SDK version
     feature_values::Dict{String,Pair{String,Any}}   # normalized name => (last spelling => value as read back)
     exposure_time_actual::Float64
-    frame_rate_actual::Float64              # NaN until a `sequence` has read it back
+    frame_rate_actual::Float64              # FrameRate as last read; NaN where it is not implemented or not readable
     readout_time_s::Float64
     pixel_encoding::String
     layout::FrameLayout
@@ -132,8 +149,8 @@ mutable struct AndorSDK3Camera <: Camera
     handle::Cint                            # AT_H; AT_HANDLE_UNINITIALISED (-1) when closed
     phase::Symbol                           # :closed, :idle or :acquiring
     is_running::Bool                        # true exactly in :acquiring (`set_phase!`)
-    acquisition_id::Int                     # a waiting call notices that a stop or a new start replaced its acquisition
-    buffers::Vector{Vector{UInt8}}          # the library holds pointers into these until a flush or a close succeeds
+    acquisition_id::Int                     # changed by every start and every stop: a waiting read notices its acquisition ended
+    buffers::Vector{Vector{UInt8}}          # the ring; also rooted process-wide (`LIBRARY_BUFFERS`) while queued
     queued::Set{Ptr{UInt8}}                 # the addresses queued and not yet returned
     acquiring_mode::CaptureMode             # what the running acquisition is: `capture_mode` is the panel's to edit
     sequence_frames::Int                    # frames the running sequence will deliver (0 in a live view)
@@ -141,6 +158,8 @@ mutable struct AndorSDK3Camera <: Camera
     frames_read::Int                        # frames taken from the library in the running sequence
     frames_delivered::Int                   # frames `getdata` has returned in the running sequence
     pending::Vector{Matrix{UInt16}}         # frames read (by `getlastframe`) and not yet delivered, oldest first
+    completed_id::Int                       # the sequence that ended at its last frame and has frames to deliver; 0: none
+    triggers_sent::Int                      # software triggers of the running live view (frame k answers trigger k)
     frame_deadline_s::Float64               # seconds each next frame is given, fixed at the start
     software_trigger::Bool                  # the camera has a `SoftwareTrigger` command, read at `initialize`
     lock::ReentrantLock                     # every library call on this camera is made under it
@@ -181,7 +200,7 @@ mutable struct AndorSDK3Camera <: Camera
                    CameraFormat(0, 0, 0.0, NaN, "SCMOS"), Dict{String,String}(), Dict{String,Pair{String,Any}}(),
                    NaN, NaN, NaN, "", FrameLayout(0, 0, 0, 0, ""),
                    AT_HANDLE_UNINITIALISED, :closed, false, 0, Vector{UInt8}[], Set{Ptr{UInt8}}(),
-                   SINGLE_FRAME, 0, 0, 0, 0, Matrix{UInt16}[], 0.0, false,
+                   SINGLE_FRAME, 0, 0, 0, 0, Matrix{UInt16}[], 0, 0, 0.0, false,
                    ReentrantLock())
     end
 end
