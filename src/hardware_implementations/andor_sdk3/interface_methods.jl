@@ -419,16 +419,17 @@ Acquire one frame and return it as `(height, width)`, indexed `[y, x]`, `[1, 1]`
 padding dropped. Every start sends again the trigger mode, the exposure (none in `EXTERNAL_EXPOSURE`, where the pulse
 sets it) and the region of interest, and sets a fixed cycle of one frame (`features` are sent only at `initialize`).
 It then reads back what the camera reports (`exposure_time_actual`, `readout_time_s`, `pixel_encoding`) and the frame
-layout (`layout`), flushes the library's queues, queues one buffer and starts. The frame is awaited by polling, with a deadline fixed before the start (`frame_timeout_s`, which must be a positive number
-when set, else `2 * period + 1` seconds, the period being the longer of the cycle time and exposure plus readout);
-with an external trigger `frame_timeout_s` is required and `capture` throws without a library call if it is not set.
+layout (`layout`), flushes the library's queues, queues one buffer and starts. The frame is awaited by polling, with a
+deadline fixed before the start (`frame_timeout_s`, which must be a positive number when set, else `2 * period + 1`
+seconds, the period being the longer of the cycle time and exposure plus readout); with an external trigger
+`frame_timeout_s` is required and `capture` throws without a library call if it is not set.
 
 After the frame is read the acquisition is stopped (`AcquisitionStop`, `AT_Flush`, as Andor's single-frame example
-does), and a stop that fails throws. Any
-other failure, the deadline included, stops the acquisition too and then throws the error: a stop that fails as well
-does not replace it. The exposure, region, trigger mode and timeout are read once at the start and that one set is
-checked and sent. A `shutdown` or `abort` from another task while `capture` waits makes `capture`
-throw without touching the camera. Never returns `nothing`. Throws unless the camera is idle.
+does), and a stop that fails throws. Any other failure, the deadline included, stops the acquisition too and then throws
+the error: a stop that fails as well does not replace it. The exposure, region, trigger mode and frame timeout are read
+once at the start and checked; the first three are sent, and the timeout only bounds the driver's own polling (it is not
+sent to the camera, which is polled with a timeout of zero). A `shutdown` or `abort` from another task while `capture`
+waits makes `capture` throw without touching the camera. Never returns `nothing`. Throws unless the camera is idle.
 """
 function CameraInterface.capture(camera::AndorSDK3Camera)
     sdk = camera.sdk

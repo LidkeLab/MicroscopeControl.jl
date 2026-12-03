@@ -39,10 +39,11 @@ source, not observed. Hardware checks are owed at each instrument's repin.
   (`exposure_time_actual`, read after the last setting, with `readout_time_s` and `pixel_encoding`, also after each
   `setfeature!`) are separate fields; in External Exposure the report is the value the camera gives, not the width of
   the pulse. `initialize` and `capture` each read the trigger mode once and send the exposure, or not, by it. `capture`
-  reads the exposure, region, trigger mode and timeout once at its start and checks and sends that one set. A model that
-  has `AOIBinning` and not `AOIHBin`/`AOIVBin` (Neo) is set to `1x1` at `initialize`. A frame is `(height, width)`, `[y,
-  x]`, converted once with `rowmajor_to_yx`, the camera's row padding dropped (an image larger than its rows, padded at
-  the end, decodes from the rows); `Mono16` and `Mono12` are decoded, any other encoding throws. The driver starts no
+  reads the exposure, region, trigger mode and frame timeout once at its start and checks them. The first three are
+  sent as above; the timeout only bounds the driver's own polling and is not sent to the camera. A model that has
+  `AOIBinning` and not `AOIHBin`/`AOIVBin` (Neo) is set to `1x1` at `initialize`. A frame is `(height, width)`, indexed
+  `[y, x]`, converted once with `rowmajor_to_yx`, the camera's row padding dropped (an image larger than its rows,
+  padded at the end, decodes from the rows); `Mono16` and `Mono12` are decoded, any other encoding throws. The driver starts no
   task and polls for a frame with a timeout of zero and `sleep`, releasing the camera's lock between polls (so `abort`
   from another task runs while `capture` waits), with a deadline fixed before the start (`AT_Command`, the start and the
   stop, still blocks until the camera has done it). After the frame is read, and after any failure or the deadline, the
