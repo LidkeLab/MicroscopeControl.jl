@@ -20,6 +20,7 @@ const AT_ERROR_NAMES = Dict{Int,String}(
     100 => "AT_ERR_HARDWARE_OVERFLOW")
 const AT_ERR_TIMEDOUT = 13
 const AT_ERR_DEVICEINUSE = 38
+const AT_ERR_HARDWARE_OVERFLOW = 100
 
 """
     AndorSDK3.AndorSDK3Error(call, feature, code, name)

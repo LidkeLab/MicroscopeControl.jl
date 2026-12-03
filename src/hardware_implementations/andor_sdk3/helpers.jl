@@ -305,8 +305,8 @@ end
 # --- The frame -------------------------------------------------------------------------------------------------
 # Read the geometry of the frame the camera will deliver (M3 p.33-34, p.37-38): the rows, stride times height, come first
 # and fit in the image size, which may be larger (padding at the end of the image, metadata). A camera without
-# `AOIStride` (Andor's simulated camera) pads no row: its rows are packed, two bytes a pixel for the encodings decoded
-# here (any other encoding is refused before a start).
+# `AOIStride` (Andor's simulated camera) pads no row: its rows are packed, the bytes the encoding needs for the
+# width (any other encoding is refused before a start).
 function read_layout(sdk::SDK3Binding, handle::Integer, unique_id::AbstractString)
     size = get_int(sdk, handle, "ImageSizeBytes")
     width = get_int(sdk, handle, "AOIWidth")
@@ -316,32 +316,57 @@ function read_layout(sdk::SDK3Binding, handle::Integer, unique_id::AbstractStrin
     if is_implemented(sdk, handle, "AOIStride")
         stride = get_int(sdk, handle, "AOIStride")
     else
-        stride = encoding in DECODED_ENCODINGS ? 2 * width : size ÷ height
+        stride = encoding in DECODED_ENCODINGS ? row_bytes(encoding, width) : size ÷ height
     end
     stride * height <= size ||
         error("AndorSDK3Camera $unique_id: a row of $stride bytes times height $height is more than ImageSizeBytes $size")
     return FrameLayout(width, height, stride, size, encoding)
 end
 
-const DECODED_ENCODINGS = ("Mono16", "Mono12")
+const DECODED_ENCODINGS = ("Mono16", "Mono12", "Mono12Packed")
+
+# The bytes a row of `width` pixels needs, before any padding: two for a 16-bit word, and for `Mono12Packed` three for
+# each two pixels, two for a last pixel alone (M3 p.35).
+row_bytes(encoding::AbstractString, width::Integer) = encoding == "Mono12Packed" ? (3 * width + 1) ÷ 2 : 2 * width
 
 # Refuse a frame the driver does not decode, before anything is queued: the start throws, naming the encoding.
 function require_decodable(layout::FrameLayout, unique_id::AbstractString)
     layout.encoding in DECODED_ENCODINGS ||
         error("AndorSDK3Camera $unique_id: pixel encoding \"$(layout.encoding)\" is not decoded by this driver " *
               "(it decodes $(join(DECODED_ENCODINGS, ", ")))")
-    iseven(layout.stride_bytes) ||
+    layout.encoding == "Mono12Packed" || iseven(layout.stride_bytes) ||
         error("AndorSDK3Camera $unique_id: an odd row length of $(layout.stride_bytes) bytes for 16-bit pixels")
-    layout.stride_bytes >= 2 * layout.width ||
+    layout.stride_bytes >= row_bytes(layout.encoding, layout.width) ||
         error("AndorSDK3Camera $unique_id: a row of $(layout.stride_bytes) bytes is too short for $(layout.width) " *
-              "16-bit pixels")
+              "$(layout.encoding) pixels")
     return nothing
+end
+
+# `Mono12Packed`, one row at a time into row-major order (M3 p.35): bytes b0 b1 b2 hold pixel A = b0 << 4 + (b1 & 0xF)
+# and pixel B = b2 << 4 + (b1 >> 4). A row of an odd width ends with a pixel A alone, in two bytes.
+function unpack_packed(layout::FrameLayout, buffer::AbstractVector{UInt8})
+    width, height, stride = layout.width, layout.height, layout.stride_bytes
+    values = Vector{UInt16}(undef, width * height)
+    for r in 0:height-1
+        row = r * stride
+        out = r * width
+        for x in 0:2:width-1
+            p = row + 3 * (x ÷ 2)
+            b0, b1 = UInt16(buffer[p+1]), UInt16(buffer[p+2])
+            values[out+x+1] = (b0 << 4) | (b1 & 0x000f)
+            x + 1 < width && (values[out+x+2] = (UInt16(buffer[p+3]) << 4) | (b1 >> 4))
+        end
+    end
+    return values
 end
 
 # One conversion, here: the library's row-major buffer, rows from the top and leftmost pixel first, with its padding,
 # to `(height, width)` indexed `[y, x]` (M3 p.33-34, p.36). Nothing else permutes or flips it.
 function decode_frame(layout::FrameLayout, buffer::Vector{UInt8}, unique_id::AbstractString)
     require_decodable(layout, unique_id)
+    if layout.encoding == "Mono12Packed"
+        return CameraInterface.rowmajor_to_yx(unpack_packed(layout, buffer), layout.width, layout.height)
+    end
     words = reinterpret(UInt16, view(buffer, 1:layout.stride_bytes*layout.height))
     return CameraInterface.rowmajor_to_yx(words, layout.width, layout.height; stride = layout.stride_bytes ÷ 2)
 end
@@ -373,6 +398,7 @@ function stop!(camera::AndorSDK3Camera; only_if_acquiring::Bool = false)
         failure === nothing && (failure = e)
     end
     set_phase!(camera, :idle)
+    empty!(camera.pending)                      # frames read and not delivered cannot be delivered after a stop
     failure === nothing || throw(failure)
     return nothing
 end

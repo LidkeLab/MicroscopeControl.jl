@@ -37,7 +37,7 @@ source, not observed. Hardware checks are owed at each instrument's repin.
   `setfeature!`) are separate fields. `capture` reads the exposure, region, trigger mode and timeout once at its start and
   checks and sends that one set. A model that has `AOIBinning` and not `AOIHBin`/`AOIVBin` (Neo) is set to `1x1` at
   `initialize`. A frame is `(height, width)`, `[y, x]`, converted once with `rowmajor_to_yx`, the camera's row padding
-  dropped (an image larger than its rows, padded at the end, decodes from the rows); `Mono16` and `Mono12` are decoded, any other
+  dropped (an image larger than its rows, padded at the end, decodes from the rows); `Mono16`, `Mono12` and `Mono12Packed` are decoded, any other
   encoding throws. The driver starts no task and polls for a frame with a timeout of zero and `sleep`, releasing the
   camera's lock between polls (so `abort` from another task runs while `capture` waits), with a deadline fixed before
   the start (`AT_Command`, the start and the stop, still blocks until the camera has done it). After the frame is read,
@@ -54,8 +54,7 @@ source, not observed. Hardware checks are owed at each instrument's repin.
   write into freed memory. `shutdown` from
   another task while `capture` waits makes `capture` throw without touching the closed camera. The driver checks
   every library return code and cleans up with ordinary `try`/`finally`; it enforces no safety of its own: a Ctrl-C
-  may leave the camera in any state, and stopping it is left to the system around the package. `live`, `sequence`,
-  `getdata` and `getlastframe` throw in this version. The library is
+  may leave the camera in any state, and stopping it is left to the system around the package. The library is
   `Libraries.libatcore`, overridden by `MICROSCOPECONTROL_LIBATCORE` (default: `libatcore.so` on Linux,
   `C:\Program Files\Andor SDK3\atcore.dll` on Windows); a 32-bit Julia is refused. On Linux every operation that may open an
   index first checks Andor's scratch files in `/tmp` (names beginning `atdebug`, `atdev`, `patternout` or
@@ -63,6 +62,29 @@ source, not observed. Hardware checks are owed at each instrument's repin.
   (`fs.protected_regular=2`), so the driver throws, naming each file and its owner, instead. Ran against a recording
   fake of `atcore` only (`test/andor_sdk3_fake.jl`); no Andor library or camera was used. A hardware check is owed at
   the instrument's repin.
+- **`AndorSDK3Camera` sequences, streaming and live view**: `sequence`, `getdata(camera)`, `getdata(camera, n)`, `live`
+  and `getlastframe` replace the four methods that threw. `sequence` sets a fixed cycle of `sequence_length` frames and,
+  with the internal trigger and a camera that says `FrameRate` is writable, the new `frame_rate` keyword (default
+  `nothing`: the fastest rate the camera reports; a request outside its range throws `ArgumentError` with nothing sent);
+  the rate the camera settled on is read back into `frame_rate_actual`, and `export_state` gains `frame_rate_requested`
+  (`NaN` when not set) and `frame_rate_actual`. The driver queues a ring of `min(N, max(8, ceil(frame_rate_actual / 2)))`
+  buffers and queues each again as it is read, so a sequence of any length arrives in order from a ring of fixed size,
+  every frame once. `getdata(camera, n)` is a second method of the existing `getdata`, with no new interface function: it
+  returns the next `n` frames and leaves the sequence running, which is how a scan reads a long sequence in bundles;
+  `getdata(camera)` returns every frame not yet delivered and then stops the camera, and a stop that fails after the
+  frames were read throws. Each frame is given its deadline from the last frame, not from the start. A reader that falls
+  behind makes the camera overflow its own memory (`AT_ERR_HARDWARE_OVERFLOW`); the driver stops the acquisition and
+  throws, saying how many frames it had read. `live` sets `TriggerMode` `"Software"` and `CycleMode` `"Continuous"`, and
+  each `getlastframe` queues one buffer, sends `SoftwareTrigger` and returns that frame, so a stalled reader cannot
+  overflow the camera and every frame is new; `live` throws before any library call on a camera with no `SoftwareTrigger`
+  command (Andor's simulated camera). During a sequence `getlastframe` returns a copy of the newest finished frame that
+  `getdata` has not yet delivered, or `nothing`, and takes nothing from `getdata`; it returns `nothing` with no library
+  call when the camera is not acquiring and when `abort` replaces its acquisition while it waits, which is how the shared
+  window's close stops its reader. A deadline, a library error, an overflow or a buffer the driver never queued stops the
+  acquisition and throws, as in `capture`. `Mono12Packed` frames (two pixels in three bytes) are decoded to
+  `(height, width)` and converted once with `rowmajor_to_yx`. Ran against the recording fake of `atcore` only
+  (`test/andor_sdk3_fake.jl`, which now delivers frames per software trigger, packs `Mono12Packed`, and overflows after
+  a chosen number of frames); no Andor library or camera was used. A hardware check is owed at the instrument's repin.
 - **Instrument-agent layer, part 1: the command machinery**, in the new submodule `MicroscopeControl.Agent`, public
   and not exported (`using MicroscopeControl` gains no name; `using MicroscopeControl.Agent` brings in its exports).
   An instrument declares its commands in a `CommandTable` it owns with `register_command!`, each an immutable
