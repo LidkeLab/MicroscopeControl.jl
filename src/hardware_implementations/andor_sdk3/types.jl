@@ -43,18 +43,23 @@ default is the unversioned `libatcore.so`, found through the loader's path (Ando
 **The constructor is pure**: it makes no library call and loads no library, on any system. The camera opens in
 `initialize`, which opens the camera whose `SerialNumber` equals `serial` (never
 the one at an index, which can be one of Andor's simulated cameras) and throws, listing every camera it found, when
-none does. `initialize` on an open camera throws. `shutdown` stops any acquisition,
-closes the camera. The library is initialized once per process, at the first `initialize` or `AndorSDK3.list_cameras`,
-and finalized once at exit, never by `shutdown` (a second initialization in one process hangs on the real library), so
-several cameras and `AndorSDK3.list_cameras` can share one process and a camera can be initialized again.
+none does. `initialize` on an open camera throws. `shutdown` stops any acquisition and
+closes the camera. The library is initialized once per process, at the first `initialize` or
+`AndorSDK3.list_cameras`, and is not finalized while the process runs (on the real library an initialization after a
+finalize never returned), so several cameras and `AndorSDK3.list_cameras` can share one process and a camera can be
+initialized again. An exit hook finalizes it when the process ends, if no camera is open then; after that, `initialize`
+and `AndorSDK3.list_cameras` throw in that process, with no library call.
 
 # What a caller sets
 - `exposure_time::Float64`: seconds; `roi::CameraROI`: sensor pixels with origin 1 (`x_start`, `y_start`, `width`,
   `height`; a zero-size `roi`, the default, means the full sensor and `initialize` replaces it); `trigger_mode`;
   `frame_timeout_s`, required with any external trigger because the driver cannot know the period.
   `setexposuretime!`, `setroi!` and `settriggermode!` send them, and so does every start: there is no cached
-  "already set up". The driver never overwrites a field the caller set; what the camera reported is in
-  `exposure_time_actual`, `readout_time_s`, `pixel_encoding`, `frame_rate_actual` and `layout`.
+  "already set up". The trigger mode is sent first, and in `EXTERNAL_EXPOSURE` no exposure is sent: the trigger pulse
+  sets it and the camera does not write `ExposureTime` then, so `setexposuretime!` throws while `trigger_mode` asks for
+  that mode or the camera is still in it. The driver never overwrites a field the caller set; what the camera reported
+  is in `exposure_time_actual`, `readout_time_s`, `pixel_encoding`, `frame_rate_actual` and `layout`. In External
+  Exposure `exposure_time_actual` is the value the camera reports for `ExposureTime`, not the width of the trigger pulse.
 - `sequence_length::Int`: the frames of a `sequence`; `frame_rate::Union{Nothing,Float64}`: the rate of a
   sequence in Hz, where `nothing` (the default) means the fastest rate the camera reports.
   Only an internal trigger sets the rate, and only when the camera says `FrameRate` is writable. The rate the camera

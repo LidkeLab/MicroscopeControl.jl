@@ -7,20 +7,21 @@
 # cleanup does not replace the error that is being handled.
 
 # --- The library and the handles this process holds --------------------------------------------------------------
-# One record per binding (`AtCore()` is a singleton; a test passes its own), all under `REGISTRY_LOCK`. `LibraryState`
-# says whether `AT_InitialiseLibrary` has been called: once per process, at the first use, and never finalized while
-# the process runs (the manual initializes and finalizes once per application, M3 p.14, p.27; a second initialization
-# in one process waits forever inside the USB transport, found with a USB 3 Zyla on Linux, SDK3 3.15.30175). The real
-# library is finalized once by an `atexit` hook (`finalise_at_exit`). `HELD` lists the cameras open in the library, so an index
-# is never opened twice and a listing reports an open camera from its record. The lock order is the camera's lock, then
-# this one, and nothing holding this one takes a camera's lock. `list_cameras` and `find_camera!` hold it while they
-# open indexes to look at them, so no other opener can take an index meanwhile.
+# One record per binding (`AtCore()` is a singleton; a test passes its own), all under `REGISTRY_LOCK`. `LIBRARY` holds
+# where each binding's library is: absent (`:down`) until `AT_InitialiseLibrary` succeeds, so a first initialization
+# that failed is tried again at the next use; `:up` from then on, for the rest of the process; `:finalized` once the
+# exit hook has called `AT_FinaliseLibrary`, after which every use throws without a library call. The manual allows a
+# second initialization ("AT_InitialiseLibrary may be called again later by the same process if camera control is
+# again required", M3 p.27), but with a USB 3 Zyla on Linux, SDK3 3.15.30175, an `AT_InitialiseLibrary` after an
+# `AT_FinaliseLibrary` in one process never returned: it waited inside the USB transport. Whether a second one with no
+# finalize between also hangs was not tried; the driver makes one only to retry a first one that failed. `HELD` lists
+# the cameras open in the library, so an index is never opened twice, a listing reports an open camera from its
+# record, and the exit hook knows whether a camera is still open. The lock order is the camera's lock, then this one, and nothing holding this one takes a
+# camera's lock. `list_cameras` and `find_camera!` hold it from the library's initialization through the opens of the
+# indexes they look at, so neither another opener nor the exit hook can come between.
 const REGISTRY_LOCK = ReentrantLock()
 
-mutable struct LibraryState
-    up::Bool                    # AT_InitialiseLibrary succeeded and the exit hook has not finalized the library
-end
-const LIBRARY = IdDict{Any,LibraryState}()
+const LIBRARY = IdDict{Any,Symbol}()
 
 struct HeldHandle
     index::Int
@@ -30,7 +31,7 @@ struct HeldHandle
 end
 const HELD = IdDict{Any,Vector{HeldHandle}}()
 
-library_state(sdk::SDK3Binding) = get!(() -> LibraryState(false), LIBRARY, sdk)
+library_state(sdk::SDK3Binding) = get(LIBRARY, sdk, :down)
 open_handles(sdk::SDK3Binding) = get!(() -> HeldHandle[], HELD, sdk)
 held_at(sdk::SDK3Binding, index::Integer) = findfirst(h -> h.index == index, open_handles(sdk))
 function forget_handle!(sdk::SDK3Binding, handle::Integer)
@@ -116,36 +117,45 @@ end
 preflight(sdk::SDK3Binding) = (require_64bit(word_size(sdk)); require_own_scratch_files(sdk); nothing)
 
 # --- The library -----------------------------------------------------------------------------------------------
-# Initialize the library if this process has not, after the checks that come before it is loaded. Called at the first
-# use: `initialize` and `list_cameras`.
+# Initialize the library if this process has not, after the checks that come before it is loaded, and at that first
+# success register the exit hook. Called at every use that may open an index (`list_cameras`, and `initialize` through
+# `find_camera!`). After the exit hook's finalize it throws, with no library call.
 function use_library!(sdk::SDK3Binding)
     @lock REGISTRY_LOCK begin
-        preflight(sdk)
         state = library_state(sdk)
-        if !state.up
+        state === :finalized &&
+            error("Andor SDK3: the library was finalized at exit and cannot be initialized again in this process (an " *
+                  "AT_InitialiseLibrary after AT_FinaliseLibrary never returned on the real library)")
+        preflight(sdk)
+        if state === :down
             require_library(sdk)
             initialise_library(sdk)
-            state.up = true
-            register_exit_hook(sdk)
+            LIBRARY[sdk] = :up
+            registers_exit_hook(sdk) && atexit(() -> finalise_at_exit(sdk))
         end
     end
     return nothing
 end
 
-# Finalize the library once, if this process initialized it; the exit hook of the real library.
+# The exit hook: finalize the library if this process initialized it and holds no camera in it. The library is marked
+# finalized before the call, so `AT_FinaliseLibrary` is its last call, made or refused, and is never retried. With a
+# camera still open the library is left up, as a killed process leaves it: the caller never shut the camera down, or
+# will in an exit hook of its own, which Julia runs after this one if it was registered before the library's first use,
+# and that `shutdown` must find the library up.
 function finalise_at_exit(sdk::SDK3Binding)
     @lock REGISTRY_LOCK begin
-        state = library_state(sdk)
-        state.up || return nothing
-        state.up = false
+        library_state(sdk) === :up || return nothing
+        isempty(get(HELD, sdk, ())) || return nothing
+        LIBRARY[sdk] = :finalized
         finalise_library(sdk)
     end
     return nothing
 end
 
-# Only the real library is finalized at exit; a test calls `finalise_at_exit` on its fake.
-register_exit_hook(::SDK3Binding) = nothing
-register_exit_hook(sdk::AtCore) = atexit(() -> finalise_at_exit(sdk))
+# Whether the binding's library is finalized by an exit hook, registered at its first successful initialization. The
+# real library is; a test's recorder is not, unless it stands for the real library to show the hook registered and run.
+registers_exit_hook(::SDK3Binding) = false
+registers_exit_hook(::AtCore) = true
 
 # --- Handles ---------------------------------------------------------------------------------------------------
 # Open `index`, read its model and serial, and close it again, unless its serial is `keep` (a `String`): that handle is

@@ -49,7 +49,8 @@
 # (`memory_frames`) and what an overflow of it leaves behind (`overflow_leaves_armed`), and another program holding a
 # camera. As a binding it also answers what the driver checks before it uses a library: its word size, its scratch
 # folder and the uid that owns the process (`bits`, `scratch`, `uid`), the event of the library being loaded (`events`,
-# whose order against the checks the tests assert) and the monotonic clock its waits read (`clock`). It can reuse the number
+# whose order against the checks the tests assert), the monotonic clock its waits read (`clock`), and whether it stands
+# for the real library at exit, so the driver registers its exit hook for it (`exit_hook`). It can reuse the number
 # of a closed handle for the next open (`reuse_handles`), as the real library may. A feature is looked up as the library
 # does, with ASCII spaces removed and case ignored.
 module AndorSDK3Fake
@@ -152,13 +153,14 @@ mutable struct FakeAtCore <: AS.SDK3Binding
     reuse_handles::Bool                       # AT_Open hands out the number of a handle that was closed, as a library may
     freed::Vector{Int}                        # the handle numbers AT_Close has released, newest last
     clock::Union{Nothing,Function}            # the monotonic clock the driver's waits read, in ns; nothing: the real one
+    exit_hook::Bool                           # stands for the real library at exit: the driver registers its exit hook
 end
 
 function FakeAtCore(cameras::FakeCamera...; polls_before_frame = 1)
     system = Dict("DeviceCount" => feature_int(length(cameras); ro = true),
                   "SoftwareVersion" => feature_string("3.15.fake"))
     return FakeAtCore(collect(FakeCamera, cameras), false, Call[], String[], Injection[], nothing, 100,
-                      polls_before_frame, system, nothing, nothing, 1000, 64, Symbol[], false, Int[], nothing)
+                      polls_before_frame, system, nothing, nothing, 1000, 64, Symbol[], false, Int[], nothing, false)
 end
 
 violations(f::FakeAtCore) = copy(f.violations)
@@ -471,6 +473,10 @@ AS.scratch_dir(f::FakeAtCore) = f.scratch
 AS.current_uid(f::FakeAtCore) = f.uid
 AS.require_library(f::FakeAtCore) = (push!(f.events, :load); nothing)
 AS.clock_ns(f::FakeAtCore) = f.clock === nothing ? time_ns() : f.clock()
+# Whether the driver registers its exit hook for this binding: with `exit_hook` set the fake stands for the real
+# library, and the test watches the hook be registered (in `Base.atexit_hooks`) and run. Otherwise the driver's own
+# answer for a binding that is not the real library, so a driver that registers a hook for every binding shows.
+AS.registers_exit_hook(f::FakeAtCore) = f.exit_hook || invoke(AS.registers_exit_hook, Tuple{AS.SDK3Binding}, f)
 
 # --- the raw functions -------------------------------------------------------------------------------------------
 function AS.AT_InitialiseLibrary(f::FakeAtCore)
