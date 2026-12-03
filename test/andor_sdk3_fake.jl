@@ -1,0 +1,658 @@
+# A recording stand-in for Andor's `atcore` library, for `AndorSDK3Camera` (`test/andor_sdk3.jl`).
+#
+# The seam is a value, not method replacement: `AndorSDK3Camera(sdk = fake)` holds a `FakeAtCore`, a subtype of
+# `AndorSDK3.SDK3Binding` that implements the same raw functions as `AndorSDK3.AtCore` (`atcore.jl`) on its own type.
+# Nothing is replaced globally, so this file can be included anywhere, and any number of fakes can exist at once.
+# No test loads an Andor library.
+#
+# It models: a library that is initialised or not; a list of cameras, each with a serial, a model and a table of
+# features (type, value, range or options, read-only, writable while acquiring); an input queue and an output queue of
+# buffer addresses per camera; and a frame source that writes the bytes a camera would write, row padding included.
+# Frames are delivered when the test says (`deliver!`) or, with `polls_before_frame` polls of `AT_WaitBuffer`
+# since the start, by the poll itself: never on a clock, so no test depends on timing. Two profiles:
+# `zyla_camera`, with the features of Andor's Zyla Feature Reference, origin 1 and a stride larger than the row; and
+# `simcam_camera`, with only the features of the Simcam Feature Reference, which lacks `AOIStride`, `ReadoutTime`,
+# `TemperatureStatus`, `SimplePreAmpGainControl`, `FirmwareVersion`, `InterfaceType`, `AccumulateCount`,
+# `MetadataEnable`, `VerticallyCentreAOI` and the `SoftwareTrigger` command.
+#
+# It records every call in order (`calls`), and reports as `violations` the things a correct driver never does: a
+# call before the library is initialised or after it is finalised, a call on a handle that is not open, a buffer
+# queued twice without coming back, a close with buffers still queued, a finalise with a handle open, a set while
+# acquiring of a feature that is not writable then, a blocking wait, a camera opened twice, and a buffer the library
+# refuses (misaligned, code 16; wrong size, code 15). Every test asserts `violations(fake)` is what it expects.
+#
+# It can inject any return code for any call (optionally only for one feature or one call number, once or
+# always), an exception from inside any call, a hook run before
+# each call and one run after the effect of AT_InitialiseLibrary, AT_FinaliseLibrary, AT_Open and AT_Close (where a test runs
+# another task between a call's effect and its return), a camera that never delivers, an address that was never
+# queued, a buffer returned shorter than it was queued, a row length that does not fit the width, a
+# camera that answers `AcquisitionStop` with an error when it is not acquiring (`idle_stop_code`), a camera that
+# refuses `AcquisitionStart` until the finished acquisition was stopped (`needs_stop`), and another program holding
+# a camera. As a binding it also answers what the driver checks before it uses a library: its word size, its scratch
+# folder and the uid that owns the process (`bits`, `scratch`, `uid`), the event of the library being loaded (`events`,
+# whose order against the checks the tests assert) and the monotonic clock its waits read (`clock`). It can reuse the number
+# of a closed handle for the next open (`reuse_handles`), as the real library may. A feature is looked up as the library
+# does, with ASCII spaces removed and case ignored.
+module AndorSDK3Fake
+
+using MicroscopeControl
+
+const AS = MicroscopeControl.HardwareImplementations.AndorSDK3
+
+export FakeAtCore, FakeCamera, zyla_camera, simcam_camera, inject!, clear_injections!, violations, calls, callnames,
+       deliver!, pixel_value, queued_count
+
+# --- the model ---------------------------------------------------------------------------------------------------
+mutable struct Feature
+    kind::Symbol                  # :int :float :bool :enum :string :command
+    value::Any                    # Int, Float64, Bool, the enum option String, String
+    lo::Any
+    hi::Any
+    options::Vector{String}
+    readonly::Bool
+    locked::Bool                  # not writable while acquiring
+end
+
+feature_int(v; lo = typemin(Int), hi = typemax(Int), ro = false, locked = false) =
+    Feature(:int, v, lo, hi, String[], ro, locked)
+feature_float(v; lo = -Inf, hi = Inf, ro = false, locked = false) = Feature(:float, v, lo, hi, String[], ro, locked)
+feature_bool(v; ro = false, locked = false) = Feature(:bool, v, nothing, nothing, String[], ro, locked)
+feature_enum(options, v; ro = false, locked = false) = Feature(:enum, v, nothing, nothing, collect(options), ro, locked)
+feature_string(v) = Feature(:string, v, nothing, nothing, String[], true, false)
+feature_command() = Feature(:command, nothing, nothing, nothing, String[], false, false)
+
+mutable struct FakeCamera
+    profile::Symbol
+    features::Dict{String,Feature}
+    open::Bool
+    handle::Int
+    acquiring::Bool
+    input::Vector{Tuple{Ptr{UInt8},Int}}      # queued, not yet filled
+    output::Vector{Tuple{Ptr{UInt8},Int}}     # filled, not yet returned by AT_WaitBuffer
+    frames_done::Int                          # delivered since the last AcquisitionStart
+    polls::Int                                # AT_WaitBuffer polls since the last AcquisitionStart
+    stride_granularity::Int                   # bytes a row is padded up to
+    open_code::Int                            # nonzero: AT_Open answers this (another program holds the camera)
+    never_deliver::Bool
+    bogus_address::Bool                       # AT_WaitBuffer returns an address that was never queued
+    bogus::Vector{UInt8}
+    idle_stop_code::Int                       # what AcquisitionStop answers when the camera is not acquiring
+    needs_stop::Bool                          # AcquisitionStart is refused until a finished acquisition was stopped
+    armed::Bool                               # started and not yet stopped, even if a fixed cycle has ended by itself
+    short_return::Int                         # AT_WaitBuffer reports this many bytes fewer than were queued
+    stride_override::Int                      # nonzero: the row length in bytes, whatever the width needs
+    size_override::Int                        # nonzero: ImageSizeBytes, whatever the rows and the metadata come to
+end
+
+struct Call
+    n::Int
+    name::Symbol
+    handle::Int
+    feature::String
+    value::Any
+end
+
+mutable struct Injection
+    call::Union{Nothing,Symbol}
+    feature::Union{Nothing,String}
+    nth::Union{Nothing,Int}
+    code::Cint
+    exception::Union{Nothing,Exception}
+    remaining::Int                            # -1: always
+    skip::Int                                 # matching calls let through before the injection starts
+end
+
+mutable struct FakeAtCore <: AS.SDK3Binding
+    cameras::Vector{FakeCamera}
+    initialised::Bool
+    calls::Vector{Call}
+    violations::Vector{String}
+    injections::Vector{Injection}
+    hook::Union{Nothing,Function}
+    next_handle::Int
+    polls_before_frame::Int
+    system::Dict{String,Feature}
+    after_hook::Union{Nothing,Function}       # run after the effect of the four lifecycle calls, before they return
+    scratch::Union{Nothing,String}            # the folder the driver checks for another account's files
+    uid::Int                                  # the account this "process" runs as
+    bits::Int                                 # the word size this "Julia" has
+    events::Vector{Symbol}                    # what the driver did around the library: `:load`, the library being loaded
+    reuse_handles::Bool                       # AT_Open hands out the number of a handle that was closed, as a library may
+    freed::Vector{Int}                        # the handle numbers AT_Close has released, newest last
+    clock::Union{Nothing,Function}            # the monotonic clock the driver's waits read, in ns; nothing: the real one
+end
+
+function FakeAtCore(cameras::FakeCamera...; polls_before_frame = 1)
+    system = Dict("DeviceCount" => feature_int(length(cameras); ro = true),
+                  "SoftwareVersion" => feature_string("3.15.fake"))
+    return FakeAtCore(collect(FakeCamera, cameras), false, Call[], String[], Injection[], nothing, 100,
+                      polls_before_frame, system, nothing, nothing, 1000, 64, Symbol[], false, Int[], nothing)
+end
+
+violations(f::FakeAtCore) = copy(f.violations)
+calls(f::FakeAtCore) = copy(f.calls)
+callnames(f::FakeAtCore) = Symbol[c.name for c in f.calls]
+queued_count(c::FakeCamera) = length(c.input) + length(c.output)
+
+function inject!(f::FakeAtCore; call = nothing, feature = nothing, nth = nothing, code = 0, exception = nothing,
+                 times = 1, skip = 0)
+    push!(f.injections, Injection(call, feature, nth, Cint(code), exception, times, skip))
+    return nothing
+end
+clear_injections!(f::FakeAtCore) = empty!(f.injections)
+
+# A camera of the Zyla profile. `width` x `height` is the sensor; rows are padded up to a multiple of `granularity` bytes.
+function zyla_camera(; serial = "TEST-0001", width = 60, height = 40, granularity = 16)
+    pix(v; kwargs...) = feature_int(v; kwargs...)
+    features = Dict{String,Feature}(
+        "CameraModel" => feature_string("ZYLA-4.2P-USB3"),
+        "SerialNumber" => feature_string(serial),
+        "FirmwareVersion" => feature_string("1.2.3.4"),
+        "InterfaceType" => feature_string("USB3"),
+        "SensorWidth" => feature_int(width; ro = true),
+        "SensorHeight" => feature_int(height; ro = true),
+        "PixelWidth" => feature_float(6.5; ro = true),
+        "PixelHeight" => feature_float(6.5; ro = true),
+        "AOIHBin" => feature_int(1; lo = 1, hi = 8, locked = true),
+        "AOIVBin" => feature_int(1; lo = 1, hi = 8, locked = true),
+        "AOIWidth" => feature_int(width; lo = 1, hi = width, locked = true),
+        "AOILeft" => feature_int(1; lo = 1, hi = width, locked = true),
+        "AOIHeight" => feature_int(height; lo = 1, hi = height, locked = true),
+        "AOITop" => feature_int(1; lo = 1, hi = height, locked = true),
+        "AOIStride" => feature_int(0; ro = true),              # derived
+        "ImageSizeBytes" => feature_int(0; ro = true),         # derived
+        "AccumulateCount" => feature_int(1; lo = 1, hi = 1000, locked = true),
+        "MetadataEnable" => feature_bool(false; locked = true),
+        "VerticallyCentreAOI" => feature_bool(false; locked = true),
+        "SensorCooling" => feature_bool(false),
+        "SensorTemperature" => feature_float(-5.0; ro = true),
+        "TemperatureStatus" => feature_enum(["Cooler Off", "Stabilised", "Cooling", "Drift", "Not Stabilised", "Fault"],
+                                            "Cooling"; ro = true),
+        "ExposureTime" => feature_float(0.01; lo = 1e-5, hi = 30.0),
+        "ReadoutTime" => feature_float(0.0095; ro = true),
+        "FrameRate" => feature_float(50.0; lo = 1.0, hi = 100.0),
+        "CycleMode" => feature_enum(["Fixed", "Continuous"], "Fixed"; locked = true),
+        "FrameCount" => feature_int(1; lo = 1, hi = 2^31 - 1, locked = true),
+        "TriggerMode" => feature_enum(["Internal", "Software", "External", "External Start", "External Exposure"],
+                                      "Internal"; locked = true),
+        "PixelEncoding" => feature_enum(["Mono12", "Mono12Packed", "Mono16", "Mono32"], "Mono16"; locked = true),
+        "SimplePreAmpGainControl" => feature_enum(["11-bit (high well capacity) or 12-bit (high well capacity)",
+                                                   "11-bit (low noise) or 12-bit (low noise)",
+                                                   "16-bit (low noise & high well capacity)"],
+                                                  "16-bit (low noise & high well capacity)"; locked = true),
+        "AuxiliaryOutSource" => feature_enum(["FireRow1", "FireRowN", "FireAll", "FireAny"], "FireRow1"),
+        "MultitrackCount" => feature_int(0; lo = 0, hi = 256, locked = true),
+        "ExternalTriggerDelay" => feature_float(0.0; lo = 0.0, hi = 10.0, locked = true),
+        "PixelReadoutRate" => feature_enum(["280 MHz", "100 MHz"], "280 MHz"; locked = true),
+        "CameraAcquiring" => feature_bool(false; ro = true),   # derived
+        "AcquisitionStart" => feature_command(),
+        "AcquisitionStop" => feature_command(),
+        "SoftwareTrigger" => feature_command(),
+    )
+    return FakeCamera(:zyla, features, false, 0, false, [], [], 0, 0, granularity, 0, false, false, UInt8[],
+                      0, false, false, 0, 0, 0)
+end
+
+# A camera of the Simcam profile: only the features of Andor's Simcam Feature Reference, no row padding.
+function simcam_camera(; serial = "SIM-0001", width = 48, height = 36)
+    features = Dict{String,Feature}(
+        "CameraModel" => feature_string("SIMCAM CMOS"),
+        "SerialNumber" => feature_string(serial),
+        "SensorWidth" => feature_int(width; ro = true),
+        "SensorHeight" => feature_int(height; ro = true),
+        "PixelWidth" => feature_float(6.5; ro = true),
+        "PixelHeight" => feature_float(6.5; ro = true),
+        "AOIHBin" => feature_int(1; lo = 1, hi = 8, locked = true),
+        "AOIVBin" => feature_int(1; lo = 1, hi = 8, locked = true),
+        "AOIWidth" => feature_int(width; lo = 1, hi = width, locked = true),
+        "AOILeft" => feature_int(1; lo = 1, hi = width, locked = true),
+        "AOIHeight" => feature_int(height; lo = 1, hi = height, locked = true),
+        "AOITop" => feature_int(1; lo = 1, hi = height, locked = true),
+        "ImageSizeBytes" => feature_int(0; ro = true),         # derived
+        "SensorCooling" => feature_bool(false),
+        "SensorTemperature" => feature_float(20.0; ro = true),
+        "ExposureTime" => feature_float(0.01; lo = 1e-5, hi = 30.0),
+        "FrameRate" => feature_float(50.0; lo = 1.0, hi = 100.0),
+        "CycleMode" => feature_enum(["Fixed", "Continuous"], "Fixed"; locked = true),
+        "FrameCount" => feature_int(1; lo = 1, hi = 2^31 - 1, locked = true),
+        "TriggerMode" => feature_enum(["Internal", "Software", "External", "External Start", "External Exposure",
+                                       "Advanced"], "Internal"; locked = true),
+        "PixelEncoding" => feature_enum(["Mono8", "Mono12", "Mono12Packed", "Mono16", "Mono32"], "Mono16";
+                                        locked = true),
+        "CameraAcquiring" => feature_bool(false; ro = true),   # derived
+        "AcquisitionStart" => feature_command(),
+        "AcquisitionStop" => feature_command(),
+    )
+    return FakeCamera(:simcam, features, false, 0, false, [], [], 0, 0, 1, 0, false, false, UInt8[],
+                      0, false, false, 0, 0, 0)
+end
+
+# --- derived values and the frame source -------------------------------------------------------------------------
+const BYTES_PER_PIXEL = Dict("Mono8" => 1.0, "Mono12" => 2.0, "Mono16" => 2.0, "Mono32" => 4.0, "Mono12Packed" => 1.5)
+
+fval(c::FakeCamera, name) = c.features[name].value
+
+function row_stride(c::FakeCamera)
+    c.stride_override > 0 && return c.stride_override
+    row = ceil(Int, fval(c, "AOIWidth") * BYTES_PER_PIXEL[fval(c, "PixelEncoding")])
+    return cld(row, c.stride_granularity) * c.stride_granularity
+end
+# Metadata, when on, is appended to the frame (M3 p.37): the image is bigger than stride times height.
+image_size(c::FakeCamera) = c.size_override > 0 ? c.size_override :
+    row_stride(c) * fval(c, "AOIHeight") + (haskey(c.features, "MetadataEnable") && fval(c, "MetadataEnable") ? 32 : 0)
+
+function current_value(c::FakeCamera, name::String)
+    name == "ImageSizeBytes" && return image_size(c)
+    name == "AOIStride" && return row_stride(c)
+    name == "CameraAcquiring" && return c.acquiring
+    return fval(c, name)
+end
+
+"The 16-bit value of the sensor pixel at row `y`, column `x` (origin 1): a frame's content is a function of where on the sensor it is."
+pixel_value(y, x) = UInt16(mod(1500 * y + 7 * x + 13, 65536))
+
+# Write the frame the camera would write into `ptr`: rows from the top, leftmost pixel first, each row followed by
+# padding bytes that are not zero, so a driver that does not drop them shows.
+function write_frame!(c::FakeCamera, ptr::Ptr{UInt8}, size::Int)
+    bytes = unsafe_wrap(Array, ptr, size)
+    fill!(bytes, 0xab)
+    width, height = fval(c, "AOIWidth"), fval(c, "AOIHeight")
+    left, top = fval(c, "AOILeft"), fval(c, "AOITop")
+    stride = row_stride(c)
+    encoding = fval(c, "PixelEncoding")
+    for r in 0:height-1, x in 0:width-1
+        encoding in ("Mono16", "Mono12") || break
+        v = pixel_value(top + r, left + x)
+        encoding == "Mono12" && (v &= 0x0fff)
+        offset = r * stride + 2x
+        bytes[offset+1] = UInt8(v & 0xff)
+        bytes[offset+2] = UInt8(v >> 8)
+    end
+    encoding in ("Mono16", "Mono12") || fill!(view(bytes, 1:stride*height), 0x00)
+    return nothing
+end
+
+# Fill the oldest queued buffer with a frame and move it to the output queue. The camera stops by itself when a
+# fixed cycle has delivered its frame count.
+function deliver_one!(c::FakeCamera)
+    isempty(c.input) && return false
+    ptr, size = popfirst!(c.input)
+    write_frame!(c, ptr, size)
+    push!(c.output, (ptr, size))
+    c.frames_done += 1
+    if fval(c, "CycleMode") == "Fixed" && c.frames_done >= fval(c, "FrameCount")
+        c.acquiring = false
+    end
+    return true
+end
+
+"Deliver `n` frames into the buffers queued on `camera`, as the camera would as frames were exposed."
+function deliver!(camera::FakeCamera, n::Integer = 1)
+    for _ in 1:n
+        deliver_one!(camera) || break
+    end
+    return nothing
+end
+
+# --- the call plumbing -------------------------------------------------------------------------------------------
+function matches(inj::Injection, call::Call)
+    (inj.call === nothing || inj.call == call.name) &&
+        (inj.feature === nothing || inj.feature == call.feature) &&
+        (inj.nth === nothing || inj.nth == call.n)
+end
+
+# Record the call, run the hook, and apply an injection. Returns the code to return, or `nothing` to carry on.
+function enter!(f::FakeAtCore, name::Symbol, handle = 0, feature = "", value = nothing)
+    push!(f.calls, Call(length(f.calls) + 1, name, Int(handle), String(feature), value))
+    call = f.calls[end]
+    f.hook === nothing || f.hook(call)
+    for inj in f.injections
+        inj.remaining == 0 && continue
+        matches(inj, call) || continue
+        inj.skip > 0 && (inj.skip -= 1; continue)
+        inj.remaining > 0 && (inj.remaining -= 1)
+        inj.exception === nothing || throw(inj.exception)
+        return inj.code
+    end
+    if name !== :AT_InitialiseLibrary && !f.initialised
+        push!(f.violations, "$name called while the library is not initialised")
+        return Cint(1)
+    end
+    return nothing
+end
+
+# The camera a handle belongs to, `:system` for the library's own handle, or a code (and a violation).
+function owner(f::FakeAtCore, name::Symbol, handle::Integer)
+    handle == AS.AT_HANDLE_SYSTEM && return :system
+    for c in f.cameras
+        c.open && c.handle == handle && return c
+    end
+    push!(f.violations, "$name called on handle $handle, which is not open")
+    return Cint(12)
+end
+
+# The library reads a feature name with its ASCII spaces removed and its case ignored (3.15.30175): the table's own
+# spelling of `feature`, or `nothing`.
+function spelled(table, feature)
+    haskey(table, feature) && return String(feature)
+    wanted = AS.normalize_feature_name(feature)
+    for key in keys(table)
+        AS.normalize_feature_name(key) == wanted && return key
+    end
+    return nothing
+end
+
+# Find a feature for a call that reads or writes it. Returns `(code, owner, feature)`.
+function lookup(f::FakeAtCore, name::Symbol, handle, feature, kinds::Tuple; write = false)
+    code = enter!(f, name, handle, feature)
+    code === nothing || return (code, nothing, nothing)
+    who = owner(f, name, handle)
+    who isa Cint && return (who, nothing, nothing)
+    table = who === :system ? f.system : who.features
+    key = spelled(table, feature)
+    key === nothing && return (Cint(2), nothing, nothing)                      # AT_ERR_NOTIMPLEMENTED
+    feat = table[key]
+    feat.kind in kinds || return (Cint(2), nothing, nothing)
+    if write
+        feat.readonly && return (Cint(3), nothing, nothing)                     # AT_ERR_READONLY
+        if who !== :system && who.acquiring && feat.locked
+            push!(f.violations, "$name set $feature while acquiring, when it is not writable")
+            return (Cint(5), nothing, nothing)                                  # AT_ERR_NOTWRITABLE
+        end
+    end
+    return (Cint(0), who, feat)
+end
+
+value_of(who, feat::Feature, feature) =
+    who === :system ? feat.value : current_value(who, spelled(who.features, feature))
+
+# The effect of a lifecycle call has happened; `after_hook` runs before the call returns, which is where a test runs
+# another task between a call's effect and its return.
+function leave!(f::FakeAtCore, name::Symbol)
+    f.after_hook === nothing || f.after_hook(name)
+    return Cint(0)
+end
+
+# What the driver asks of its binding before it uses a library (`AndorSDK3.word_size` and the two after it).
+AS.word_size(f::FakeAtCore) = f.bits
+AS.scratch_dir(f::FakeAtCore) = f.scratch
+AS.current_uid(f::FakeAtCore) = f.uid
+AS.require_library(f::FakeAtCore) = (push!(f.events, :load); nothing)
+AS.clock_ns(f::FakeAtCore) = f.clock === nothing ? time_ns() : f.clock()
+
+# --- the raw functions -------------------------------------------------------------------------------------------
+function AS.AT_InitialiseLibrary(f::FakeAtCore)
+    code = enter!(f, :AT_InitialiseLibrary)
+    code === nothing || return code
+    f.initialised && push!(f.violations, "AT_InitialiseLibrary called while the library is already initialised")
+    f.initialised = true
+    return leave!(f, :AT_InitialiseLibrary)
+end
+
+function AS.AT_FinaliseLibrary(f::FakeAtCore)
+    code = enter!(f, :AT_FinaliseLibrary)
+    code === nothing || return code
+    any(c -> c.open, f.cameras) && push!(f.violations, "AT_FinaliseLibrary called with a camera handle open")
+    f.initialised = false
+    return leave!(f, :AT_FinaliseLibrary)
+end
+
+function AS.AT_Open(f::FakeAtCore, index::Integer, handle::Ref{Cint})
+    code = enter!(f, :AT_Open, 0, "index $index", index)
+    code === nothing || return code
+    (0 <= index < length(f.cameras)) || return Cint(39)                         # AT_ERR_DEVICENOTFOUND
+    c = f.cameras[index+1]
+    c.open_code != 0 && return Cint(c.open_code)
+    if c.open
+        push!(f.violations, "AT_Open called on index $index, which this process already holds")
+        return Cint(38)                                                         # AT_ERR_DEVICEINUSE
+    end
+    if f.reuse_handles && !isempty(f.freed)
+        c.handle = pop!(f.freed)
+    else
+        c.handle = f.next_handle
+        f.next_handle += 1
+    end
+    c.open = true
+    c.acquiring = false
+    c.armed = false
+    empty!(c.input)
+    empty!(c.output)
+    handle[] = c.handle
+    return leave!(f, :AT_Open)
+end
+
+function AS.AT_Close(f::FakeAtCore, handle::Integer)
+    code = enter!(f, :AT_Close, handle)
+    code === nothing || return code
+    who = owner(f, :AT_Close, handle)
+    (who isa Cint || who === :system) && return who isa Cint ? who : Cint(12)
+    queued_count(who) == 0 || push!(f.violations, "AT_Close called with $(queued_count(who)) buffer(s) still queued")
+    who.open = false
+    who.acquiring = false
+    who.armed = false
+    empty!(who.input)
+    empty!(who.output)
+    push!(f.freed, who.handle)
+    return leave!(f, :AT_Close)
+end
+
+function bool_query(f::FakeAtCore, name::Symbol, handle, feature, out::Ref{Cint}, what::Symbol)
+    code = enter!(f, name, handle, feature)
+    code === nothing || return code
+    who = owner(f, name, handle)
+    who isa Cint && return who
+    table = who === :system ? f.system : who.features
+    key = spelled(table, feature)
+    key === nothing && (out[] = 0; return Cint(0))
+    feat = table[key]
+    out[] = what === :implemented ? 1 :
+            what === :readable ? Cint(feat.kind != :command) :
+            Cint(!feat.readonly && !(who !== :system && who.acquiring && feat.locked))
+    return Cint(0)
+end
+AS.AT_IsImplemented(f::FakeAtCore, h::Integer, feature::AbstractString, out::Ref{Cint}) =
+    bool_query(f, :AT_IsImplemented, h, feature, out, :implemented)
+AS.AT_IsReadable(f::FakeAtCore, h::Integer, feature::AbstractString, out::Ref{Cint}) =
+    bool_query(f, :AT_IsReadable, h, feature, out, :readable)
+AS.AT_IsWritable(f::FakeAtCore, h::Integer, feature::AbstractString, out::Ref{Cint}) =
+    bool_query(f, :AT_IsWritable, h, feature, out, :writable)
+
+function AS.AT_SetInt(f::FakeAtCore, h::Integer, feature::AbstractString, value::Int64)
+    code, who, feat = lookup(f, :AT_SetInt, h, feature, (:int,); write = true)
+    code == 0 || return code
+    (feat.lo <= value <= feat.hi) || return Cint(6)                             # AT_ERR_OUTOFRANGE
+    feat.value = Int(value)
+    return Cint(0)
+end
+function AS.AT_GetInt(f::FakeAtCore, h::Integer, feature::AbstractString, out::Ref{Int64})
+    code, who, feat = lookup(f, :AT_GetInt, h, feature, (:int,))
+    code == 0 || return code
+    out[] = value_of(who, feat, feature)
+    return Cint(0)
+end
+function AS.AT_GetIntMax(f::FakeAtCore, h::Integer, feature::AbstractString, out::Ref{Int64})
+    code, who, feat = lookup(f, :AT_GetIntMax, h, feature, (:int,))
+    code == 0 || return code
+    out[] = feat.hi
+    return Cint(0)
+end
+function AS.AT_GetIntMin(f::FakeAtCore, h::Integer, feature::AbstractString, out::Ref{Int64})
+    code, who, feat = lookup(f, :AT_GetIntMin, h, feature, (:int,))
+    code == 0 || return code
+    out[] = feat.lo
+    return Cint(0)
+end
+
+function AS.AT_SetFloat(f::FakeAtCore, h::Integer, feature::AbstractString, value::Float64)
+    code, who, feat = lookup(f, :AT_SetFloat, h, feature, (:float,); write = true)
+    code == 0 || return code
+    (feat.lo <= value <= feat.hi) || return Cint(6)
+    feat.value = value
+    return Cint(0)
+end
+function AS.AT_GetFloat(f::FakeAtCore, h::Integer, feature::AbstractString, out::Ref{Float64})
+    code, who, feat = lookup(f, :AT_GetFloat, h, feature, (:float,))
+    code == 0 || return code
+    out[] = feat.value
+    return Cint(0)
+end
+function AS.AT_GetFloatMax(f::FakeAtCore, h::Integer, feature::AbstractString, out::Ref{Float64})
+    code, who, feat = lookup(f, :AT_GetFloatMax, h, feature, (:float,))
+    code == 0 || return code
+    out[] = feat.hi
+    return Cint(0)
+end
+function AS.AT_GetFloatMin(f::FakeAtCore, h::Integer, feature::AbstractString, out::Ref{Float64})
+    code, who, feat = lookup(f, :AT_GetFloatMin, h, feature, (:float,))
+    code == 0 || return code
+    out[] = feat.lo
+    return Cint(0)
+end
+
+function AS.AT_SetBool(f::FakeAtCore, h::Integer, feature::AbstractString, value::Cint)
+    code, who, feat = lookup(f, :AT_SetBool, h, feature, (:bool,); write = true)
+    code == 0 || return code
+    feat.value = value != 0
+    return Cint(0)
+end
+function AS.AT_GetBool(f::FakeAtCore, h::Integer, feature::AbstractString, out::Ref{Cint})
+    code, who, feat = lookup(f, :AT_GetBool, h, feature, (:bool,))
+    code == 0 || return code
+    out[] = value_of(who, feat, feature) ? 1 : 0
+    return Cint(0)
+end
+
+function AS.AT_SetEnumString(f::FakeAtCore, h::Integer, feature::AbstractString, option::AbstractString)
+    code, who, feat = lookup(f, :AT_SetEnumString, h, feature, (:enum,); write = true)
+    code == 0 || return code
+    String(option) in feat.options || return Cint(7)                            # AT_ERR_INDEXNOTAVAILABLE
+    feat.value = String(option)
+    return Cint(0)
+end
+function AS.AT_GetEnumIndex(f::FakeAtCore, h::Integer, feature::AbstractString, out::Ref{Cint})
+    code, who, feat = lookup(f, :AT_GetEnumIndex, h, feature, (:enum,))
+    code == 0 || return code
+    out[] = findfirst(==(feat.value), feat.options) - 1
+    return Cint(0)
+end
+function AS.AT_GetEnumCount(f::FakeAtCore, h::Integer, feature::AbstractString, out::Ref{Cint})
+    code, who, feat = lookup(f, :AT_GetEnumCount, h, feature, (:enum,))
+    code == 0 || return code
+    out[] = length(feat.options)
+    return Cint(0)
+end
+
+# Strings come back as wide characters (`Cwchar_t`), NUL-terminated, in the caller's buffer.
+function write_wide!(buffer::Vector{Cwchar_t}, length::Integer, s::AbstractString)
+    chars = collect(Cwchar_t, codeunits_wide(s))
+    Base.length(chars) + 1 <= length || return Cint(9)                          # AT_ERR_EXCEEDEDMAXSTRINGLENGTH
+    fill!(buffer, 0)
+    buffer[1:Base.length(chars)] .= chars
+    return Cint(0)
+end
+codeunits_wide(s) = sizeof(Cwchar_t) == 2 ? transcode(UInt16, String(s)) : UInt32.(collect(String(s)))
+
+function AS.AT_GetEnumStringByIndex(f::FakeAtCore, h::Integer, feature::AbstractString, index::Integer,
+                                    buffer::Vector{Cwchar_t}, length::Integer)
+    code, who, feat = lookup(f, :AT_GetEnumStringByIndex, h, feature, (:enum,))
+    code == 0 || return code
+    (0 <= index < Base.length(feat.options)) || return Cint(7)
+    return write_wide!(buffer, length, feat.options[index+1])
+end
+
+function AS.AT_GetString(f::FakeAtCore, h::Integer, feature::AbstractString, buffer::Vector{Cwchar_t}, length::Integer)
+    code, who, feat = lookup(f, :AT_GetString, h, feature, (:string,))
+    code == 0 || return code
+    return write_wide!(buffer, length, feat.value)
+end
+function AS.AT_GetStringMaxLength(f::FakeAtCore, h::Integer, feature::AbstractString, out::Ref{Cint})
+    code, who, feat = lookup(f, :AT_GetStringMaxLength, h, feature, (:string,))
+    code == 0 || return code
+    out[] = length(feat.value) + 1
+    return Cint(0)
+end
+
+function AS.AT_Command(f::FakeAtCore, h::Integer, feature::AbstractString)
+    code, who, feat = lookup(f, :AT_Command, h, feature, (:command,))
+    code == 0 || return code
+    if feature == "AcquisitionStart"
+        if who.acquiring
+            push!(f.violations, "AcquisitionStart sent while acquiring")
+            return Cint(5)
+        end
+        if who.needs_stop && who.armed
+            push!(f.violations, "AcquisitionStart sent to a camera whose finished acquisition was never stopped")
+            return Cint(5)
+        end
+        who.acquiring = true
+        who.armed = true
+        who.frames_done = 0
+        who.polls = 0
+    elseif feature == "AcquisitionStop"
+        was_acquiring = who.acquiring
+        who.acquiring = false
+        who.armed = false
+        was_acquiring || return Cint(who.idle_stop_code)
+    end
+    return Cint(0)
+end
+
+function AS.AT_QueueBuffer(f::FakeAtCore, h::Integer, buffer::Ptr{UInt8}, size::Integer)
+    code = enter!(f, :AT_QueueBuffer, h, "", (buffer, size))
+    code === nothing || return code
+    who = owner(f, :AT_QueueBuffer, h)
+    who isa Cint && return who
+    who === :system && return Cint(12)
+    if UInt(buffer) % 8 != 0
+        push!(f.violations, "AT_QueueBuffer refused a buffer that is not 8-byte aligned")
+        return Cint(16)                                                         # AT_ERR_INVALIDALIGNMENT
+    end
+    if size != image_size(who)
+        push!(f.violations, "AT_QueueBuffer refused a buffer of $size bytes; ImageSizeBytes is $(image_size(who))")
+        return Cint(15)                                                         # AT_ERR_INVALIDSIZE
+    end
+    if any(p -> p[1] == buffer, who.input) || any(p -> p[1] == buffer, who.output)
+        push!(f.violations, "AT_QueueBuffer queued a buffer that has not come back")
+    end
+    push!(who.input, (buffer, Int(size)))
+    return Cint(0)
+end
+
+function AS.AT_WaitBuffer(f::FakeAtCore, h::Integer, buffer::Ref{Ptr{UInt8}}, size::Ref{Cint}, timeout_ms::Integer)
+    code = enter!(f, :AT_WaitBuffer, h, "", timeout_ms)
+    code === nothing || return code
+    who = owner(f, :AT_WaitBuffer, h)
+    who isa Cint && return who
+    timeout_ms == 0 || push!(f.violations, "AT_WaitBuffer with a timeout of $timeout_ms ms: a blocking wait")
+    if isempty(who.output) && who.acquiring && !who.never_deliver
+        who.polls += 1
+        who.polls > f.polls_before_frame && deliver_one!(who)
+    end
+    if isempty(who.output)
+        return who.acquiring ? Cint(13) : Cint(11)                              # AT_ERR_TIMEDOUT or AT_ERR_NODATA
+    end
+    ptr, n = popfirst!(who.output)
+    n -= who.short_return
+    if who.bogus_address
+        who.bogus = zeros(UInt8, n)
+        buffer[] = pointer(who.bogus)
+    else
+        buffer[] = ptr
+    end
+    size[] = n
+    return Cint(0)
+end
+
+function AS.AT_Flush(f::FakeAtCore, h::Integer)
+    code = enter!(f, :AT_Flush, h)
+    code === nothing || return code
+    who = owner(f, :AT_Flush, h)
+    who isa Cint && return who
+    who === :system && return Cint(12)
+    empty!(who.input)
+    empty!(who.output)
+    return Cint(0)
+end
+
+end # module AndorSDK3Fake

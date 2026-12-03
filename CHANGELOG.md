@@ -26,6 +26,43 @@ source, not observed. Hardware checks are owed at each instrument's repin.
 
 ### Added
 
+- **`AndorSDK3Camera`**: a driver for Andor cameras through the SDK3 library (the Zyla 4.2 PLUS and its family), opened
+  by serial number in `initialize` (the constructor is pure), with `capture`, `abort`, `setexposuretime!`, `setroi!`,
+  `settriggermode!`, `export_state`, the shared control panel, and the module functions `AndorSDK3.list_cameras`,
+  `AndorSDK3.sensor_temperature`, `AndorSDK3.getfeature` and `AndorSDK3.setfeature!` (not exported). Camera settings
+  beyond these are an ordered list of `features` (`"Name" => value`) sent at `initialize` and read back; the features
+  the driver sets itself (the area of interest and binning, exposure, trigger and cycle settings) are refused there
+  and in `setfeature!`. Every start sends every setting; the request (`exposure_time`) and the report
+  (`exposure_time_actual`, read after the last setting, with `readout_time_s` and `pixel_encoding`, also after each
+  `setfeature!`) are separate fields. `capture` reads the exposure, region, trigger mode and timeout once at its start and
+  checks and sends that one set. A model that has `AOIBinning` and not `AOIHBin`/`AOIVBin` (Neo) is set to `1x1` at
+  `initialize`. A frame is `(height, width)`, `[y, x]`, converted once with `rowmajor_to_yx`, the camera's row padding
+  dropped (an image larger than its rows, padded at the end, decodes from the rows); `Mono16` and `Mono12` are decoded, any other
+  encoding throws. The driver starts no task and polls for a frame with a timeout of zero and `sleep`, releasing the
+  camera's lock between polls (so `abort` from another task runs while `capture` waits), with a deadline fixed before
+  the start (`AT_Command`, the start and the stop, still blocks until the camera has done it). After the frame is read,
+  and after any failure or the deadline, the acquisition is stopped (`AcquisitionStop`, then `AT_Flush`, as Andor's
+  own examples do); a failure of that stop is thrown, except that after another failure it does not replace the first
+  error. The library is counted for the whole process under one lock (`AT_InitialiseLibrary` for the first holder,
+  `AT_FinaliseLibrary` when the last gives it back), as are the indexes this process has open, so a listing or a
+  serial search never opens an index that a camera in the process holds. `shutdown` attempts the close even when the
+  stop failed, gives back the library only after a close that succeeded, throws the first failure, and leaves the
+  camera `:closed` when the close succeeded; when the close failed the camera keeps its handle, its record of the open
+  index and its count of the library and stays open, so a second `shutdown` retries the close. `abort` always stops an
+  acquisition the driver started; on an idle camera it sends `AcquisitionStop` only when `CameraAcquiring` reads true,
+  so it does not throw there. A buffer whose flush or close failed stays referenced for the life of the process, so the library cannot
+  write into freed memory. `shutdown` from
+  another task while `capture` waits makes `capture` throw without touching the closed camera. The driver checks
+  every library return code and cleans up with ordinary `try`/`finally`; it enforces no safety of its own: a Ctrl-C
+  may leave the camera in any state, and stopping it is left to the system around the package. `live`, `sequence`,
+  `getdata` and `getlastframe` throw in this version. The library is
+  `Libraries.libatcore`, overridden by `MICROSCOPECONTROL_LIBATCORE` (default: `libatcore.so` on Linux,
+  `C:\Program Files\Andor SDK3\atcore.dll` on Windows); a 32-bit Julia is refused. On Linux every operation that may open an
+  index first checks Andor's scratch files in `/tmp` (names beginning `atdebug`, `atdev`, `patternout` or
+  `andor_pat_temp_`): SDK3 3.15.30175 crashes the process inside `AT_Open` when one belongs to another account
+  (`fs.protected_regular=2`), so the driver throws, naming each file and its owner, instead. Ran against a recording
+  fake of `atcore` only (`test/andor_sdk3_fake.jl`); no Andor library or camera was used. A hardware check is owed at
+  the instrument's repin.
 - **Instrument-agent layer, part 1: the command machinery**, in the new submodule `MicroscopeControl.Agent`, public
   and not exported (`using MicroscopeControl` gains no name; `using MicroscopeControl.Agent` brings in its exports).
   An instrument declares its commands in a `CommandTable` it owns with `register_command!`, each an immutable

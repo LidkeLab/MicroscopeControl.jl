@@ -14,6 +14,10 @@ include("pi_n472_fake_sdk.jl")
 # Same seam for the PI stage's GCS2 wrappers; see the file.
 include("pi_stage_fake_sdk.jl")
 
+# The recording fake of Andor's `atcore` library. Unlike the fakes above it replaces no method: `AndorSDK3Camera`
+# holds it as a value (`sdk = fake`), so it can be included anywhere and several can exist at once.
+include("andor_sdk3_fake.jl")
+
 # Writes the lab test record summary when LAB_TEST_SUMMARY is set; see the file.
 include("lab_summary.jl")
 
@@ -1899,6 +1903,7 @@ lab_summary("Core") do
     include("driver_panels.jl")
     include("lightsource_modulation.jl")
     include("daq_lights.jl")
+    include("andor_sdk3.jl")
     include("agent_commands.jl")
 
     # LAST, after every other testset: the fake DCAM SDK replaces the DCAM4 wrappers for the rest of the

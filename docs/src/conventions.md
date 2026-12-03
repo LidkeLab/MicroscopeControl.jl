@@ -11,7 +11,7 @@ docstrings of the functions that take or return an image, and in `CLAUDE.md`.
   (offset, variance, gain, QE) is `(ny, nx)`. `[1, 1]` is the top-left pixel, so `data[row, col] == data[y, x]`.
 - **The only transposes are at a device boundary.**
   - *Camera in:* an SDK delivers a row-major (C-order) buffer, and the driver converts it once, immediately, with
-    `CameraInterface.rowmajor_to_yx(buf, width, height; stride)`. Every driver (`DCAM4Camera`, `ThorcamDCXCamera`,
+    `CameraInterface.rowmajor_to_yx(buf, width, height; stride)`. Every driver (`DCAM4Camera`, `AndorSDK3Camera`, `ThorcamDCXCamera`,
     `ThorCamCSCCamera`) calls it, and `SimCamera` builds `(roi.height, roi.width)` arrays directly. `stride` is
     the SDK's row length in elements; it exceeds `width` when the camera pads its rows, and the padding is dropped.
   - *Display out:* Makie's `image` and `heatmap` put the first index on the horizontal axis, so a display shows

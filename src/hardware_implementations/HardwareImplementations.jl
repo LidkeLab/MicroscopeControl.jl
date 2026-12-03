@@ -14,6 +14,9 @@ include("simulated_camera/SimulatedCamera.jl")
 include("dcam4_camera/DCAM4.jl")
 @reexport using .DCAM4
 
+include("andor_sdk3/AndorSDK3.jl")
+@reexport using .AndorSDK3
+
 include("thorcam_csc/ThorCamCSC.jl")
 @reexport using .ThorCamCSC
 
