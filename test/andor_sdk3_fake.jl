@@ -16,10 +16,13 @@
 # `MetadataEnable`, `VerticallyCentreAOI` and the `SoftwareTrigger` command.
 #
 # It records every call in order (`calls`), and reports as `violations` the things a correct driver never does: a
-# call before the library is initialised or after it is finalised, a call on a handle that is not open, a buffer
-# queued twice without coming back, a close with buffers still queued, a finalise with a handle open, a set while
-# acquiring of a feature that is not writable then, a blocking wait, a camera opened twice, and a buffer the library
-# refuses (misaligned, code 16; wrong size, code 15). Every test asserts `violations(fake)` is what it expects.
+# call before the library is initialised or after it is finalised, an `AT_InitialiseLibrary` after an
+# `AT_FinaliseLibrary` (on the real library the second initialisation in one process never returns, found with a USB 3
+# Zyla on Linux, SDK3 3.15.30175; a test cannot hang, so the fake records it as a fault), a call on a handle that is
+# not open, a buffer queued twice without coming back, a close with buffers still queued, a finalise with a handle
+# open, a set while acquiring of a feature that is not writable then, a blocking wait, a camera opened twice, and a
+# buffer the library refuses (misaligned, code 16; wrong size, code 15). Every test asserts `violations(fake)` is what
+# it expects.
 #
 # It can inject any return code for any call (optionally only for one feature or one call number, once or
 # always), an exception from inside any call, a hook run before
@@ -385,6 +388,8 @@ function AS.AT_InitialiseLibrary(f::FakeAtCore)
     code = enter!(f, :AT_InitialiseLibrary)
     code === nothing || return code
     f.initialised && push!(f.violations, "AT_InitialiseLibrary called while the library is already initialised")
+    any(c -> c.name === :AT_FinaliseLibrary, f.calls) &&
+        push!(f.violations, "AT_InitialiseLibrary called after AT_FinaliseLibrary (the real library hangs here)")
     f.initialised = true
     return leave!(f, :AT_InitialiseLibrary)
 end

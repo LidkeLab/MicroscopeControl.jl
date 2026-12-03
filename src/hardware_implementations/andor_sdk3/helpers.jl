@@ -8,16 +8,17 @@
 
 # --- The library and the handles this process holds --------------------------------------------------------------
 # One record per binding (`AtCore()` is a singleton; a test passes its own), all under `REGISTRY_LOCK`. `LibraryState`
-# says whether `AT_InitialiseLibrary` has been called and how many holders (cameras, `list_cameras` calls) use it; the
-# last holder to give it back finalizes it (M3 p.14, p.27). `HELD` lists the cameras open in the library, so an index
+# says whether `AT_InitialiseLibrary` has been called: once per process, at the first use, and never finalized while
+# the process runs (the manual initializes and finalizes once per application, M3 p.14, p.27; a second initialization
+# in one process waits forever inside the USB transport, found with a USB 3 Zyla on Linux, SDK3 3.15.30175). The real
+# library is finalized once by an `atexit` hook (`finalise_at_exit`). `HELD` lists the cameras open in the library, so an index
 # is never opened twice and a listing reports an open camera from its record. The lock order is the camera's lock, then
 # this one, and nothing holding this one takes a camera's lock. `list_cameras` and `find_camera!` hold it while they
 # open indexes to look at them, so no other opener can take an index meanwhile.
 const REGISTRY_LOCK = ReentrantLock()
 
 mutable struct LibraryState
-    count::Int                  # holders that have not given the library back
-    up::Bool                    # AT_InitialiseLibrary was called and AT_FinaliseLibrary has not succeeded since
+    up::Bool                    # AT_InitialiseLibrary succeeded and the exit hook has not finalized the library
 end
 const LIBRARY = IdDict{Any,LibraryState}()
 
@@ -29,12 +30,7 @@ struct HeldHandle
 end
 const HELD = IdDict{Any,Vector{HeldHandle}}()
 
-# Stand-in for a camera as a holder of the library: `list_cameras` has no camera.
-mutable struct LibraryUse
-    library_held::Bool
-end
-
-library_state(sdk::SDK3Binding) = get!(() -> LibraryState(0, false), LIBRARY, sdk)
+library_state(sdk::SDK3Binding) = get!(() -> LibraryState(false), LIBRARY, sdk)
 open_handles(sdk::SDK3Binding) = get!(() -> HeldHandle[], HELD, sdk)
 held_at(sdk::SDK3Binding, index::Integer) = findfirst(h -> h.index == index, open_handles(sdk))
 function forget_handle!(sdk::SDK3Binding, handle::Integer)
@@ -119,9 +115,10 @@ end
 
 preflight(sdk::SDK3Binding) = (require_64bit(word_size(sdk)); require_own_scratch_files(sdk); nothing)
 
-# --- The library count -----------------------------------------------------------------------------------------
-# Take a count of the library for `holder` (a camera, or a `LibraryUse`), initializing it for the first holder.
-function acquire_library!(sdk::SDK3Binding, holder)
+# --- The library -----------------------------------------------------------------------------------------------
+# Initialize the library if this process has not, after the checks that come before it is loaded. Called at the first
+# use: `initialize` and `list_cameras`.
+function use_library!(sdk::SDK3Binding)
     @lock REGISTRY_LOCK begin
         preflight(sdk)
         state = library_state(sdk)
@@ -129,27 +126,26 @@ function acquire_library!(sdk::SDK3Binding, holder)
             require_library(sdk)
             initialise_library(sdk)
             state.up = true
+            register_exit_hook(sdk)
         end
-        state.count += 1
-        holder.library_held = true
     end
     return nothing
 end
 
-# Give back `holder`'s count; the last holder finalizes the library.
-function release_library!(sdk::SDK3Binding, holder)
+# Finalize the library once, if this process initialized it; the exit hook of the real library.
+function finalise_at_exit(sdk::SDK3Binding)
     @lock REGISTRY_LOCK begin
-        holder.library_held || return nothing
         state = library_state(sdk)
-        holder.library_held = false
-        state.count -= 1
-        if state.count == 0 && state.up
-            finalise_library(sdk)
-            state.up = false
-        end
+        state.up || return nothing
+        state.up = false
+        finalise_library(sdk)
     end
     return nothing
 end
+
+# Only the real library is finalized at exit; a test calls `finalise_at_exit` on its fake.
+register_exit_hook(::SDK3Binding) = nothing
+register_exit_hook(sdk::AtCore) = atexit(() -> finalise_at_exit(sdk))
 
 # --- Handles ---------------------------------------------------------------------------------------------------
 # Open `index`, read its model and serial, and close it again, unless its serial is `keep` (a `String`): that handle is

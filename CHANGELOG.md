@@ -43,12 +43,13 @@ source, not observed. Hardware checks are owed at each instrument's repin.
   the start (`AT_Command`, the start and the stop, still blocks until the camera has done it). After the frame is read,
   and after any failure or the deadline, the acquisition is stopped (`AcquisitionStop`, then `AT_Flush`, as Andor's
   own examples do); a failure of that stop is thrown, except that after another failure it does not replace the first
-  error. The library is counted for the whole process under one lock (`AT_InitialiseLibrary` for the first holder,
-  `AT_FinaliseLibrary` when the last gives it back), as are the indexes this process has open, so a listing or a
+  error. The library is initialized once per process, at the first `initialize` or `list_cameras`
+  (`AT_InitialiseLibrary`), and finalized once at exit (`AT_FinaliseLibrary`, by an `atexit` hook), never while the
+  process runs; the indexes this process has open are recorded under one lock, so a listing or a
   serial search never opens an index that a camera in the process holds. `shutdown` attempts the close even when the
-  stop failed, gives back the library only after a close that succeeded, throws the first failure, and leaves the
-  camera `:closed` when the close succeeded; when the close failed the camera keeps its handle, its record of the open
-  index and its count of the library and stays open, so a second `shutdown` retries the close. `abort` always stops an
+  stop failed, throws the first failure, and leaves the camera `:closed` when the close succeeded; when the close
+  failed the camera keeps its handle and its record of the open index and stays open, so a second `shutdown` retries
+  the close. `abort` always stops an
   acquisition the driver started; on an idle camera it sends `AcquisitionStop` only when `CameraAcquiring` reads true,
   so it does not throw there. A buffer whose flush or close failed stays referenced for the life of the process, so the library cannot
   write into freed memory. `shutdown` from
@@ -176,6 +177,12 @@ source, not observed. Hardware checks are owed at each instrument's repin.
 
 ### Fixed
 
+- `AndorSDK3Camera`: the library was initialized again whenever the last holder (a camera, or `list_cameras` while it
+  ran) had finalized it, so a listing followed by `initialize`, or `shutdown` followed by `initialize`, called
+  `AT_InitialiseLibrary` a second time in one process. On the real library (SDK3 3.15.30175, USB 3 Zyla, Linux) the
+  second call never returns: it waits inside the USB transport for a control transfer to the camera. The driver now
+  initializes the library once per binding per process and finalizes it once, at exit; `shutdown` no longer finalizes
+  it. The holder count behind this was an internal field and is gone.
 - `DCAM4Camera` checks exposure and ROI read-back failures and throws before accepting failed-read zeros.
 - CSC `getlastframe` returns `nothing` on timeout; capture/sequences throw. Default timeouts follow exposure;
   explicit timeouts are kept, and refused timeout writes preserve the cache.

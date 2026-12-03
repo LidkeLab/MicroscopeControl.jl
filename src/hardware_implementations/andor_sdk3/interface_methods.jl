@@ -21,13 +21,13 @@ is_simulated(model::AbstractString) = startswith(uppercase(model), "SIM")
 The cameras the library lists, as `(index, model, serial)`: each is opened to read them and closed again. A camera
 that another object in this process holds is listed from that object's record without being opened, and an index that
 will not open or read (another program holds it, `AT_ERR_DEVICEINUSE`) is listed with the call that failed and its code in
-place of its model; if the cleanup after a failure fails too, the first failure is thrown. It takes a count of the library, so it never finalizes the library under an open camera, and it holds the process's record of
-open handles for its whole run, so no other `initialize` or `list_cameras` opens an index meanwhile. Not exported.
+place of its model; if a later step fails too, the first failure is thrown. It initializes the library if this process has not
+and never finalizes it, and it holds the process's record of open handles for its whole run, so no other `initialize`
+or `list_cameras` opens an index meanwhile. Not exported.
 """
 function list_cameras(sdk::SDK3Binding = AtCore())
-    use = LibraryUse(false)
     @lock REGISTRY_LOCK begin
-        acquire_library!(sdk, use)
+        use_library!(sdk)
         rows = NamedTuple{(:index, :model, :serial),Tuple{Int,String,String}}[]
         first_failure = nothing
         try
@@ -44,9 +44,7 @@ function list_cameras(sdk::SDK3Binding = AtCore())
                 push!(rows, look.failure === nothing ? (index = index, model = look.model, serial = look.serial) :
                             (index = index, model = "<$(describe_failure(look.failure))>", serial = ""))
             end
-            release_library!(sdk, use)
         catch e
-            after_failure(() -> release_library!(sdk, use))      # nothing if the release above already ran
             # the rows cannot be returned: an index's failure, which came first, is the one thrown
             (e isa AndorSDK3Error && first_failure !== nothing) || rethrow()
             throw(first_failure)
@@ -103,7 +101,7 @@ end
 """
     initialize(camera::AndorSDK3Camera)
 
-Take a count of the library, open the camera whose serial is `camera.serial`, read what it reports (model, firmware,
+Initialize the library if this process has not, open the camera whose serial is `camera.serial`, read what it reports (model, firmware,
 interface, sensor size and pixel size into `info` and `camera_format`), send the driver's defaults (binning 1 x 1,
 one accumulation, metadata off, the AOI not vertically centred, `SensorCooling` as `cooling`; each skipped when the
 camera does not implement it), then each of `features` in order with a read-back, then the exposure, the region of
@@ -112,10 +110,10 @@ nothing real opened, naming the two usual causes), and when the camera is alread
 default zero-size one is sent as given and refused as `setroi!` refuses it. On Linux, with the real library, every
 operation that may open an index first refuses (throws, rather than letting the library crash the process) when
 Andor's scratch files in `/tmp` exist and belong to another account; the message names each file and its owner, and the
-same operation refuses a 32-bit Julia before the library is loaded. A failure at any step closes what was opened and
-gives back the library count before it is rethrown, so `initialize` can be called again; a failure of that cleanup
-does not replace the error thrown. If the close failed, the camera stays open (`:idle`, holding its handle and its count
-of the library) and `shutdown` retries it.
+same operation refuses a 32-bit Julia before the library is loaded. A failure at any step closes what was opened
+before it is rethrown, so `initialize` can be called again; a failure of that cleanup does not replace the error
+thrown. If the close failed, the camera stays open (`:idle`, holding its handle) and `shutdown` retries it. The library
+is initialized once per process and finalized at exit, never by `shutdown`.
 """
 function initialize(camera::AndorSDK3Camera)
     @lock camera.lock begin
@@ -123,17 +121,14 @@ function initialize(camera::AndorSDK3Camera)
             error("AndorSDK3Camera $(camera.unique_id): initialize refused: the camera is already open; call " *
                   "`shutdown` first")
         try
-            acquire_library!(camera.sdk, camera)
+            use_library!(camera.sdk)
             model = find_camera!(camera)
             open_camera_state!(camera, model)
             set_phase!(camera, :idle)
         catch
             after_failure(() -> close_held!(camera))
-            if camera.handle == AT_HANDLE_UNINITIALISED
-                after_failure(() -> release_library!(camera.sdk, camera))
-            else
-                set_phase!(camera, :idle)       # the close failed: the camera is still open, and `shutdown` retries it
-            end
+            # the close failed: the camera is still open, and `shutdown` retries it
+            camera.handle == AT_HANDLE_UNINITIALISED || set_phase!(camera, :idle)
             rethrow()
         end
     end
@@ -190,11 +185,10 @@ end
 """
     shutdown(camera::AndorSDK3Camera)
 
-Stop any acquisition, close the camera, and give back the camera's count of the library; the last holder finalizes it.
-The close is attempted even when the stop failed, and the count is given back only after a close that succeeded; the
-first failure is thrown at the end. When the close
+Stop any acquisition and close the camera. The library stays initialized: it is finalized once, at exit. The close is
+attempted even when the stop failed; the first failure is thrown at the end. When the close
 succeeded the camera is `:closed`, its handle cleared, and `initialize` may be called again. When the close failed the
-camera keeps its handle, its record of the open index and its count of the library, and stays open (`:idle`): calling
+camera keeps its handle and its record of the open index, and stays open (`:idle`): calling
 `shutdown` again retries the close, and no listing opens that index meanwhile. `shutdown` replaces the
 acquisition a `capture` in another task is waiting for, so that task throws and does not touch the closed camera.
 """
@@ -209,14 +203,7 @@ function shutdown(camera::AndorSDK3Camera)
                 failure === nothing && (failure = e)
             end
         end
-        if camera.handle == AT_HANDLE_UNINITIALISED
-            try
-                release_library!(camera.sdk, camera)
-            catch e
-                failure === nothing && (failure = e)
-            end
-            set_phase!(camera, :closed)
-        end
+        camera.handle == AT_HANDLE_UNINITIALISED && set_phase!(camera, :closed)
         failure === nothing || throw(failure)
     end
     return nothing
