@@ -104,8 +104,8 @@ end
 Initialize the library if this process has not, open the camera whose serial is `camera.serial`, read what it reports (model, firmware,
 interface, sensor size and pixel size into `info` and `camera_format`), send the driver's defaults (binning 1 x 1,
 one accumulation, metadata off, the AOI not vertically centred, `SensorCooling` as `cooling`; each skipped when the
-camera does not implement it), then each of `features` in order with a read-back, then the exposure, the region of
-interest and the trigger mode. Throws when no camera has that serial, listing the cameras found (and, on Linux, when
+camera does not implement it), then each of `features` in order with a read-back, then the trigger mode, the exposure
+(none in `EXTERNAL_EXPOSURE`, where the pulse sets it) and the region of interest. Throws when no camera has that serial, listing the cameras found (and, on Linux, when
 nothing real opened, naming the two usual causes), and when the camera is already initialized. A `roi` that is not the
 default zero-size one is sent as given and refused as `setroi!` refuses it. On Linux, with the real library, every
 operation that may open an index first refuses (throws, rather than letting the library crash the process) when
@@ -175,9 +175,9 @@ function open_camera_state!(camera::AndorSDK3Camera, model::AbstractString)
     if camera.roi.width == 0 && camera.roi.height == 0
         camera.roi = CameraROI(1, 1, width, height)
     end
+    send_trigger_mode!(camera)
     send_exposure!(camera)
     send_roi!(camera)
-    send_trigger_mode!(camera)
     refresh_actuals!(camera)
     return nothing
 end
@@ -211,7 +211,12 @@ end
 
 # --- The three setters -----------------------------------------------------------------------------------------
 # Each sender takes the value to send: a setter passes the camera's field, `capture` the one it read at its start.
-function send_exposure!(camera::AndorSDK3Camera, exposure::Float64 = camera.exposure_time)
+# The trigger mode goes first: with `External Exposure` the pulse sets the exposure and the camera does not write
+# `ExposureTime` (AT_SetFloat answers AT_ERR_NOTWRITABLE; found with a USB 3 Zyla, SDK3 3.15.30175), so that mode sends
+# none. Going first also takes a camera that is already in that mode out of it before an exposure is sent.
+function send_exposure!(camera::AndorSDK3Camera, exposure::Float64 = camera.exposure_time,
+                        mode::TriggerMode = camera.trigger_mode)
+    mode === EXTERNAL_EXPOSURE && return nothing
     sdk, handle = camera.sdk, camera.handle
     low = get_float_min(sdk, handle, "ExposureTime")
     high = get_float_max(sdk, handle, "ExposureTime")
@@ -238,11 +243,15 @@ end
 
 Send `camera.exposure_time` (seconds) and read back what the camera set into `exposure_time_actual`; the request is
 never overwritten. An exposure outside the camera's range throws `ArgumentError` naming the range, with no set.
+With `trigger_mode` `EXTERNAL_EXPOSURE` it throws, with no library call: the exposure comes from the trigger pulse.
 Only while the camera is idle.
 """
 function CameraInterface.setexposuretime!(camera::AndorSDK3Camera)
     @lock camera.lock begin
         require_phase(camera, "setexposuretime!")
+        camera.trigger_mode === EXTERNAL_EXPOSURE &&
+            error("AndorSDK3Camera $(camera.unique_id): setexposuretime! refused: with trigger mode EXTERNAL_EXPOSURE " *
+                  "the exposure comes from the trigger pulse, and the camera does not write ExposureTime")
         send_exposure!(camera)
         refresh_actuals!(camera)
     end
@@ -392,8 +401,8 @@ end
     capture(camera::AndorSDK3Camera) -> Matrix{UInt16}
 
 Acquire one frame and return it as `(height, width)`, indexed `[y, x]`, `[1, 1]` at the top left, with the camera's row
-padding dropped. Every start sends every setting (exposure, region of interest, trigger mode), sets a fixed cycle of
-one frame, then reads back what the camera reports (`exposure_time_actual`, `readout_time_s`, `pixel_encoding`) and
+padding dropped. Every start sends every setting (trigger mode, exposure, region of interest; no exposure in `EXTERNAL_EXPOSURE`,
+where the pulse sets it), sets a fixed cycle of one frame, then reads back what the camera reports (`exposure_time_actual`, `readout_time_s`, `pixel_encoding`) and
 the frame layout (`layout`), flushes the library's queues, queues one buffer and starts. The frame
 is awaited by polling, with a deadline fixed before the start (`frame_timeout_s`, which must be a positive number
 when set, else `2 * period + 1` seconds, the period being the longer of the cycle time and exposure plus readout);
@@ -423,9 +432,9 @@ function CameraInterface.capture(camera::AndorSDK3Camera)
                 throw(ArgumentError("AndorSDK3Camera $(camera.unique_id): trigger mode $trigger_mode needs " *
                                     "frame_timeout_s: the driver cannot know the period of an external trigger"))
             explicit === nothing || frame_deadline_s(camera, explicit)           # refuse a bad timeout before any call
-            send_exposure!(camera, exposure)
-            send_roi!(camera, roi)
             send_trigger_mode!(camera, trigger_mode)
+            send_exposure!(camera, exposure, trigger_mode)
+            send_roi!(camera, roi)
             camera.capture_mode = SINGLE_FRAME
             set_feature!(sdk, camera.handle, "CycleMode", "Fixed")
             set_feature!(sdk, camera.handle, "FrameCount", 1)

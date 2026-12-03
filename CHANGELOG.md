@@ -183,6 +183,11 @@ source, not observed. Hardware checks are owed at each instrument's repin.
   second call never returns: it waits inside the USB transport for a control transfer to the camera. The driver now
   initializes the library once per binding per process and finalizes it once, at exit; `shutdown` no longer finalizes
   it. The holder count behind this was an internal field and is gone.
+- `AndorSDK3Camera` with `trigger_mode = EXTERNAL_EXPOSURE`: the driver sent `ExposureTime` at `initialize` and at every
+  start, and the Zyla does not write it in that mode (`AT_SetFloat` answers `AT_ERR_NOTWRITABLE`; the pulse sets the
+  exposure), so the second start, and an `initialize` of a camera already in that mode, threw. The trigger mode is now
+  sent before the exposure, and no exposure is sent in `EXTERNAL_EXPOSURE`; `exposure_time_actual` is still read back.
+  `setexposuretime!` in that mode throws and says why, with no library call. Found with a USB 3 Zyla, SDK3 3.15.30175.
 - `DCAM4Camera` checks exposure and ROI read-back failures and throws before accepting failed-read zeros.
 - CSC `getlastframe` returns `nothing` on timeout; capture/sequences throw. Default timeouts follow exposure;
   explicit timeouts are kept, and refused timeout writes preserve the cache.

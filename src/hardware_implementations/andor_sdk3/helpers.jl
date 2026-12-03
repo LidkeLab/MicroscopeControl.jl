@@ -188,7 +188,9 @@ function close_probe(sdk::SDK3Binding, handle::Integer, failure)
     return nothing
 end
 
-# Close the camera's own handle and forget it. A close that fails leaves the handle and the process's record of the open
+# Close the camera's own handle and forget it. Found with a USB 3 Zyla, SDK3 3.15.30175: a second `AT_Close` of a closed
+# handle answers 12 (AT_ERR_INVALIDHANDLE) and does not crash, and a second `AT_Open` of an index the process holds
+# succeeds and returns a new handle, so nothing stops it but the record kept here (`HELD`). A close that fails leaves the handle and the process's record of the open
 # index as they were, so a second `shutdown` retries the close and no listing opens that index meanwhile. The library is
 # told of the close before the buffers it may have held are let go; if the close fails they are kept for good.
 function close_held!(camera::AndorSDK3Camera)
@@ -302,7 +304,8 @@ end
 # Read the geometry of the frame the camera will deliver (M3 p.33-34, p.37-38): the rows, stride times height, come first
 # and fit in the image size, which may be larger (padding at the end of the image, metadata). A camera without
 # `AOIStride` (Andor's simulated camera) pads no row: its rows are packed, two bytes a pixel for the encodings decoded
-# here (any other encoding is refused before a start).
+# here (any other encoding is refused before a start). On a USB 3 Zyla (SDK3 3.15.30175) `ImageSizeBytes` equals
+# `AOIStride` times `AOIHeight` at full frame, 64 x 64 and 100 x 50.
 function read_layout(sdk::SDK3Binding, handle::Integer, unique_id::AbstractString)
     size = get_int(sdk, handle, "ImageSizeBytes")
     width = get_int(sdk, handle, "AOIWidth")

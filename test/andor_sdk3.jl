@@ -289,9 +289,9 @@ sdk_method(f, T) = which(f, Tuple{T}).sig.parameters[2] === T
             given = sets[7:10]
             @test given == [(:AT_SetInt, "MultitrackCount"), (:AT_SetFloat, "ExternalTriggerDelay"),
                             (:AT_SetBool, "SensorCooling"), (:AT_SetEnumString, "PixelReadoutRate")]
-            @test sets[11] == (:AT_SetFloat, "ExposureTime")
-            @test [s[2] for s in sets[12:15]] == ["AOIWidth", "AOILeft", "AOIHeight", "AOITop"]
-            @test sets[16] == (:AT_SetEnumString, "TriggerMode")
+            @test sets[11] == (:AT_SetEnumString, "TriggerMode")      # first: in External Exposure no exposure is sent
+            @test sets[12] == (:AT_SetFloat, "ExposureTime")
+            @test [s[2] for s in sets[13:16]] == ["AOIWidth", "AOILeft", "AOIHeight", "AOITop"]
             cam = fake.cameras[1]
             @test cam.features["MultitrackCount"].value == 3
             @test cam.features["ExternalTriggerDelay"].value == 0.5
@@ -539,7 +539,7 @@ sdk_method(f, T) = which(f, Tuple{T}).sig.parameters[2] === T
             seq = calls(fake)[n+1:end]
             names = [(c.name, c.feature) for c in seq]
             at(x) = findfirst(==(x), names)
-            @test at((:AT_SetFloat, "ExposureTime")) < at((:AT_SetInt, "AOIWidth")) < at((:AT_SetEnumString, "TriggerMode")) <
+            @test at((:AT_SetEnumString, "TriggerMode")) < at((:AT_SetFloat, "ExposureTime")) < at((:AT_SetInt, "AOIWidth")) <
                   at((:AT_SetEnumString, "CycleMode")) < at((:AT_SetInt, "FrameCount")) <
                   at((:AT_GetInt, "ImageSizeBytes")) < at((:AT_Flush, "")) < at((:AT_QueueBuffer, "")) <
                   at((:AT_Command, "AcquisitionStart")) < at((:AT_WaitBuffer, ""))
@@ -663,6 +663,8 @@ sdk_method(f, T) = which(f, Tuple{T}).sig.parameters[2] === T
             @test camera.phase === :idle && running_invariant(camera)
             @test violations(fake) == String[]
             @test queued_count(fake.cameras[1]) == 0 && !fake.cameras[1].acquiring
+            # a stop that failed leaves a Zyla refusing the next start until it is stopped: the caller's `abort` does it
+            k > arrived && abort(camera)
             @test capture(camera) == expected_frame(1, 1, 40, 60)       # startable again
             @test isempty(camera.buffers)
             @test violations(fake) == String[]
@@ -994,7 +996,9 @@ sdk_method(f, T) = which(f, Tuple{T}).sig.parameters[2] === T
             abort(camera)
             @test camera.phase === :idle && violations(fake) == String[]
             # a library that refuses the stop of a finished acquisition: the frame was read, the stop failed, so it throws
+            # (the Zyla does not: it still counts the finished cycle as acquiring and accepts the stop)
             camera, fake = opened()
+            fake.cameras[1].needs_stop = false
             fake.cameras[1].idle_stop_code = 5
             err = try capture(camera) catch e e end
             @test err isa AS.AndorSDK3Error && err.feature == "AcquisitionStop" && err.code == 5
@@ -1065,6 +1069,7 @@ sdk_method(f, T) = which(f, Tuple{T}).sig.parameters[2] === T
             n = length(calls(fake))
             @test AS.stop_if_current!(camera, camera.acquisition_id - 1) === nothing     # a stale identity: no call
             @test length(calls(fake)) == n
+            fake.cameras[1].idle_stop_code = 0                                          # (a Zyla refuses a stop when idle)
             AS.stop_if_current!(camera, camera.acquisition_id)                          # the current one: the stop
             @test [c.name for c in calls(fake)[n+1:end]] == [:AT_Command, :AT_Flush]
             # a closed camera is not touched by a stop, whatever asks for it
@@ -1074,6 +1079,78 @@ sdk_method(f, T) = which(f, Tuple{T}).sig.parameters[2] === T
             @test length(calls(fake)) == n && camera.phase === :closed && !camera.is_running
             @test violations(fake) == String[]
         end
+    end
+
+    @testset "External Exposure: the pulse sets the exposure, so none is sent" begin
+        # found with a USB 3 Zyla, SDK3 3.15.30175: ExposureTime is not writable in this mode (AT_SetFloat answers 5)
+        sent_exposure(fake, n = 0) = count(c -> c.name === :AT_SetFloat && c.feature == "ExposureTime", calls(fake)[n+1:end])
+        camera, fake = opened(trigger_mode = AS.EXTERNAL_EXPOSURE, frame_timeout_s = 5.0)
+        @test fake.cameras[1].features["TriggerMode"].value == "External Exposure"
+        n = length(calls(fake))
+        for _ in 1:2
+            @test capture(camera) == expected_frame(1, 1, 40, 60)
+            @test camera.phase === :idle
+        end
+        @test sent_exposure(fake, n) == 0
+        @test camera.exposure_time_actual == 0.01                       # still read back
+        @test violations(fake) == String[]
+        # the trigger mode goes first, so a camera that is already in the mode leaves it before an exposure is sent
+        for mode in (AS.INTERNAL, AS.EXTERNAL_EXPOSURE)
+            fake = FakeAtCore(zyla_camera())
+            fake.cameras[1].features["TriggerMode"].value = "External Exposure"
+            camera = AndorSDK3Camera(serial = "TEST-0001", sdk = fake, trigger_mode = mode, frame_timeout_s = 5.0)
+            initialize(camera)
+            @test fake.cameras[1].features["TriggerMode"].value == AS.TRIGGER_MODE_STRINGS[mode]
+            @test sent_exposure(fake) == (mode === AS.INTERNAL ? 1 : 0)
+            @test capture(camera) == expected_frame(1, 1, 40, 60)
+            @test violations(fake) == String[]
+        end
+        # setexposuretime! says why it cannot, with no library call
+        camera, fake = opened(trigger_mode = AS.EXTERNAL_EXPOSURE)
+        n = length(calls(fake))
+        err = try setexposuretime!(camera) catch e e end
+        @test err isa ErrorException && occursin("comes from the trigger pulse", err.msg)
+        @test length(calls(fake)) == n && violations(fake) == String[]
+        # leaving the mode, the exposure is sent again
+        camera.trigger_mode = AS.INTERNAL
+        settriggermode!(camera)
+        camera.exposure_time = 0.02
+        setexposuretime!(camera)
+        @test camera.exposure_time_actual == 0.02 && violations(fake) == String[]
+    end
+
+    @testset "The Zyla profile answers as the real camera did; the simulated profile keeps the old answers" begin
+        # found with a USB 3 Zyla, SDK3 3.15.30175
+        camera, fake = opened()
+        h = camera.handle
+        cam = fake.cameras[1]
+        @test AS.AT_Command(fake, h, "AcquisitionStop") == 5                 # idle: refused
+        cam.features["TriggerMode"].value = "External Exposure"
+        @test AS.AT_SetFloat(fake, h, "ExposureTime", 0.02) == 5             # not writable in External Exposure
+        @test length(violations(fake)) == 1
+        cam.features["TriggerMode"].value = "Internal"
+        empty!(fake.violations)
+        capture(camera)
+        @test AS.AT_Command(fake, h, "AcquisitionStart") == 0
+        out = Ref(Cint(0))
+        cam.acquiring = false                                                # a fixed cycle ends by itself ...
+        @test AS.AT_GetBool(fake, h, "CameraAcquiring", out) == 0 && out[] == 1     # ... and still reads acquiring
+        empty!(fake.violations)
+        @test AS.AT_Command(fake, h, "AcquisitionStart") == 5                # refused until the stop
+        @test AS.AT_Command(fake, h, "AcquisitionStop") == 0
+        @test AS.AT_GetBool(fake, h, "CameraAcquiring", out) == 0 && out[] == 0
+        # the simulated camera: stop on idle succeeds, nothing stays acquiring, a second start succeeds
+        fake = FakeAtCore(simcam_camera())
+        camera = AndorSDK3Camera(serial = "SIM-0001", sdk = fake)
+        initialize(camera)
+        h = camera.handle
+        @test AS.AT_Command(fake, h, "AcquisitionStop") == 0
+        @test AS.AT_SetEnumString(fake, h, "TriggerMode", "External Exposure") == 0
+        @test AS.AT_SetFloat(fake, h, "ExposureTime", 0.02) == 0
+        @test capture(camera) isa Matrix{UInt16}
+        @test AS.AT_GetBool(fake, h, "CameraAcquiring", out) == 0 && out[] == 0
+        @test capture(camera) isa Matrix{UInt16}
+        @test violations(fake) == String[]
     end
 
     @testset "a trigger mode that did not take" begin
@@ -1364,8 +1441,8 @@ sdk_method(f, T) = which(f, Tuple{T}).sig.parameters[2] === T
     @testset "What the camera reports is read after the last setting" begin
         fake = FakeAtCore(zyla_camera())
         cam = fake.cameras[1]
-        # the exposure the camera will use changes when the trigger mode is sent (the sensor's timing is coupled)
-        fake.hook = c -> (c.name === :AT_SetEnumString && c.feature == "TriggerMode" && (cam.features["ExposureTime"].value = 0.0123))
+        # the exposure the camera will use changes when the region is sent, the last setting (the sensor's timing is coupled)
+        fake.hook = c -> (c.name === :AT_SetInt && c.feature == "AOITop" && (cam.features["ExposureTime"].value = 0.0123))
         camera = AndorSDK3Camera(serial = "TEST-0001", sdk = fake)
         initialize(camera)
         @test camera.exposure_time == 0.01 && camera.exposure_time_actual == 0.0123
