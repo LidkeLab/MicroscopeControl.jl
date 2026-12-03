@@ -44,8 +44,9 @@ default is the unversioned `libatcore.so`, found through the loader's path (Ando
 `initialize`, which opens the camera whose `SerialNumber` equals `serial` (never
 the one at an index, which can be one of Andor's simulated cameras) and throws, listing every camera it found, when
 none does. `initialize` on an open camera throws. `shutdown` stops any acquisition,
-closes the camera and gives back its count of the library; the last holder finalizes the library, so several cameras
-and `AndorSDK3.list_cameras` can share one process.
+closes the camera. The library is initialized once per process, at the first `initialize` or `AndorSDK3.list_cameras`,
+and finalized once at exit, never by `shutdown` (a second initialization in one process hangs on the real library), so
+several cameras and `AndorSDK3.list_cameras` can share one process and a camera can be initialized again.
 
 # What a caller sets
 - `exposure_time::Float64`: seconds; `roi::CameraROI`: sensor pixels with origin 1 (`x_start`, `y_start`, `width`,
@@ -142,7 +143,6 @@ mutable struct AndorSDK3Camera <: Camera
     pending::Vector{Matrix{UInt16}}         # frames read (by `getlastframe`) and not yet delivered, oldest first
     frame_deadline_s::Float64               # seconds each next frame is given, fixed at the start
     software_trigger::Bool                  # the camera has a `SoftwareTrigger` command, read at `initialize`
-    library_held::Bool                      # this camera holds a count of the library
     lock::ReentrantLock                     # every library call on this camera is made under it
 
     function AndorSDK3Camera(; serial::AbstractString,
@@ -181,7 +181,7 @@ mutable struct AndorSDK3Camera <: Camera
                    CameraFormat(0, 0, 0.0, NaN, "SCMOS"), Dict{String,String}(), Dict{String,Pair{String,Any}}(),
                    NaN, NaN, NaN, "", FrameLayout(0, 0, 0, 0, ""),
                    AT_HANDLE_UNINITIALISED, :closed, false, 0, Vector{UInt8}[], Set{Ptr{UInt8}}(),
-                   SINGLE_FRAME, 0, 0, 0, 0, Matrix{UInt16}[], 0.0, false, false,
+                   SINGLE_FRAME, 0, 0, 0, 0, Matrix{UInt16}[], 0.0, false,
                    ReentrantLock())
     end
 end

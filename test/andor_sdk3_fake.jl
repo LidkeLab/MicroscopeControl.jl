@@ -16,12 +16,20 @@
 # `simcam_camera`, with only the features of the Simcam Feature Reference, which lacks `AOIStride`, `ReadoutTime`,
 # `TemperatureStatus`, `SimplePreAmpGainControl`, `FirmwareVersion`, `InterfaceType`, `AccumulateCount`,
 # `MetadataEnable`, `VerticallyCentreAOI` and the `SoftwareTrigger` command.
+# The Zyla profile answers as a real one did (USB 3 Zyla, SDK3 3.15.30175): `ExposureTime` is not writable while
+# `TriggerMode` is "External Exposure"; `AcquisitionStop` on an idle camera answers 5 (`idle_stop_code = 5`); and after a
+# fixed cycle ends by itself `CameraAcquiring` stays true and `AcquisitionStart` answers 5 until `AcquisitionStop`
+# (`needs_stop = true`). The Simcam profile keeps the old answers: the stop on an idle camera succeeds, `CameraAcquiring`
+# reads false after the cycle, and a second start succeeds. Both are knobs a test can set.
 #
 # It records every call in order (`calls`), and reports as `violations` the things a correct driver never does: a
-# call before the library is initialised or after it is finalised, a call on a handle that is not open, a buffer
-# queued twice without coming back, a close with buffers still queued, a finalise with a handle open, a set while
-# acquiring of a feature that is not writable then, a blocking wait, a camera opened twice, and a buffer the library
-# refuses (misaligned, code 16; wrong size, code 15). Every test asserts `violations(fake)` is what it expects.
+# call before the library is initialised or after it is finalised, an `AT_InitialiseLibrary` after an
+# `AT_FinaliseLibrary` (on the real library the second initialisation in one process never returns, found with a USB 3
+# Zyla on Linux, SDK3 3.15.30175; a test cannot hang, so the fake records it as a fault), a call on a handle that is
+# not open, a buffer queued twice without coming back, a close with buffers still queued, a finalise with a handle
+# open, a set while acquiring of a feature that is not writable then, a blocking wait, a camera opened twice, and a
+# buffer the library refuses (misaligned, code 16; wrong size, code 15). Every test asserts `violations(fake)` is what
+# it expects.
 #
 # It can inject any return code for any call (optionally only for one feature or one call number, once or
 # always), an exception from inside any call, a hook run before
@@ -195,8 +203,10 @@ function zyla_camera(; serial = "TEST-0001", width = 60, height = 40, granularit
         "AcquisitionStop" => feature_command(),
         "SoftwareTrigger" => feature_command(),
     )
+    # as the real camera answers (found with a USB 3 Zyla, SDK3 3.15.30175): AcquisitionStop on an idle camera is
+    # refused (5), and a finished fixed cycle leaves CameraAcquiring true and AcquisitionStart refused until the stop
     return FakeCamera(:zyla, features, false, 0, false, [], [], 0, 0, granularity, 0, false, false, UInt8[],
-                      0, false, false, 0, 0, 0, 0, false, 0)
+                      5, true, false, 0, 0, 0, 0, false, 0)
 end
 
 # A camera of the Simcam profile: only the features of Andor's Simcam Feature Reference, no row padding.
@@ -247,10 +257,19 @@ end
 image_size(c::FakeCamera) = c.size_override > 0 ? c.size_override :
     row_stride(c) * fval(c, "AOIHeight") + (haskey(c.features, "MetadataEnable") && fval(c, "MetadataEnable") ? 32 : 0)
 
+# The camera is still acquiring, as far as it says, after a fixed cycle that ended by itself, until it is stopped (a
+# camera with `needs_stop`; the simulated profile has none).
+acquiring_flag(c::FakeCamera) = c.acquiring || (c.needs_stop && c.armed)
+
+# A Zyla does not write `ExposureTime` while `TriggerMode` is "External Exposure": the pulse sets the exposure (found
+# with a USB 3 Zyla, SDK3 3.15.30175: AT_SetFloat answers 5). The simulated profile has no such rule.
+exposure_from_trigger(c::FakeCamera, key::AbstractString) =
+    c.profile === :zyla && key == "ExposureTime" && fval(c, "TriggerMode") == "External Exposure"
+
 function current_value(c::FakeCamera, name::String)
     name == "ImageSizeBytes" && return image_size(c)
     name == "AOIStride" && return row_stride(c)
-    name == "CameraAcquiring" && return c.acquiring
+    name == "CameraAcquiring" && return acquiring_flag(c)
     return fval(c, name)
 end
 
@@ -393,6 +412,10 @@ function lookup(f::FakeAtCore, name::Symbol, handle, feature, kinds::Tuple; writ
             push!(f.violations, "$name set $feature while acquiring, when it is not writable")
             return (Cint(5), nothing, nothing)                                  # AT_ERR_NOTWRITABLE
         end
+        if who !== :system && exposure_from_trigger(who, key)
+            push!(f.violations, "$name set $feature while TriggerMode is External Exposure, when it is not writable")
+            return (Cint(5), nothing, nothing)
+        end
     end
     return (Cint(0), who, feat)
 end
@@ -419,6 +442,8 @@ function AS.AT_InitialiseLibrary(f::FakeAtCore)
     code = enter!(f, :AT_InitialiseLibrary)
     code === nothing || return code
     f.initialised && push!(f.violations, "AT_InitialiseLibrary called while the library is already initialised")
+    any(c -> c.name === :AT_FinaliseLibrary, f.calls) &&
+        push!(f.violations, "AT_InitialiseLibrary called after AT_FinaliseLibrary (the real library hangs here)")
     f.initialised = true
     return leave!(f, :AT_InitialiseLibrary)
 end
@@ -438,6 +463,8 @@ function AS.AT_Open(f::FakeAtCore, index::Integer, handle::Ref{Cint})
     c = f.cameras[index+1]
     c.open_code != 0 && return Cint(c.open_code)
     if c.open
+        # the real library opens it again and returns a new handle (USB 3 Zyla, SDK3 3.15.30175); the driver never
+        # does, so the fake records it as a fault
         push!(f.violations, "AT_Open called on index $index, which this process already holds")
         return Cint(38)                                                         # AT_ERR_DEVICEINUSE
     end
@@ -482,7 +509,8 @@ function bool_query(f::FakeAtCore, name::Symbol, handle, feature, out::Ref{Cint}
     feat = table[key]
     out[] = what === :implemented ? 1 :
             what === :readable ? Cint(feat.kind != :command) :
-            Cint(!feat.readonly && !(who !== :system && who.acquiring && feat.locked) && !rate_taken(who, key))
+            Cint(!feat.readonly && !(who !== :system && who.acquiring && feat.locked) && !rate_taken(who, key) &&
+                 !(who !== :system && exposure_from_trigger(who, key)))
     return Cint(0)
 end
 AS.AT_IsImplemented(f::FakeAtCore, h::Integer, feature::AbstractString, out::Ref{Cint}) =
@@ -636,9 +664,10 @@ function AS.AT_Command(f::FakeAtCore, h::Integer, feature::AbstractString)
         who.polls = 0
     elseif feature == "AcquisitionStop"
         was_acquiring = who.acquiring
+        was_armed = who.armed
         who.acquiring = false
         who.armed = false
-        was_acquiring || return Cint(who.idle_stop_code)
+        was_acquiring || (who.needs_stop && was_armed) || return Cint(who.idle_stop_code)
     end
     return Cint(0)
 end
