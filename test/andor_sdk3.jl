@@ -664,6 +664,10 @@ sdk_method(f, T) = which(f, Tuple{T}).sig.parameters[2] === T
                 # the frame was read and only its stop failed: that failure is thrown, and the frame is not returned
                 @test err isa AS.AndorSDK3Error && err.name == "AT_ERR_CONNECTION"
             end
+            if k == arrived + 1
+                # the AcquisitionStop failed: the flush still followed, and once it succeeded the buffer was let go
+                @test calls(fake)[end].name === :AT_Flush && isempty(camera.buffers)
+            end
             @test camera.phase === :idle && running_invariant(camera)
             @test violations(fake) == String[]
             @test queued_count(fake.cameras[1]) == 0 && !fake.cameras[1].acquiring
@@ -1096,7 +1100,7 @@ sdk_method(f, T) = which(f, Tuple{T}).sig.parameters[2] === T
 
     @testset "The stop: AcquisitionStop, then the flush" begin
 
-        @testset "a stop on a camera that is not acquiring: the library may answer either way" begin
+        @testset "each finished cycle is stopped, and an abort on the idle camera after them sends no stop" begin
             camera, fake = opened()
             for _ in 1:3                                       # each cycle ends by itself, and the stop follows
                 @test capture(camera) == expected_frame(1, 1, 40, 60)
@@ -1104,15 +1108,6 @@ sdk_method(f, T) = which(f, Tuple{T}).sig.parameters[2] === T
             end
             abort(camera)
             @test camera.phase === :idle && violations(fake) == String[]
-            # a library that refuses the stop of a finished acquisition: the frame was read, the stop failed, so it throws
-            # (the Zyla does not: it still counts the finished cycle as acquiring and accepts the stop)
-            camera, fake = opened()
-            fake.cameras[1].needs_stop = false
-            fake.cameras[1].idle_stop_code = 5
-            err = try capture(camera) catch e e end
-            @test err isa AS.AndorSDK3Error && err.feature == "AcquisitionStop" && err.code == 5
-            @test camera.phase === :idle && isempty(camera.buffers) && queued_count(fake.cameras[1]) == 0
-            @test violations(fake) == String[]
         end
 
         @testset "a library that wants a finished acquisition stopped before the next start" begin
@@ -1285,7 +1280,7 @@ sdk_method(f, T) = which(f, Tuple{T}).sig.parameters[2] === T
 
     @testset "The Zyla profile answers as the real camera did; the simulated profile keeps the old answers" begin
         # found with a USB 3 Zyla, SDK3 3.15.30175
-        camera, fake = opened()
+        camera, fake = opened(fake = first_poll(zyla_camera()))
         h = camera.handle
         cam = fake.cameras[1]
         @test AS.AT_Command(fake, h, "AcquisitionStop") == 5                 # idle: refused
@@ -1304,15 +1299,28 @@ sdk_method(f, T) = which(f, Tuple{T}).sig.parameters[2] === T
         @test AS.AT_Command(fake, h, "AcquisitionStop") == 0
         @test AS.AT_GetBool(fake, h, "CameraAcquiring", out) == 0 && out[] == 0
         # the simulated camera: stop on idle succeeds, nothing stays acquiring, a second start succeeds
-        fake = FakeAtCore(simcam_camera())
+        fake = first_poll(simcam_camera())
         camera = AndorSDK3Camera(serial = "SIM-0001", sdk = fake)
         initialize(camera)
         h = camera.handle
+        cam = fake.cameras[1]
         @test AS.AT_Command(fake, h, "AcquisitionStop") == 0
         @test AS.AT_SetEnumString(fake, h, "TriggerMode", "External Exposure") == 0
         @test AS.AT_SetFloat(fake, h, "ExposureTime", 0.02) == 0
+        @test AS.AT_SetEnumString(fake, h, "TriggerMode", "Internal") == 0
+        # by the raw calls: a start, its one frame delivered, and a second start with no stop between
+        size = AS.get_int(fake, h, "ImageSizeBytes")
+        buffer = Vector{UInt8}(undef, size)
+        GC.@preserve buffer begin
+            @test AS.AT_QueueBuffer(fake, h, pointer(buffer), size) == 0
+            @test AS.AT_Command(fake, h, "AcquisitionStart") == 0
+            deliver!(cam)
+            @test !cam.acquiring && length(cam.output) == 1
+            @test AS.AT_GetBool(fake, h, "CameraAcquiring", out) == 0 && out[] == 0
+            @test AS.AT_Command(fake, h, "AcquisitionStart") == 0
+            @test AS.AT_Command(fake, h, "AcquisitionStop") == 0 && AS.AT_Flush(fake, h) == 0
+        end
         @test capture(camera) isa Matrix{UInt16}
-        @test AS.AT_GetBool(fake, h, "CameraAcquiring", out) == 0 && out[] == 0
         @test capture(camera) isa Matrix{UInt16}
         @test violations(fake) == String[]
     end
