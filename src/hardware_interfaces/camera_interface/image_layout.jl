@@ -22,3 +22,23 @@ function rowmajor_to_yx(buf::AbstractVector, width::Integer, height::Integer; st
     rows = reshape(view(buf, 1:stride*height), Int(stride), Int(height))   # [x, y], padding included
     return permutedims(view(rows, 1:Int(width), :))
 end
+
+"""
+    rowmajor_to_yx!(dest::AbstractMatrix, buf::AbstractVector, width::Integer, height::Integer; stride::Integer = width)
+
+[`rowmajor_to_yx`](@ref MicroscopeControl.HardwareInterfaces.CameraInterface.rowmajor_to_yx), written into `dest`
+instead of a new array: `dest` must be `(height, width)`, and may be a frame of a stack (`view(stack, :, :, i)`), so a
+driver that fills a stack copies each frame once. Returns `dest`. Throws `DimensionMismatch` for a `dest` of another
+size, and `ArgumentError` as `rowmajor_to_yx` does.
+"""
+function rowmajor_to_yx!(dest::AbstractMatrix, buf::AbstractVector, width::Integer, height::Integer;
+                         stride::Integer = width)
+    size(dest) == (height, width) ||
+        throw(DimensionMismatch("the destination is $(size(dest)); a frame of $height rows of $width is ($height, $width)"))
+    stride >= width ||
+        throw(ArgumentError("stride ($stride) is less than width ($width)"))
+    length(buf) >= stride * height ||
+        throw(ArgumentError("buffer of $(length(buf)) elements is too short for $height rows of stride $stride"))
+    rows = reshape(view(buf, 1:stride*height), Int(stride), Int(height))   # [x, y], padding included
+    return permutedims!(dest, view(rows, 1:Int(width), :), (2, 1))
+end

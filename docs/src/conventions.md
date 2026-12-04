@@ -46,4 +46,5 @@ recognizes the missing attribute and converts data and maps together, once, at l
 
 ```@docs
 MicroscopeControl.HardwareInterfaces.CameraInterface.rowmajor_to_yx
+MicroscopeControl.HardwareInterfaces.CameraInterface.rowmajor_to_yx!
 ```
