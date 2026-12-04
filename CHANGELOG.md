@@ -31,57 +31,60 @@ source, not observed. Hardware checks are owed at each instrument's repin.
   `settriggermode!`, `export_state`, the shared control panel, and the module functions `AndorSDK3.list_cameras`,
   `AndorSDK3.sensor_temperature`, `AndorSDK3.getfeature` and `AndorSDK3.setfeature!` (not exported). Camera settings
   beyond these are an ordered list of `features` (`"Name" => value`) sent at `initialize` and read back; the features
-  the driver sets itself (the area of interest and binning, exposure, trigger and cycle settings) are refused there
-  and in `setfeature!`. Every start sends every setting, the trigger mode first, except that in `EXTERNAL_EXPOSURE` no
-  exposure is sent: the trigger pulse sets it and the camera does not write `ExposureTime` then, so
-  `setexposuretime!` throws while `trigger_mode` asks for that mode or the camera is still in it. The request
-  (`exposure_time`) and the report (`exposure_time_actual`, read after the last setting, with `readout_time_s` and
-  `pixel_encoding`, also after each `setfeature!`) are separate fields; in External Exposure the report is the value
-  the camera gives, not the width of the pulse. `initialize` and `capture` each read
-  the trigger mode once and send the exposure, or not, by it. `capture` reads the exposure, region, trigger mode and timeout once at its start and
-  checks and sends that one set. A model that has `AOIBinning` and not `AOIHBin`/`AOIVBin` (Neo) is set to `1x1` at
-  `initialize`. A frame is `(height, width)`, `[y, x]`, converted once with `rowmajor_to_yx`, the camera's row padding
-  dropped (an image larger than its rows, padded at the end, decodes from the rows); `Mono16`, `Mono12` and `Mono12Packed` are decoded, any other
-  encoding throws. The driver starts no task and polls for a frame with a timeout of zero and `sleep`, releasing the
-  camera's lock between polls (so `abort` from another task runs while `capture` waits), with a deadline fixed before
-  the start (`AT_Command`, the start and the stop, still blocks until the camera has done it). After the frame is read,
-  and after any failure or the deadline, the acquisition is stopped (`AcquisitionStop`, then `AT_Flush`, as Andor's
-  own examples do); a failure of that stop is thrown, except that after another failure it does not replace the first
-  error. The library is initialized once per process, at the first `initialize` or `list_cameras`
-  (`AT_InitialiseLibrary`; a first one that failed is tried again at the next use), and is not finalized while the
-  process runs: on the real library an initialization after a finalize never returned. An `atexit` hook finalizes it
-  (`AT_FinaliseLibrary`) if no camera is open at exit; with one open the library is left up, so a later exit hook that
-  shuts the camera down still works. After that finalize, `initialize` and `list_cameras` throw, with no library call.
-  The indexes this process has open are recorded under one lock, so a listing or a
-  serial search never opens an index that a camera in the process holds. `shutdown` attempts the close even when the
-  stop failed, throws the first failure, and leaves the camera `:closed` when the close succeeded; when the close
-  failed the camera keeps its handle and its record of the open index and stays open, so a second `shutdown` retries
-  the close. `abort` sends `AcquisitionStop` and then `AT_Flush`, on an idle camera too. Every stop follows one rule: a
-  stop the camera answers with `AT_ERR_NOTWRITABLE` (5), after which `CameraAcquiring` reads false, counts as stopped
-  (an idle Zyla answers so); any other failure throws. Every buffer queued to the library is held by one process-wide
-  root from its queuing until an `AT_Flush` or `AT_Close` of its handle succeeds, so the library cannot write into
-  freed memory even when the camera is dropped. `shutdown` from
-  another task while `capture` waits makes `capture` throw without touching the closed camera. The driver checks
-  every library return code and cleans up with ordinary `try`/`finally`; it enforces no safety of its own: a Ctrl-C
-  may leave the camera in any state, and stopping it is left to the system around the package. The library is
+  the driver sets itself (the area of interest and binning, exposure, trigger and cycle settings) are refused there and
+  in `setfeature!`. Every `capture` sends again the trigger mode first, then the exposure, the region of interest and a
+  fixed cycle of one frame (`features` are sent only at `initialize`), except that in `EXTERNAL_EXPOSURE` no exposure is
+  sent: the trigger pulse sets it and the camera does not write `ExposureTime` then, so `setexposuretime!` throws while
+  `trigger_mode` asks for that mode or the camera is still in it. The request (`exposure_time`) and the report
+  (`exposure_time_actual`, read after the last setting, with `readout_time_s` and `pixel_encoding`, also after each
+  `setfeature!`) are separate fields; in External Exposure the report is the value the camera gives, not the width of
+  the pulse. `initialize` and `capture` each read the trigger mode once and send the exposure, or not, by it. `capture`
+  reads the exposure, region, trigger mode and frame timeout once at its start and checks them. The first three are
+  sent as above; the timeout only bounds the driver's own polling and is not sent to the camera. A model that has
+  `AOIBinning` and not `AOIHBin`/`AOIVBin` (Neo) is set to `1x1` at `initialize`. A frame is `(height, width)`, indexed
+  `[y, x]`, converted once with `rowmajor_to_yx`, the camera's row padding dropped (an image larger than its rows,
+  padded at the end, decodes from the rows); `Mono16`, `Mono12` and `Mono12Packed` are decoded, any other encoding
+  throws. The driver starts no task and polls for a frame with a timeout of zero and `sleep`, releasing the camera's
+  lock between polls (so `abort` from another task runs while `capture` waits), with a deadline fixed before the start
+  (`AT_Command`, the start and the stop, still blocks until the camera has done it). After the frame is read, and after
+  any failure or the deadline, the acquisition is stopped (`AcquisitionStop`, then `AT_Flush`, as Andor's own examples
+  do); a failure of that stop is thrown, except that after another failure it does not replace the first error. The
+  library is initialized once per process, at the first `initialize` or `list_cameras` (`AT_InitialiseLibrary`; a
+  first one that failed is tried again at the next use), and is not finalized while the process runs: on the real
+  library an initialization after a finalize never returned. An `atexit` hook finalizes it (`AT_FinaliseLibrary`) if no
+  camera is open at exit; with one open the library is left up, so a later exit hook that shuts the camera down still
+  works. After that finalize, `initialize` and `list_cameras` throw, with no library call. The indexes this process has
+  open are recorded under one lock, so a listing or a serial search never opens an index that a camera in the process
+  holds. `shutdown` attempts the close even when the stop failed, throws the first failure, and leaves the camera
+  `:closed` when the close succeeded; when the close failed the camera keeps its handle and its record of the open
+  index and stays open, so a second `shutdown` retries the close. `abort` sends `AcquisitionStop` and then `AT_Flush`,
+  on an idle camera too. Every stop follows one rule: a stop the camera answers with `AT_ERR_NOTWRITABLE` (5), after
+  which `CameraAcquiring` reads false, counts as stopped (an idle Zyla answers so); any other failure throws. Every
+  buffer queued to the library is held by one process-wide root from its queuing until an `AT_Flush` or `AT_Close` of
+  its handle succeeds, so the library cannot write into freed memory even when the camera is dropped. `shutdown` from
+  another task while `capture` waits makes `capture` throw without touching the closed camera. The driver checks every
+  library return code and cleans up with ordinary `try`/`finally`; it enforces no safety of its own: a Ctrl-C may leave
+  the camera in any state, and stopping it is left to the system around the package. The library is
   `Libraries.libatcore`, overridden by `MICROSCOPECONTROL_LIBATCORE` (default: `libatcore.so` on Linux,
-  `C:\Program Files\Andor SDK3\atcore.dll` on Windows); a 32-bit Julia is refused. On Linux every operation that may open an
-  index first checks Andor's scratch files in `/tmp` (names beginning `atdebug`, `atdev`, `patternout` or
+  `C:\Program Files\Andor SDK3\atcore.dll` on Windows); a 32-bit Julia is refused. On Linux every operation that may
+  open an index first checks Andor's scratch files in `/tmp` (names beginning `atdebug`, `atdev`, `patternout` or
   `andor_pat_temp_`): SDK3 3.15.30175 crashes the process inside `AT_Open` when one belongs to another account
   (`fs.protected_regular=2`), so the driver throws, naming each file and its owner, instead. Tested against a
-  recording fake of `atcore` (`test/andor_sdk3_fake.jl`); how the driver initializes and finalizes the library, and
-  what it sends in External Exposure, follow how a real Zyla answered. A hardware check is owed at the instrument's
-  repin.
+  recording fake of `atcore` (`test/andor_sdk3_fake.jl`); the library is initialized once because a real Zyla hung on
+  an initialization after a finalize, no exposure is sent in External Exposure because it refused one, and the rule to
+  finalize at exit only with no camera open was set in review, not by the camera. A hardware check is owed at the
+  instrument's repin.
 - **`AndorSDK3Camera` sequences, streaming and live view**: `sequence`, `getdata(camera)`, `getdata(camera, n)`, `live`
   and `getlastframe` replace the four methods that threw. `sequence` sets a fixed cycle of `sequence_length` frames and,
   with the internal trigger and a camera that says `FrameRate` is writable, the new `frame_rate` keyword (default
   `nothing`: the fastest rate the camera reports; a request outside its range throws `ArgumentError` before the rate is
   sent, the settings before it having been sent); the rate the camera reports is read into `frame_rate_actual` at every
-  start and setting, and `export_state` gains `frame_rate_requested` (`NaN` when not set) and `frame_rate_actual`. The driver queues a ring of `min(N, max(8, ceil(frame_rate_actual / 2)))`
-  buffers and queues each again as it is read, so a sequence of any length arrives in order from a ring of fixed size,
-  every frame once. `getdata(camera, n)` is a second method of the existing `getdata`, with no new interface function: it
-  returns the next `n` frames and leaves the sequence running, which is how a scan reads a long sequence in bundles;
-  `getdata(camera)` returns every frame not yet delivered. When the driver takes the sequence's last frame from the
+  start and setting, and `export_state` gains `frame_rate_requested` (`NaN` when not set) and `frame_rate_actual`. The
+  driver queues a ring of `min(N, max(8, ceil(frame_rate_actual / 2)))` buffers and queues each again as it is read,
+  so a sequence of any length arrives in order from a ring of fixed size, every frame once. `getdata(camera, n)` is a
+  second method of the existing `getdata`, with no new interface function: it returns the next `n` frames and leaves
+  the sequence running, which is how a scan reads a long sequence in bundles; `getdata(camera)` returns every frame not
+  yet delivered. When the driver takes the sequence's last frame from the
   library, by whichever call, it stops the acquisition and `is_running` becomes false; the frames not yet delivered stay
   readable with `getdata` until the next start, `abort` or `shutdown`, and a stop that fails there throws from the call
   that read the last frame, without its frames. Each frame is given its deadline from the last frame, not from the
