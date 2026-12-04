@@ -43,7 +43,8 @@
 # each call and one run after the effect of AT_InitialiseLibrary, AT_FinaliseLibrary, AT_Open and AT_Close (where a test runs
 # another task between a call's effect and its return), a camera that never delivers, an address that was never
 # queued, a known address returned a second time after it came back (`duplicate_after`), a buffer returned shorter
-# than it was queued, a row length that does not fit the width, a
+# than it was queued, a row length that does not fit the width, a feature that is implemented and not readable
+# (`unreadable`: `AT_IsReadable` answers false and a read of its value answers 4, `AT_ERR_NOTREADABLE`), a
 # camera that answers `AcquisitionStop` with an error when it is not acquiring (`idle_stop_code`), a camera that
 # refuses `AcquisitionStart` until the finished acquisition was stopped (`needs_stop`), a camera memory of any size
 # (`memory_frames`) and what an overflow of it leaves behind (`overflow_leaves_armed`), and another program holding a
@@ -110,12 +111,14 @@ mutable struct FakeCamera
     duplicate_after::Int                      # nonzero: after this many buffers returned, the last comes back once more
     returned::Int                             # buffers AT_WaitBuffer has returned since the start
     last_returned::Tuple{Ptr{UInt8},Int}      # the last of them
+    unreadable::Vector{String}                # features implemented and not readable now
 end
 
 # A camera with the fake's defaults for everything a test sets afterwards.
 new_camera(profile, features; granularity, idle_stop_code, needs_stop) =
     FakeCamera(profile, features, false, 0, false, [], [], 0, 0, granularity, 0, false, false, UInt8[],
-               idle_stop_code, needs_stop, false, 0, 0, 0, Int[], 32, true, false, 0, 0, 0, (Ptr{UInt8}(0), 0))
+               idle_stop_code, needs_stop, false, 0, 0, 0, Int[], 32, true, false, 0, 0, 0, (Ptr{UInt8}(0), 0),
+               String[])
 
 struct Call
     n::Int
@@ -431,8 +434,9 @@ end
 rate_taken(who, key) = who !== :system && key == "FrameRate" && haskey(who.features, "TriggerMode") &&
                        fval(who, "TriggerMode") in ("External", "External Exposure")
 
-# Find a feature for a call that reads or writes it. Returns `(code, owner, feature)`.
-function lookup(f::FakeAtCore, name::Symbol, handle, feature, kinds::Tuple; write = false)
+# Find a feature for a call that reads or writes it (`value`: a read of its value, refused when it is not readable).
+# Returns `(code, owner, feature)`.
+function lookup(f::FakeAtCore, name::Symbol, handle, feature, kinds::Tuple; write = false, value = false)
     code = enter!(f, name, handle, feature)
     code === nothing || return (code, nothing, nothing)
     who = owner(f, name, handle)
@@ -442,6 +446,7 @@ function lookup(f::FakeAtCore, name::Symbol, handle, feature, kinds::Tuple; writ
     key === nothing && return (Cint(2), nothing, nothing)                      # AT_ERR_NOTIMPLEMENTED
     feat = table[key]
     feat.kind in kinds || return (Cint(2), nothing, nothing)
+    value && who !== :system && key in who.unreadable && return (Cint(4), nothing, nothing)   # AT_ERR_NOTREADABLE
     if write
         feat.readonly && return (Cint(3), nothing, nothing)                     # AT_ERR_READONLY
         rate_taken(who, key) && return (Cint(5), nothing, nothing)              # AT_ERR_NOTWRITABLE
@@ -551,7 +556,7 @@ function bool_query(f::FakeAtCore, name::Symbol, handle, feature, out::Ref{Cint}
     key === nothing && (out[] = 0; return Cint(0))
     feat = table[key]
     out[] = what === :implemented ? 1 :
-            what === :readable ? Cint(feat.kind != :command) :
+            what === :readable ? Cint(feat.kind != :command && !(who !== :system && key in who.unreadable)) :
             Cint(!feat.readonly && !(who !== :system && who.acquiring && feat.locked) && !rate_taken(who, key) &&
                  !(who !== :system && exposure_from_trigger(who, key)))
     return Cint(0)
@@ -571,7 +576,7 @@ function AS.AT_SetInt(f::FakeAtCore, h::Integer, feature::AbstractString, value:
     return Cint(0)
 end
 function AS.AT_GetInt(f::FakeAtCore, h::Integer, feature::AbstractString, out::Ref{Int64})
-    code, who, feat = lookup(f, :AT_GetInt, h, feature, (:int,))
+    code, who, feat = lookup(f, :AT_GetInt, h, feature, (:int,); value = true)
     code == 0 || return code
     out[] = value_of(who, feat, feature)
     return Cint(0)
@@ -597,7 +602,7 @@ function AS.AT_SetFloat(f::FakeAtCore, h::Integer, feature::AbstractString, valu
     return Cint(0)
 end
 function AS.AT_GetFloat(f::FakeAtCore, h::Integer, feature::AbstractString, out::Ref{Float64})
-    code, who, feat = lookup(f, :AT_GetFloat, h, feature, (:float,))
+    code, who, feat = lookup(f, :AT_GetFloat, h, feature, (:float,); value = true)
     code == 0 || return code
     out[] = feat.value
     return Cint(0)
@@ -622,7 +627,7 @@ function AS.AT_SetBool(f::FakeAtCore, h::Integer, feature::AbstractString, value
     return Cint(0)
 end
 function AS.AT_GetBool(f::FakeAtCore, h::Integer, feature::AbstractString, out::Ref{Cint})
-    code, who, feat = lookup(f, :AT_GetBool, h, feature, (:bool,))
+    code, who, feat = lookup(f, :AT_GetBool, h, feature, (:bool,); value = true)
     code == 0 || return code
     out[] = value_of(who, feat, feature) ? 1 : 0
     return Cint(0)
@@ -636,7 +641,7 @@ function AS.AT_SetEnumString(f::FakeAtCore, h::Integer, feature::AbstractString,
     return Cint(0)
 end
 function AS.AT_GetEnumIndex(f::FakeAtCore, h::Integer, feature::AbstractString, out::Ref{Cint})
-    code, who, feat = lookup(f, :AT_GetEnumIndex, h, feature, (:enum,))
+    code, who, feat = lookup(f, :AT_GetEnumIndex, h, feature, (:enum,); value = true)
     code == 0 || return code
     out[] = findfirst(==(feat.value), feat.options) - 1
     return Cint(0)
@@ -667,7 +672,7 @@ function AS.AT_GetEnumStringByIndex(f::FakeAtCore, h::Integer, feature::Abstract
 end
 
 function AS.AT_GetString(f::FakeAtCore, h::Integer, feature::AbstractString, buffer::Vector{Cwchar_t}, length::Integer)
-    code, who, feat = lookup(f, :AT_GetString, h, feature, (:string,))
+    code, who, feat = lookup(f, :AT_GetString, h, feature, (:string,); value = true)
     code == 0 || return code
     return write_wide!(buffer, length, feat.value)
 end

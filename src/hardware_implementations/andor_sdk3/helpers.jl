@@ -53,9 +53,10 @@ scratch_dir(::SDK3Binding) = nothing
 scratch_dir(::AtCore) = Sys.islinux() ? "/tmp" : nothing
 current_uid(::SDK3Binding) = Sys.isunix() ? Int(ccall(:getuid, Cuint, ())) : -1
 # The clock a wait reads, in nanoseconds: monotonic, so a change of the wall clock cannot end or extend a wait. A
-# `UInt64` that wraps: elapsed time is the difference of two readings taken as unsigned numbers (`elapsed_s`).
+# `UInt64` that wraps: elapsed time is the difference of two readings taken as unsigned numbers (`elapsed_ns`), and a
+# deadline is compared with it in whole nanoseconds.
 clock_ns(::SDK3Binding) = time_ns()
-elapsed_s(now::Unsigned, since::Unsigned) = Float64(UInt64(now) - UInt64(since)) * 1e-9
+elapsed_ns(now::Unsigned, since::Unsigned) = UInt64(now) - UInt64(since)
 
 # `AT_EXP_CONV` is `WINAPI` (H3, atcore.h:18), which is stdcall on 32-bit Windows, and `@ccall` is cdecl there: every call
 # would leave the stack unbalanced.
@@ -202,8 +203,8 @@ end
 # Close the camera's own handle and forget it. Found with a USB 3 Zyla, SDK3 3.15.30175: a second `AT_Close` of a closed
 # handle answers 12 (AT_ERR_INVALIDHANDLE) and does not crash, and a second `AT_Open` of an index the process holds
 # succeeds and returns a new handle, so nothing stops it but the record kept here (`HELD`). A close that fails leaves the handle and the process's record of the open
-# index as they were, so a second `shutdown` retries the close and no listing opens that index meanwhile. The buffers
-# the library may have held leave the root only after a close that succeeded.
+# index as they were, so a second `shutdown` retries the close and no listing opens that index meanwhile. A close that
+# succeeded lets no buffer go: those still rooted, whose flush failed, are kept for the life of the process.
 function close_held!(camera::AndorSDK3Camera)
     camera.handle == AT_HANDLE_UNINITIALISED && return nothing
     # the library may hand the number of a handle it has just closed to the next open, so no other task may open
@@ -211,7 +212,7 @@ function close_held!(camera::AndorSDK3Camera)
     @lock REGISTRY_LOCK begin
         handle = camera.handle
         close_camera(camera.sdk, handle)
-        let_go_buffers!(camera, handle)
+        keep_for_process!(camera, handle)
         forget_handle!(camera.sdk, handle)
         camera.handle = AT_HANDLE_UNINITIALISED
     end
@@ -219,13 +220,16 @@ function close_held!(camera::AndorSDK3Camera)
 end
 
 # --- The buffers the library may write into ----------------------------------------------------------------------
-# The library keeps the address of every buffer queued to it and writes frames there until an `AT_Flush` or an
-# `AT_Close` of that handle succeeds (M3 p.31). So a buffer is rooted here, for the process, from the moment it is
-# queued until one of those succeeds, whatever happens to the camera that made it: a caller may drop the camera while a
-# sequence runs, and the library must never write into memory the garbage collector freed. A buffer whose flush and close
-# both failed is never let go. One root per binding and handle, under its own lock (taken last: nothing holding it
-# takes another).
+# The library keeps the address of every buffer queued to it and writes frames there until the buffer comes back from
+# `AT_WaitBuffer` or an `AT_Flush` of that handle succeeds (M3 p.31, which says nothing of `AT_Close`). So a buffer is
+# rooted here, for the process, from the moment it is queued until a flush succeeds, whatever happens to the camera that
+# made it: a caller may drop the camera while a sequence runs, and the library must never write into memory the garbage
+# collector freed. A buffer whose flush failed is never let go, even after a close that succeeded. One root per binding
+# and handle, under its own lock (taken last: nothing holding it takes another).
 const LIBRARY_BUFFERS = Dict{Tuple{SDK3Binding,Cint},Base.IdSet{Vector{UInt8}}}()
+# The buffers of a handle closed while they were still rooted, per binding, kept for the life of the process: the
+# handle's number may be given to the next open, whose own flush must not let them go.
+const KEPT_FOR_PROCESS = IdDict{Any,Base.IdSet{Vector{UInt8}}}()
 const BUFFER_LOCK = ReentrantLock()
 
 function root_buffer!(sdk::SDK3Binding, handle::Integer, buffer::Vector{UInt8})
@@ -233,15 +237,28 @@ function root_buffer!(sdk::SDK3Binding, handle::Integer, buffer::Vector{UInt8})
     return nothing
 end
 
-# After an `AT_Flush` or `AT_Close` of `handle` succeeded: the library holds none of the camera's buffers any more.
+# After an `AT_Flush` of `handle` succeeded: the library holds none of the camera's buffers any more.
 function let_go_buffers!(camera::AndorSDK3Camera, handle::Integer)
     @lock BUFFER_LOCK delete!(LIBRARY_BUFFERS, (camera.sdk, Cint(handle)))
     empty!(camera.buffers)
     empty!(camera.queued)
     return nothing
 end
+
+# After an `AT_Close` of `handle` succeeded: what is still rooted for it moves to the set kept for the process.
+function keep_for_process!(camera::AndorSDK3Camera, handle::Integer)
+    @lock BUFFER_LOCK begin
+        held = pop!(LIBRARY_BUFFERS, (camera.sdk, Cint(handle)), nothing)
+        held === nothing || union!(get!(Base.IdSet{Vector{UInt8}}, KEPT_FOR_PROCESS, camera.sdk), held)
+    end
+    empty!(camera.buffers)
+    empty!(camera.queued)
+    return nothing
+end
 rooted_buffers(sdk::SDK3Binding, handle::Integer) =
     @lock BUFFER_LOCK collect(get(LIBRARY_BUFFERS, (sdk, Cint(handle)), Base.IdSet{Vector{UInt8}}()))
+kept_for_process(sdk::SDK3Binding) =
+    @lock BUFFER_LOCK collect(get(KEPT_FOR_PROCESS, sdk, Base.IdSet{Vector{UInt8}}()))
 
 # Run a cleanup step after a failure: its own failure does not replace the error being handled.
 function after_failure(f)
@@ -335,16 +352,20 @@ function read_layout(sdk::SDK3Binding, handle::Integer, unique_id::AbstractStrin
                   "rows, and this camera has none; choose Mono12 or Mono16")
         stride = encoding in DECODED_ENCODINGS ? row_bytes(encoding, width) : size ÷ height
     end
-    stride * height <= size ||
+    rows_span(stride, height) <= size ||
         error("AndorSDK3Camera $unique_id: a row of $stride bytes times height $height is more than ImageSizeBytes $size")
     return FrameLayout(width, height, stride, size, encoding)
 end
 
 const DECODED_ENCODINGS = ("Mono16", "Mono12", "Mono12Packed")
 
-# The bytes a row of `width` pixels needs, before any padding: two for a 16-bit word, and for `Mono12Packed` three for
-# each two pixels, two for a last pixel alone (M3 p.35).
-row_bytes(encoding::AbstractString, width::Integer) = encoding == "Mono12Packed" ? (3 * width + 1) ÷ 2 : 2 * width
+# The bytes `height` rows of `stride` bytes span, and the bytes a row of `width` pixels needs before any padding (two
+# for a 16-bit word; for `Mono12Packed` three for each two pixels, two for a last pixel alone, M3 p.35). Both in checked
+# arithmetic: a geometry whose span an `Int` cannot hold throws `OverflowError`, where a product that wrapped around to
+# a small number would pass a bounds check.
+rows_span(stride::Integer, height::Integer) = Base.checked_mul(Int(stride), Int(height))
+row_bytes(encoding::AbstractString, width::Integer) =
+    encoding == "Mono12Packed" ? Base.checked_add(Base.checked_mul(3, Int(width)), 1) ÷ 2 : Base.checked_mul(2, Int(width))
 
 # Refuse a frame the driver does not decode, before anything is queued: the start throws, naming the encoding.
 function require_decodable(layout::FrameLayout, unique_id::AbstractString)
@@ -363,14 +384,14 @@ end
 # b0 << 4 + (b1 & 0xF) and pixel B = b2 << 4 + (b1 >> 4). A row of an odd width ends with a pixel A alone, in two bytes.
 # The packed decode is its own conversion to `[y, x]`, so it writes the destination directly, with no row-major copy.
 # It runs over blocks of rows, a column of each block at a time, so the writes into the column-major `dest` are
-# contiguous (a 2048 x 2048 frame decodes about eight times faster than row by row). The sizes are checked first, so
-# every index is in bounds.
+# contiguous (a 2048 x 2048 frame decodes about eight times faster than row by row). The sizes are checked first, the
+# spans in checked arithmetic, so every index is in bounds.
 const PACKED_BLOCK_ROWS = 64
 function unpack_packed!(dest::AbstractMatrix{UInt16}, layout::FrameLayout, buffer::AbstractVector{UInt8})
     width, height, stride = layout.width, layout.height, layout.stride_bytes
     size(dest) == (height, width) ||
         throw(DimensionMismatch("the destination is $(size(dest)); the frame is ($height, $width)"))
-    (row_bytes("Mono12Packed", width) <= stride && length(buffer) >= stride * height) ||
+    (row_bytes("Mono12Packed", width) <= stride && length(buffer) >= rows_span(stride, height)) ||
         throw(ArgumentError("a buffer of $(length(buffer)) bytes with rows of $stride bytes cannot hold $height " *
                             "packed rows of $width pixels"))
     @inbounds for top in 0:PACKED_BLOCK_ROWS:height-1
@@ -396,7 +417,7 @@ function decode_frame!(dest::AbstractMatrix{UInt16}, layout::FrameLayout, buffer
                        unique_id::AbstractString)
     require_decodable(layout, unique_id)
     layout.encoding == "Mono12Packed" && return unpack_packed!(dest, layout, buffer)
-    words = reinterpret(UInt16, view(buffer, 1:layout.stride_bytes*layout.height))
+    words = reinterpret(UInt16, view(buffer, 1:rows_span(layout.stride_bytes, layout.height)))
     return CameraInterface.rowmajor_to_yx!(dest, words, layout.width, layout.height; stride = layout.stride_bytes ÷ 2)
 end
 decode_frame(layout::FrameLayout, buffer::Vector{UInt8}, unique_id::AbstractString) =

@@ -57,6 +57,20 @@ end
         @test_throws ArgumentError CameraInterface.rowmajor_to_yx!(zeros(UInt16, 2, 2), UInt16[1, 2, 3], 2, 2)
     end
 
+    @testset "rowmajor_to_yx! refuses a destination that may share memory with the buffer" begin
+        # the copy reads the buffer while it writes the destination: written in place, the first row came out [1, 4, 4]
+        buf = collect(UInt16, 1:6)
+        err = try CameraInterface.rowmajor_to_yx!(reshape(buf, 2, 3), buf, 3, 2) catch e e end
+        @test err isa ArgumentError && occursin("share memory", err.msg)
+        @test buf == 1:6                                                    # nothing was written
+        stack = zeros(UInt16, 2, 3, 2)
+        stack[:, :, 1] = [1 3 5; 2 4 6]
+        @test_throws ArgumentError CameraInterface.rowmajor_to_yx!(view(stack, :, :, 1), vec(view(stack, :, :, 1)), 3, 2)
+        # another frame of the same stack is separate storage, and is written
+        @test CameraInterface.rowmajor_to_yx!(view(stack, :, :, 2), vec(view(stack, :, :, 1)), 3, 2) == [1 2 3; 4 5 6]
+        @test stack[:, :, 1] == [1 3 5; 2 4 6]
+    end
+
     @testset "SimCamera shape is (height, width[, N])" begin
         cam = SimCamera(exposure_time = 0.01)
         cam.roi = CameraROI(1, 1, 64, 32)          # width 64, height 32

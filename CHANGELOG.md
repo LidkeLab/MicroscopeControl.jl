@@ -42,11 +42,15 @@ source, not observed. Hardware checks are owed at each instrument's repin.
   reads the exposure, region, trigger mode and frame timeout once at its start and checks them. The first three are
   sent as above; the timeout only bounds the driver's own polling and is not sent to the camera. A model that has
   `AOIBinning` and not `AOIHBin`/`AOIVBin` (Neo) is set to `1x1` at `initialize`. A frame is `(height, width)`, indexed
-  `[y, x]`, converted once with `rowmajor_to_yx`, the camera's row padding dropped (an image larger than its rows,
-  padded at the end, decodes from the rows); `Mono16`, `Mono12` and `Mono12Packed` are decoded, any other encoding
+  `[y, x]`, converted once (`rowmajor_to_yx!` for the 16-bit encodings, the driver's own decode for `Mono12Packed`),
+  the camera's row padding dropped (an image larger than its rows, padded at the end, decodes from the rows; a geometry
+  whose byte span does not fit in an `Int` throws `OverflowError` instead of wrapping around); `Mono16`, `Mono12` and `Mono12Packed` are decoded, any other encoding
   throws. The driver starts no task and polls for a frame with a timeout of zero and `sleep`, releasing the camera's
   lock between polls (so `abort` from another task runs while `capture` waits), with a deadline fixed before the start
-  (`AT_Command`, the start and the stop, still blocks until the camera has done it). After the frame is read, and after
+  and compared in whole nanoseconds on a monotonic clock, a frame seen at the deadline itself being in time (`AT_Command`,
+  the start and the stop, still blocks until the camera has done it). Without `frame_timeout_s` the deadline is
+  `2 * period + 1` seconds, the period being the longer of the cycle time, from the `FrameRate` the start already read
+  into `frame_rate_actual`, and exposure plus readout, which alone set it where `FrameRate` is not readable. After the frame is read, and after
   any failure or the deadline, the acquisition is stopped (`AcquisitionStop`, then `AT_Flush`, as Andor's own examples
   do); a failure of that stop is thrown, except that after another failure it does not replace the first error. The
   library is initialized once per process, at the first `initialize` or `list_cameras` (`AT_InitialiseLibrary`; a
@@ -60,8 +64,10 @@ source, not observed. Hardware checks are owed at each instrument's repin.
   index and stays open, so a second `shutdown` retries the close. `abort` sends `AcquisitionStop` and then `AT_Flush`,
   on an idle camera too. Every stop follows one rule: a stop the camera answers with `AT_ERR_NOTWRITABLE` (5), after
   which `CameraAcquiring` reads false, counts as stopped (an idle Zyla answers so); any other failure throws. Every
-  buffer queued to the library is held by one process-wide root from its queuing until an `AT_Flush` or `AT_Close` of
-  its handle succeeds, so the library cannot write into freed memory even when the camera is dropped. `shutdown` from
+  buffer queued to the library is held by one process-wide root from its queuing until an `AT_Flush` of its handle
+  succeeds, so the library cannot write into freed memory even when the camera is dropped; the manual names
+  `AT_WaitBuffer` and `AT_Flush` as what gives a queued buffer back and says nothing of `AT_Close`, so a buffer whose
+  flush failed is kept for the life of the process, even after a close that succeeded. `shutdown` from
   another task while `capture` waits makes `capture` throw without touching the closed camera. The driver checks every
   library return code and cleans up with ordinary `try`/`finally`; it enforces no safety of its own: a Ctrl-C may leave
   the camera in any state, and stopping it is left to the system around the package. The library is
@@ -87,15 +93,23 @@ source, not observed. Hardware checks are owed at each instrument's repin.
   yet delivered. When the driver takes the sequence's last frame from the
   library, by whichever call, it stops the acquisition and `is_running` becomes false; the frames not yet delivered stay
   readable with `getdata` until the next start, `abort` or `shutdown`, and a stop that fails there throws from the call
-  that read the last frame, without its frames. Each frame is given its deadline from the last frame, not from the
-  start; a wait's last sleep ends at the deadline, and a frame that arrives after it is not accepted. If frames are not
+  that read the last frame, without its frames. A start drops them before anything else, so a start that then fails
+  leaves none of them readable, and it commits the new layout and acquisition state together only after every step
+  that can fail before the camera is told to start; a frame held from before is never delivered in another shape
+  (`DimensionMismatch`). Each frame is given its deadline from the last frame, not from the start; a wait's last sleep
+  is clipped to the time left, and a frame that arrives after the deadline is not accepted. Each frame `getlastframe`
+  sets aside for `getdata` carries the clock reading at which the driver read it, and a waiting `getdata` accepts it
+  only if it was read by that frame's deadline (frames held before the wait began are delivered at once). If frames are not
   read or not transferred fast enough the camera overflows its own memory (`AT_ERR_HARDWARE_OVERFLOW`); the driver stops
   the acquisition and throws, saying how many frames it had read. Every stop, `abort` or internal, ends the
   acquisition for every read waiting on it, which then makes no further library call. `live` sets `TriggerMode`
   `"Software"` (sent first) and `CycleMode` `"Continuous"`, and numbers its software triggers: a `getlastframe` that
   finds no trigger outstanding queues the buffer and sends the next one, and one that finds another reader's trigger
   outstanding waits for that frame and returns `nothing` if the other reader takes it, so a stalled reader cannot
-  overflow the camera, every frame is new and no trigger is sent twice; a deadline or library error there throws.
+  overflow the camera, every frame is new and no trigger is sent twice; a deadline or library error there throws. A
+  live reader decides its deadline, and makes the stop it leads to, in one hold of the camera's lock after checking that
+  its trigger's frame is still its own: one whose frame another reader took returns `nothing`, past its deadline too,
+  and stops nothing.
   `live` takes no frame count, and throws before any library call on a camera with no `SoftwareTrigger` command
   (Andor's simulated camera). During a sequence `getlastframe` reads at most one ring's worth of finished frames per
   call and returns a copy of the newest that `getdata` has not yet delivered, or `nothing`, and takes nothing from
@@ -103,7 +117,8 @@ source, not observed. Hardware checks are owed at each instrument's repin.
   acquisition while it reads, which is how the shared window's close stops its reader. A deadline, a library error, an
   overflow or a buffer the driver has not queued stops the acquisition and throws, as in `capture`; so does a stack too
   large to allocate. Each frame is decoded once, straight into the stack or the returned matrix
-  (`CameraInterface.rowmajor_to_yx!`, the in-place form of `rowmajor_to_yx`, added for it). `Mono12Packed` frames (two
+  (`CameraInterface.rowmajor_to_yx!`, the in-place form of `rowmajor_to_yx`, added for it, which throws `ArgumentError`
+  when the destination and the buffer may share memory). `Mono12Packed` frames (two
   pixels in three bytes) are decoded to `(height, width)`; they need the camera's `AOIStride`, and a start in that
   encoding on a camera without it throws before the acquisition starts. Ran against the recording fake of `atcore` only
   (`test/andor_sdk3_fake.jl`, which now delivers frames per software trigger, packs `Mono12Packed`, and models the

@@ -219,7 +219,8 @@ returns the `Task` that polls the frame count, so `wait` it before `getdata` (se
 window frees the buffers while the window's reader may still be copying from one. `SimCamera`'s `getdata` returns
 new random frames of the right shape at any time; it keeps nothing. On `AndorSDK3Camera` the window's reader takes
 nothing from `getdata`, so the stack may be read while the window is open; the reader ends at the sequence's last
-frame, where the driver stops the acquisition. The cost: the frames the reader reads and `getdata` has not delivered
+frame, where the driver stops the acquisition, unless another acquisition starts on the camera while the reader waits
+between frames, which it then reads. The cost: the frames the reader reads and `getdata` has not delivered
 are kept until the window closes (its `abort` drops them), the same memory as the stack `getdata` returns.
 """
 function start_sequence(camera::Camera)

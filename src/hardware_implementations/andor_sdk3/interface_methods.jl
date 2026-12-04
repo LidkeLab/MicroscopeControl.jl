@@ -366,11 +366,13 @@ function CameraInterface.settriggermode!(camera::AndorSDK3Camera)
 end
 
 # --- Starting an acquisition -----------------------------------------------------------------------------------
-# Seconds a frame is given, read once before the start. With `explicit` (the `frame_timeout_s` the caller set, read at
+# Seconds a frame is given, fixed before the start. With `explicit` (the `frame_timeout_s` the caller set, read at
 # the start) set, that. Otherwise `2 * period + 1`,
-# where the period is the longer of the camera's cycle time (the reciprocal of `FrameRate`) and its exposure plus
-# readout, as the camera reported them (plan 3.1, rule 6). With an external trigger the driver cannot know the period,
-# so a start requires `frame_timeout_s`. The caller holds the lock.
+# where the period is the longer of the camera's cycle time (the reciprocal of the `FrameRate` that `refresh_actuals!`
+# read into `frame_rate_actual`) and its exposure plus readout, as the camera reported them (plan 3.1, rule 6). Where
+# the rate is `NaN` (not implemented or not readable) the period is exposure plus readout; nothing is read from the
+# library here. With an external trigger the driver cannot know the period, so a start requires `frame_timeout_s`.
+# The caller holds the lock.
 function frame_deadline_s(camera::AndorSDK3Camera, explicit::Union{Nothing,Float64})
     if explicit !== nothing
         (isfinite(explicit) && explicit > 0) ||
@@ -378,12 +380,9 @@ function frame_deadline_s(camera::AndorSDK3Camera, explicit::Union{Nothing,Float
                                 "seconds, got $explicit"))
         return explicit
     end
-    sdk, handle = camera.sdk, camera.handle
     period = camera.exposure_time_actual + (isnan(camera.readout_time_s) ? 0.0 : camera.readout_time_s)
-    if is_implemented(sdk, handle, "FrameRate")
-        rate = get_float(sdk, handle, "FrameRate")
-        isfinite(rate) && rate > 0 && (period = max(period, 1 / rate))
-    end
+    rate = camera.frame_rate_actual
+    isfinite(rate) && rate > 0 && (period = max(period, 1 / rate))
     timeout = 2 * period + 1                    # a reported rate of 1e-308 makes the period large and this infinite
     (isfinite(period) && period >= 0 && isfinite(timeout)) ||
         error("AndorSDK3Camera $(camera.unique_id): the camera reports a period of $period s, which gives no usable " *
@@ -437,17 +436,21 @@ function queue_new_buffer!(camera::AndorSDK3Camera)
     return buffer
 end
 
-# What `capture`, `sequence` and `live` share, under the lock: read the request once, check it, send every setting
-# (the trigger mode, the exposure, the region, the cycle, and for a sequence the frame rate), read back what the camera
-# reports and the layout of the frame, fix the deadline, then flush, queue the buffers and start. Returns the new
-# acquisition's id and the seconds each frame is given. A failure after the camera began (the phase is `:acquiring`)
-# runs the stop and then throws the first error. `frames` is the sequence's length, from `sequence_length` when it is
-# `nothing`; a capture is one frame and a live view none (it queues its buffer in `getlastframe`).
+# What `capture`, `sequence` and `live` share, under the lock: drop the last sequence's undelivered frames, read the
+# request once, check it, send every setting (the trigger mode, the exposure, the region, the cycle, and for a sequence
+# the frame rate), read back what the camera reports and the layout of the frame, fix the deadline, then commit the new
+# layout and acquisition state together, flush, queue the buffers and start. A failure before the commit leaves the
+# driver's layout and acquisition state as they were (the frames are dropped either way). Returns the new acquisition's
+# id and the seconds each frame is given. A failure after the commit (the phase is `:acquiring`) runs the stop and then
+# throws the first error. `frames` is the sequence's length, from `sequence_length` when it is `nothing`; a capture is
+# one frame and a live view none (it queues its buffer in `getlastframe`).
 function start_acquisition!(camera::AndorSDK3Camera, mode::CaptureMode, what::AbstractString,
                             frames::Union{Nothing,Int} = nothing)
     sdk = camera.sdk
     @lock camera.lock begin
         require_phase(camera, what)
+        # before any library call: a start that fails from here on leaves none of the last sequence's frames readable
+        drop_frames!(camera)
         live = mode === LIVE
         live && !camera.software_trigger &&
             error("AndorSDK3Camera $(camera.unique_id): live refused: this camera has no SoftwareTrigger command, " *
@@ -468,21 +471,21 @@ function start_acquisition!(camera::AndorSDK3Camera, mode::CaptureMode, what::Ab
         live ? send_trigger_option!(camera, SOFTWARE_TRIGGER_OPTION) : send_trigger_mode!(camera, trigger_mode)
         send_exposure!(camera, exposure, live ? INTERNAL : trigger_mode)
         send_roi!(camera, roi)
-        camera.capture_mode = mode
         set_feature!(sdk, camera.handle, "CycleMode", live ? "Continuous" : "Fixed")
         live || set_feature!(sdk, camera.handle, "FrameCount", count)
         mode === SEQUENCE && send_frame_rate!(camera, request, trigger_mode)
         refresh_actuals!(camera)                                             # after the last write, the rate included
         layout = read_layout(sdk, camera.handle, camera.unique_id)
         require_decodable(layout, camera.unique_id)
-        camera.layout = layout
         timeout_s = frame_deadline_s(camera, explicit)
+        # the commit: nothing before the flush below can throw from here, and the camera has not been told to start
+        camera.capture_mode = mode
+        camera.layout = layout
         camera.acquisition_id += 1
         id = camera.acquisition_id
         camera.acquiring_mode = mode
         camera.sequence_frames = live ? 0 : count
         camera.frames_queued = camera.frames_read = camera.frames_delivered = camera.triggers_sent = 0
-        drop_frames!(camera)                                                 # the last sequence's undelivered frames
         camera.frame_deadline_s = timeout_s
         set_phase!(camera, :acquiring)
         try
@@ -516,19 +519,32 @@ end
 # How often a wait asks the library again, at most.
 const POLL_INTERVAL_S = 0.001
 
-# The deadline of one frame: the clock reading its wait began at, and the seconds it is given.
+# The deadline of one frame, in whole nanoseconds of the binding's clock: the reading its wait began at, and the
+# nanoseconds it is given, converted once (rounded up; `typemax(UInt64)`, never reached, for an infinite timeout or one
+# longer than the clock can count). A frame seen at exactly the deadline is in time.
 struct FrameDeadline
     started::UInt64
-    timeout_s::Float64
+    timeout_ns::UInt64
+    timeout_s::Float64                     # as the caller gave it, for the error
 end
-FrameDeadline(camera::AndorSDK3Camera, timeout_s::Real) = FrameDeadline(clock_ns(camera.sdk), Float64(timeout_s))
-seconds_left(camera::AndorSDK3Camera, d::FrameDeadline) = d.timeout_s - elapsed_s(clock_ns(camera.sdk), d.started)
+timeout_ns(seconds::Float64) = (ns = seconds * 1e9; ns >= 18446744073709551615.0 ? typemax(UInt64) : ceil(UInt64, ns))
+FrameDeadline(camera::AndorSDK3Camera, timeout_s::Real) =
+    FrameDeadline(clock_ns(camera.sdk), timeout_ns(Float64(timeout_s)), Float64(timeout_s))
+waited_ns(camera::AndorSDK3Camera, d::FrameDeadline) = elapsed_ns(clock_ns(camera.sdk), d.started)
+# A frame `getlastframe` read at clock reading `at` is in time for a wait: it was read before the wait began (the
+# difference, taken as signed, is not positive), or by the wait's deadline.
+in_time(d::FrameDeadline, at::UInt64) =
+    (after_start = reinterpret(Int64, at - d.started); after_start <= 0 || UInt64(after_start) <= d.timeout_ns)
+# How long a wait sleeps before it asks again: `POLL_INTERVAL_S`, clipped to the time left (none once it is up).
+nap_s(camera::AndorSDK3Camera, d::FrameDeadline) =
+    (waited = waited_ns(camera, d); waited >= d.timeout_ns ? 0.0 : min(POLL_INTERVAL_S, (d.timeout_ns - waited) * 1e-9))
 missed(camera::AndorSDK3Camera, d::FrameDeadline) =
     error("AndorSDK3Camera $(camera.unique_id): no frame within $(d.timeout_s) s")
 
-# The next finished frame, decoded into `dest` (a new matrix when it is `nothing`), or `nothing` when none is ready. The
-# caller holds the lock and has checked that its acquisition is current. A poll that returns after the frame's deadline
-# throws, whether or not a frame came: no frame that arrives after its deadline is accepted. The buffer is queued again,
+# The next finished frame, decoded into `dest` (a new matrix when it is `nothing`), or `nothing` when none is ready and
+# the deadline has not been reached. The caller holds the lock and has checked that its acquisition is current. The
+# deadline is decided here, after the poll, on one clock reading: a frame that came after it, or no frame once it is
+# reached, throws, so no frame that arrives after its deadline is accepted. The buffer is queued again,
 # after the frame is decoded, while frames remain to come. When this is the last frame of a sequence, the acquisition is
 # stopped here (`stop!`, keeping the frames not yet delivered); a stop that fails throws, and this frame is not returned.
 @noinline function take_frame!(camera::AndorSDK3Camera, dest::Union{Nothing,AbstractMatrix{UInt16}},
@@ -536,7 +552,8 @@ missed(camera::AndorSDK3Camera, d::FrameDeadline) =
     sequence = camera.acquiring_mode === SEQUENCE
     sequence && camera.frames_read >= camera.sequence_frames && return nothing
     arrived = poll_or_overflow(camera)
-    seconds_left(camera, deadline) < 0 && missed(camera, deadline)
+    waited = waited_ns(camera, deadline)
+    (waited > deadline.timeout_ns || (arrived === nothing && waited == deadline.timeout_ns)) && missed(camera, deadline)
     arrived === nothing && return nothing
     address, size = arrived
     address in camera.queued ||
@@ -567,17 +584,32 @@ deliverable(camera::AndorSDK3Camera, id::Integer) =
 stopped(camera::AndorSDK3Camera, what::AbstractString) =
     error("AndorSDK3Camera $(camera.unique_id): $what stopped by abort or shutdown, or by another read's failure")
 
+# A held frame is delivered only in the shape the read expects (`shape`, the layout of the stack or of the matrix
+# returned): never copied into a stack, or returned, in another layout.
+function require_shape(camera::AndorSDK3Camera, held::Matrix{UInt16}, shape::Tuple{Int,Int})
+    size(held) == shape ||
+        throw(DimensionMismatch("AndorSDK3Camera $(camera.unique_id): a frame read earlier is $(size(held)); this " *
+                                "read's frames are $shape"))
+    return held
+end
+
 # One look for the next frame, under the lock: the checks, then the frame `getlastframe` read earlier and `getdata` has
-# not delivered, else a poll. Writes the frame into `dest` (or returns a new matrix when it is `nothing`); returns
-# `nothing` when no frame is ready. With `delivering` the frame is counted as delivered in the same hold of the lock, so
-# a reader whose acquisition ended never counts a frame of another. (Kept out of `wait_for_frame!`'s loop, and not
-# inlined: Julia 1.11.9 compiled the same code inline into `Unreachable reached` when the poll threw.)
+# not delivered, else a poll. A held frame is taken only if `getlastframe` read it by this frame's deadline (or before
+# the wait began); one read later throws, as a late frame from the library does. Writes the frame into `dest` (or
+# returns a new matrix when it is `nothing`); returns `nothing` when no frame is ready. With `delivering` the frame is
+# counted as delivered in the same hold of the lock, so a reader whose acquisition ended never counts a frame of
+# another. (Kept out of `wait_for_frame!`'s loop, and not inlined: Julia 1.11.9 compiled the same code inline into
+# `Unreachable reached` when the poll threw.)
 @noinline function poll_once(camera::AndorSDK3Camera, id::Integer, what::AbstractString, delivering::Bool,
                              dest::Union{Nothing,AbstractMatrix{UInt16}}, deadline::FrameDeadline)
     @lock camera.lock begin
         if deliverable(camera, id)
-            held = popfirst!(camera.pending)
-            frame = dest === nothing ? held : copyto!(dest, held)
+            held = first(camera.pending)
+            in_time(deadline, held.read_at) || missed(camera, deadline)
+            shape = dest === nothing ? (camera.layout.height, camera.layout.width) : size(dest)
+            require_shape(camera, held.frame, shape)
+            popfirst!(camera.pending)
+            frame = dest === nothing ? held.frame : copyto!(dest, held.frame)
         else
             camera.acquisition_id == id || stopped(camera, what)
             frame = take_frame!(camera, dest, deadline)
@@ -587,18 +619,16 @@ stopped(camera::AndorSDK3Camera, what::AbstractString) =
     end
 end
 
-# Poll for the next frame: ask the library a question that returns at once, release the lock, `sleep`, ask again, until
-# the deadline on the binding's monotonic clock. Each sleep ends at the deadline at the latest, and the poll after it
-# throws if the deadline has passed. The lock is free between polls, so `abort` from another task runs there.
+# Poll for the next frame: ask the library a question that returns at once, release the lock, `sleep`, ask again. Each
+# poll decides the deadline on the binding's monotonic clock (`take_frame!`), and each sleep is clipped to the time
+# left. The lock is free between polls, so `abort` from another task runs there.
 function wait_for_frame!(camera::AndorSDK3Camera, id::Integer, timeout_s::Real, what::AbstractString;
                          delivering::Bool = false, dest::Union{Nothing,AbstractMatrix{UInt16}} = nothing)
     deadline = FrameDeadline(camera, timeout_s)
     while true
         frame = poll_once(camera, id, what, delivering, dest, deadline)
         frame === nothing || return frame
-        left = seconds_left(camera, deadline)
-        left > 0 || missed(camera, deadline)
-        sleep(min(POLL_INTERVAL_S, left))
+        sleep(nap_s(camera, deadline))
     end
 end
 
@@ -612,9 +642,11 @@ sets it) and the region of interest, and sets a fixed cycle of one frame (`featu
 It then reads back what the camera reports (`exposure_time_actual`, `readout_time_s`, `frame_rate_actual`,
 `pixel_encoding`) and the frame layout (`layout`), flushes the library's queues, queues one buffer and starts. The
 frame is awaited by polling, with a deadline fixed before the start (`frame_timeout_s`, which must be a positive
-number when set, else `2 * period + 1` seconds, the period being the longer of the cycle time and exposure plus
-readout); a frame that arrives after the deadline is not accepted. With an external trigger `frame_timeout_s` is
-required and `capture` throws without a library call if it is not set.
+number when set, else `2 * period + 1` seconds, the period being the longer of the cycle time, from the `FrameRate`
+the start read into `frame_rate_actual`, and exposure plus readout, which alone set it where `FrameRate` is not
+readable); a frame that arrives after the deadline is not accepted, and each sleep between polls is clipped to the time
+left. With an external trigger `frame_timeout_s` is required and `capture` throws without a library call if it is
+not set.
 
 After the frame is read the acquisition is stopped (`AcquisitionStop`, `AT_Flush`, as Andor's single-frame example
 does), and a stop that fails throws. Any other failure, the deadline included, stops the acquisition too and then throws
@@ -655,7 +687,8 @@ frame is given its deadline from the last one, not from the start.
 
 When the driver takes the last frame from the library, by `getdata` or `getlastframe`, it stops the acquisition
 (`AcquisitionStop`, `AT_Flush`) and `is_running` becomes false; the frames not yet delivered stay, and `getdata`
-returns them until all `N` are delivered. The next start, `abort` or `shutdown` drops them. A stop there that fails
+returns them until all `N` are delivered. The next start drops them before anything else, even a start that then
+fails, and so do `abort` and `shutdown`. A stop there that fails
 throws from the call that read the last frame, and that call's frames are not returned. Throws unless the camera is
 idle; a failure after the start began stops the acquisition and throws the first error.
 """
@@ -725,7 +758,9 @@ end
 The next `n` frames of the sequence, `(height, width, n)` indexed `[y, x, frame]`, in the order the camera took them,
 every frame delivered once across calls, `getlastframe` included (a frame it read is delivered here first). The sequence
 keeps running: this is how a scan reads a long sequence in bundles while it runs. Waits for each frame by polling with
-the deadline fixed at the start, from the last frame. When it reads the sequence's last frame the acquisition stops
+the deadline fixed at the start, from the last frame. A frame `getlastframe` read before this wait for it began is
+delivered at once; one it read during the wait counts only if it read it by the deadline, and otherwise the wait
+throws as for a late frame. When it reads the sequence's last frame the acquisition stops
 (see `sequence`), and the frames not yet delivered stay readable here and with `getdata(camera)`. Throws, with no
 library call and the sequence left as it was, when there is no sequence to read or fewer than `n` of its frames remain.
 A deadline, an overflow of the camera's memory, another library error, a stack too large to allocate or an `abort` from
@@ -775,32 +810,46 @@ function newest_in_sequence(camera::AndorSDK3Camera, id::Integer)
             read = @lock camera.lock begin
                 camera.acquisition_id == id || break
                 frame = take_frame!(camera, nothing, FrameDeadline(camera, Inf))
-                frame === nothing ? false : (push!(camera.pending, frame); true)
+                # held with the clock reading of its read, which a waiting `getdata` compares with its deadline
+                frame === nothing ? false : (push!(camera.pending, HeldFrame(frame, clock_ns(camera.sdk))); true)
             end
             read || break
             yield()
         end
-        return @lock camera.lock deliverable(camera, id) ? copy(camera.pending[end]) : nothing
+        return @lock camera.lock begin
+            deliverable(camera, id) ?
+                copy(require_shape(camera, camera.pending[end].frame, (camera.layout.height, camera.layout.width))) :
+                nothing
+        end
     catch
         after_failure(() -> stop_if_current!(camera, id))
         rethrow()
     end
 end
 
-# A live view's look at the frame of trigger `k`: `nothing` when it is not ready yet, `false` when this acquisition
-# ended or another reader took that frame, else the frame. A frame of a later trigger is never taken here.
+# A live view's look at the frame of trigger `k`, in one hold of the lock: `false` when this acquisition ended or
+# another reader took that frame (there is nothing to wait for and nothing to stop), `nothing` when the frame is not
+# ready yet and the deadline has not been reached, else the frame. A frame of a later trigger is never taken here. The
+# deadline is decided in this hold, after the check that trigger `k` is still this reader's, and a deadline or a failed
+# poll stops the acquisition in the same hold, then throws; so a reader whose frame another reader took never stops the
+# next reader's trigger.
 @noinline function poll_live(camera::AndorSDK3Camera, id::Integer, k::Integer, deadline::FrameDeadline)
     @lock camera.lock begin
-        camera.acquisition_id == id || return false
-        camera.frames_read >= k && return false
-        return take_frame!(camera, nothing, deadline)
+        (camera.acquisition_id == id && camera.frames_read < k) || return false
+        try
+            return take_frame!(camera, nothing, deadline)
+        catch
+            after_failure(() -> stop!(camera))
+            rethrow()
+        end
     end
 end
 
 # A live view's read: send the next software trigger if none is outstanding (queueing the buffer first), else wait for
 # the outstanding one, which another reader sent; then poll for the frame of that trigger within the deadline fixed at
-# the start. Returns the frame, or `nothing` when the acquisition ended or another reader took the frame. A failure
-# stops the acquisition if it is still this one's, then throws.
+# the start, each sleep clipped to the time left. Returns the frame, or `nothing` when the acquisition ended or another
+# reader took the frame, whether or not the deadline has passed. A failure stops the acquisition if it is still this
+# one's, then throws.
 function read_live(camera::AndorSDK3Camera, id::Integer, timeout_s::Float64)
     try
         k = @lock camera.lock begin
@@ -817,9 +866,7 @@ function read_live(camera::AndorSDK3Camera, id::Integer, timeout_s::Float64)
             frame = poll_live(camera, id, k, deadline)
             frame === false && return nothing
             frame === nothing || return frame
-            left = seconds_left(camera, deadline)
-            left > 0 || missed(camera, deadline)
-            sleep(min(POLL_INTERVAL_S, left))
+            sleep(nap_s(camera, deadline))
         end
     catch
         after_failure(() -> stop_if_current!(camera, id))
@@ -832,10 +879,13 @@ end
 
 The newest frame, `(height, width)` indexed `[y, x]`, `[1, 1]` at the top left, as a copy. In a `live` view it waits
 for the frame of one software trigger (see `live`), up to the deadline fixed at the start, and returns it, or `nothing`
-if another reader took that frame; a deadline, a library error or an unknown buffer stops the acquisition and throws.
+if another reader took that frame, even after its own deadline (it then stops nothing); a deadline, a library error or
+an unknown buffer stops the acquisition and throws. The deadline is decided, and the stop made, in one hold of the
+camera's lock, after the check that the frame is still this reader's.
 During a `sequence` it waits for nothing: it reads what the camera has finished, at most one ring's worth of frames
 per call (a later call reads on toward the newest), and returns the newest frame `getdata` has not yet delivered, or
-`nothing` when there is none; it takes nothing from `getdata`, which delivers a frame read here first. Frames read here
+`nothing` when there is none; it takes nothing from `getdata`, which delivers a frame read here first, unless it was
+read after the deadline of the frame a `getdata` was waiting for (see `getdata(camera, n)`). Frames read here
 and not yet delivered are held in memory until `getdata` delivers them, or the next start or `abort` drops them. A
 read that takes the sequence's last frame stops the acquisition (see `sequence`). Returns `nothing`, with no library
 call, when the camera is not acquiring a live view or a sequence, and when `abort` or `shutdown` from another task ends

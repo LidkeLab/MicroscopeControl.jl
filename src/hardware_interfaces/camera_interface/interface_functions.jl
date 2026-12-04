@@ -15,7 +15,8 @@ Get the last image frame from the camera
   returns `nothing` when the live view was stopped or another reader took the frame it waited for.
 
 Image layout: lab decision 0040; see `docs/src/conventions.md`. A driver converts its SDK's row-major buffer once,
-with `rowmajor_to_yx`, and returns the result as it is.
+with `rowmajor_to_yx` or its in-place form `rowmajor_to_yx!` (`AndorSDK3Camera`'s `Mono12Packed` decode writes
+`[y, x]` itself), and returns the result as it is.
 """
 function getlastframe(camera::Camera)
     # Get the last image frame from the camera
@@ -36,7 +37,8 @@ Get the last image frame from the camera
   `[1, 1]` at the top left
 
 Image layout: lab decision 0040; see `docs/src/conventions.md`. A driver converts its SDK's row-major buffer once,
-with `rowmajor_to_yx`, and returns the result as it is.
+with `rowmajor_to_yx` or its in-place form `rowmajor_to_yx!` (`AndorSDK3Camera`'s `Mono12Packed` decode writes
+`[y, x]` itself), and returns the result as it is.
 """
 function getdata(camera::Camera)
     # Get the last image frame from the camera
