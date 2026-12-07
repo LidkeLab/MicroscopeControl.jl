@@ -34,26 +34,35 @@ source, not observed. Hardware checks are owed at each instrument's repin.
   is attached (`list_controllers`). The operating system is a value the link holds (`HidSys`, including the lock, pause
   and clock the link uses; `LinuxHidraw` is the only code that calls libc), so tests use a recording fake. What `ask`
   does about the wire:
-  - A controller streams idle reports about every millisecond and Linux drops new reports while its 63-report queue is
-    full, so `ask` drains the queue before it sends, reads every waiting report back to back and pauses only when a read
-    finds nothing. If the reader is away more than 40 ms while an answer is incomplete, it throws (text may have been
-    lost) instead of returning damaged text. The deadline counts from the send and nothing that arrives after it is
-    accepted.
+  - A controller streams idle reports about every millisecond and sends text at the serial line's rate, about one byte
+    per report. Linux keeps 64 reports per open file, drops new ones while 63 wait, and so loses answer text when the
+    reader falls behind. Before it sends, `ask` settles the wire: it reads what is waiting until a read finds nothing.
+    Then it reads every waiting report back to back and pauses only when a read finds nothing. If the answer is still
+    incomplete after 63 reads with no empty read between (the only way a report can have been dropped), it throws
+    `IncompleteAnswer` (`:overflow`) instead of returning damaged text; a reader that is away for a while but loses
+    nothing is not an error. The deadline counts from the send and nothing that arrives after it is accepted.
   - An answer is a serial line, so a command sent while an earlier answer is still on its way is answered after it. After
-    an exchange that did not end cleanly, and at the first exchange after `open!`, `ask` first waits until the
-    controller has sent only idle reports for 50 ms. An answer that starts after the next command has gone out cannot
-    be told apart by any wait (a stated limitation).
-  - A node is locked exclusively (`flock`) while a link holds it, so another link, or another process such as a second
-    `list_controllers`, skips it and writes nothing to it; the lock goes when the descriptor closes. `ask` refuses
-    `SERIAL`.
-  - A command known to answer several lines (`?`, `STAGE`, `FOCUS`, `FILTER`, `SHUTTER` through `END`, `DATE` two
-    lines) asked for any other count is refused before it is sent: read short, its other lines would arrive after the
-    next command and every later answer would be one command late. `VALUEDIS`, which answers with lines that do not
-    end, is refused too.
+    an exchange that did not end cleanly, at the first exchange after `open!`, and from the moment the settle reads
+    text it did not expect, `ask` waits until the controller has sent no text for 50 ms, and always ends the settle on
+    a read that found nothing. An answer that starts after the next command has gone out cannot be told apart by any
+    wait (a stated limitation, which includes a command not on the known multi-line list read short: when the next
+    command follows at once, the leftover line is its answer).
+  - A node is locked exclusively (`flock`) by any link of this module while it holds it, so another link, or a second
+    `list_controllers` in another process of this module, skips it and writes nothing to it; the lock goes when the
+    descriptor closes. The lock is advisory: a program that does not take it still interleaves. One search runs at a time
+    in a process. `ask` refuses any command whose word is `SERIAL` or `VALUEDIS`, including behind the daisy-chain
+    prefix `<`.
+  - The commands known to answer several lines (`?`, `STAGE`, `FOCUS`, `FILTER,w`, `SHUTTER,s` through `END`; `DATE`,
+    two lines), found by the command word (the text before the first comma, space, tab, `=`, `;` or `:`, after a
+    leading `<`), asked for any other count are refused before they are sent: read short, their other lines would
+    arrive after the next command and every later answer would be one command late. A command holding a control
+    character other than a tab is refused.
+  - `open!` asks `?` with at least 2 s whatever the link's `timeout_s`, and keeps a node that gave the requested first
+    line however the rest of its answer failed, so a complete match beside it is an ambiguity.
 
-  No stage type is added yet. The link has run once on both real controllers, with no stage moving (`list_controllers`,
-  `open!`, and `ask` of `VERSION`, `?` and `PZ`); the rest, including the wait after an unclean exchange and the lock,
-  has run only against the recording fake and, for the libc calls, on files and pipes.
+  No stage type is added yet. The link has run on both real controllers with a stage attached, including moves. The
+  checks added after the first review (transfer counts, the lock, the quiet wait) have run on both without motion; the
+  settle before each command and the overflow rule have not run on a controller yet.
 - **`AndorSDK3Camera`**: a driver for Andor cameras through the SDK3 library (the Zyla 4.2 PLUS and its family), opened
   by serial number in `initialize` (the constructor is pure), with `capture`, `abort`, `setexposuretime!`, `setroi!`,
   `settriggermode!`, `export_state`, the shared control panel, and the module functions `AndorSDK3.list_cameras`,

@@ -70,7 +70,11 @@ Filter = t -> Main.mc_public(t)
 
 Helpers the interface and the drivers define but do not export, including each driver's SDK bindings. The last module
 below, `PriorScientific`, holds the link to Prior Scientific's ProScan II and NanoScanZ controllers over USB; its stage
-types are not written yet, so it holds only the link, and none of its names is exported.
+types are not written yet, so it holds only the link, and none of its names is exported. Before each command the link
+settles the wire (it reads what is waiting until a read finds nothing, and waits for a quiet controller after an exchange
+that did not end cleanly), and an answer still incomplete after 63 reads with no empty read between is an overflow:
+Linux's input queue holds 63 reports and drops new ones while it is full. See `ask`, `link_settle!` and
+`QUEUE_REPORTS` below.
 
 ```@autodocs
 Modules = [HardwareInterfaces.StageInterface, HardwareImplementations.SimulatedStage,
