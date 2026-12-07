@@ -31,7 +31,8 @@ end
 [`rowmajor_to_yx`](@ref MicroscopeControl.HardwareInterfaces.CameraInterface.rowmajor_to_yx), written into `dest`
 instead of a new array: `dest` must be `(height, width)`, and may be a frame of a stack (`view(stack, :, :, i)`), so a
 driver that fills a stack copies each frame once. `dest` and `buf` must not share memory: the copy reads `buf` while
-it writes `dest`, so it throws `ArgumentError` when they may (`Base.mightalias`). Returns `dest`. Throws
+it writes `dest`, so it throws `ArgumentError` when they may (`Base.mightalias`; on Julia 1.11 that includes a `buf`
+that is another frame of the same stack). Returns `dest`. Throws
 `DimensionMismatch` for a `dest` of another size, and `ArgumentError` as `rowmajor_to_yx` does.
 """
 function rowmajor_to_yx!(dest::AbstractMatrix, buf::AbstractVector, width::Integer, height::Integer;

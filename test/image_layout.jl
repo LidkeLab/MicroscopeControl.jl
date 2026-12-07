@@ -66,8 +66,10 @@ end
         stack = zeros(UInt16, 2, 3, 2)
         stack[:, :, 1] = [1 3 5; 2 4 6]
         @test_throws ArgumentError CameraInterface.rowmajor_to_yx!(view(stack, :, :, 1), vec(view(stack, :, :, 1)), 3, 2)
-        # another frame of the same stack is separate storage, and is written
-        @test CameraInterface.rowmajor_to_yx!(view(stack, :, :, 2), vec(view(stack, :, :, 1)), 3, 2) == [1 2 3; 4 5 6]
+        # a buffer of its own is written into a frame of the stack. (A buffer that is another frame of the same stack is
+        # separate storage, but `Base.mightalias` on Julia 1.11 cannot tell, so that case is refused there.)
+        @test CameraInterface.rowmajor_to_yx!(view(stack, :, :, 2), vec(copy(view(stack, :, :, 1))), 3, 2) ==
+              [1 2 3; 4 5 6]
         @test stack[:, :, 1] == [1 3 5; 2 4 6]
     end
 
