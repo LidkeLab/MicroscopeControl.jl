@@ -2744,14 +2744,18 @@ end
                     preview[] = @async (now[] = UInt64(at); deliver!(cam, 1); getlastframe(camera))
                 end
                 sequence(camera)
+                # The preview reads the frame from the library before it first yields, so getdata always finds it held
+                # with the preview's clock reading. What the preview returns depends on whether getdata's real-time nap
+                # ends while the preview yields between frames: the frame, or `nothing` once getdata has taken it.
+                previewed(r) = r === nothing || r == stamped(0, 1, 1, 40, 60)
                 if ok
                     @test getdata(camera, 1) == full_stack(0:0)
-                    @test fetch(preview[]) == stamped(0, 1, 1, 40, 60) && camera.phase === :acquiring
+                    @test previewed(fetch(preview[])) && camera.phase === :acquiring
                     abort(camera)
                 else
                     err = try getdata(camera, 1) catch e e end
                     @test err isa ErrorException && occursin("no frame within 0.25 s", err.msg)
-                    @test fetch(preview[]) == stamped(0, 1, 1, 40, 60)
+                    @test previewed(fetch(preview[]))
                     @test camera.frames_delivered == 0
                     @test camera.phase === :idle && !cam.acquiring && queued_count(cam) == 0
                 end
