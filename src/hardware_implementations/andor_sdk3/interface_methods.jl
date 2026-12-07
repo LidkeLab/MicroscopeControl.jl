@@ -853,15 +853,19 @@ function newest_in_sequence(camera::AndorSDK3Camera, id::Integer)
     end
 end
 
-# A live view's look at the frame of trigger `k`, in one hold of the lock: `false` when this acquisition ended or
-# another reader took that frame (there is nothing to wait for and nothing to stop), `nothing` when the frame is not
+# What `poll_live` returns when there is nothing to wait for. A type of its own, not `false`, so a caller's `isa` test
+# removes it from the inferred type of what a live read returns.
+struct FrameGone end
+
+# A live view's look at the frame of trigger `k`, in one hold of the lock: `FrameGone()` when this acquisition ended
+# or another reader took that frame (there is nothing to wait for and nothing to stop), `nothing` when the frame is not
 # ready yet and the deadline has not been reached, else the frame. A frame of a later trigger is never taken here. The
 # deadline is decided in this hold, after the check that trigger `k` is still this reader's, and a deadline or a failed
 # poll stops the acquisition in the same hold, then throws; so a reader whose frame another reader took never stops the
 # next reader's trigger.
 @noinline function poll_live(camera::AndorSDK3Camera, id::Integer, k::Integer, deadline::FrameDeadline)
     @lock camera.lock begin
-        (camera.acquisition_id == id && camera.frames_read < k) || return false
+        (camera.acquisition_id == id && camera.frames_read < k) || return FrameGone()
         try
             return take_frame!(camera, nothing, deadline)
         catch
@@ -890,7 +894,7 @@ function read_live(camera::AndorSDK3Camera, id::Integer, timeout_s::Float64)
         deadline = FrameDeadline(camera, timeout_s)
         while true
             frame = poll_live(camera, id, k, deadline)
-            frame === false && return nothing
+            frame isa FrameGone && return nothing
             frame === nothing || return frame
             sleep(nap_s(camera, deadline))
         end

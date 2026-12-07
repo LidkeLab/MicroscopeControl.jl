@@ -2974,6 +2974,15 @@ end
             @test violations(fake) == String[]
         end
 
+        @testset "a live read infers as a frame or nothing, never anything else" begin
+            camera, fake = streaming(frames = 4, polls = 1)
+            live(camera)
+            @test (@inferred Union{Nothing, Matrix{UInt16}} getlastframe(camera)) == stamped(0, 1, 1, 40, 60)
+            @test (@inferred Union{Array{UInt16, 3}, Matrix{UInt16}} getdata(camera)) == stamped(1, 1, 1, 40, 60)
+            abort(camera)
+            @test violations(fake) == String[]
+        end
+
         @testset "getdata(camera) during a live view is the next frame; a bundle is refused" begin
             camera, fake = streaming(frames = 4, polls = 0)
             live(camera)
