@@ -104,10 +104,10 @@ camera may still be acquiring). A start (`capture`, `live`, `sequence`) is allow
 Every buffer queued to the library is held by one process-wide root from its queuing until an `AT_Flush` of its handle
 succeeds, so a camera dropped while a sequence runs never leaves the library writing into freed memory. The manual
 names `AT_WaitBuffer` and `AT_Flush` as what gives a queued buffer back (M3 p.31) and says nothing of `AT_Close`, so a
-buffer whose flush failed is held for the life of the process, even after the camera is closed. A stop is `AcquisitionStop` and then
-`AT_Flush`; a stop that the camera answers with `AT_ERR_NOTWRITABLE`, and after which `CameraAcquiring` reads false,
-counts as stopped (an idle Zyla answers so), and any other failure throws. Every stop ends the acquisition for every
-read waiting on it, so a waiting reader makes no further library call.
+buffer whose flush failed is held for the life of the process, even after the camera is closed. A stop is
+`AcquisitionStop` and then `AT_Flush`; a stop that the camera answers with `AT_ERR_NOTWRITABLE`, and after which
+`CameraAcquiring` reads false, counts as stopped (an idle Zyla answers so), and any other failure throws. Every stop
+ends the acquisition for every read waiting on it, so a waiting reader makes no further library call.
 
 # Acquisition
 - `capture`: one frame, then the stop.

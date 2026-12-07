@@ -365,7 +365,8 @@ const DECODED_ENCODINGS = ("Mono16", "Mono12", "Mono12Packed")
 # a small number would pass a bounds check.
 rows_span(stride::Integer, height::Integer) = Base.checked_mul(Int(stride), Int(height))
 row_bytes(encoding::AbstractString, width::Integer) =
-    encoding == "Mono12Packed" ? Base.checked_add(Base.checked_mul(3, Int(width)), 1) ÷ 2 : Base.checked_mul(2, Int(width))
+    encoding == "Mono12Packed" ? Base.checked_add(Base.checked_mul(3, Int(width)), 1) ÷ 2 :
+                                 Base.checked_mul(2, Int(width))
 
 # Refuse a frame the driver does not decode, before anything is queued: the start throws, naming the encoding.
 function require_decodable(layout::FrameLayout, unique_id::AbstractString)
