@@ -30,13 +30,26 @@ source, not observed. Hardware checks are owed at each instrument's repin.
   support for Prior Scientific's ProScan II x-y stage controller and NanoScanZ piezo focus controller. It frames the text
   protocol into the controllers' 32-byte HID reports over Linux `hidraw` (`HidLink`, `ask`), finds each controller by the
   first line of its answer to `?` (`open!`, `close!`; both controllers share USB ID 10db:1234 and have no serial-number
-  string), reports `E,n` answers as `PriorError`, and lists what is attached (`list_controllers`). The operating system
-  is a value the link holds (`HidSys`, including the pause and clock the link waits by; `LinuxHidraw` is the only code
-  that calls libc), so tests use a recording fake. Each controller streams idle reports about every millisecond and
-  Linux drops new reports while its 63-report queue is full, so `ask` drains the queue before it sends and reads every
-  waiting report back to back; the fake models the stream, the queue and the drops in its own (fake) time.
-  No stage type is added yet. The link has not run on a controller: it has run only against that recording fake, and its
-  libc calls only on files and pipes. Hardware checks are owed at the instrument's repin.
+  string), reports `E,n` answers as `PriorError` and an answer that did not complete as `IncompleteAnswer`, and lists what
+  is attached (`list_controllers`). The operating system is a value the link holds (`HidSys`, including the lock, pause
+  and clock the link uses; `LinuxHidraw` is the only code that calls libc), so tests use a recording fake. What `ask`
+  does about the wire:
+  - A controller streams idle reports about every millisecond and Linux drops new reports while its 63-report queue is
+    full, so `ask` drains the queue before it sends, reads every waiting report back to back and pauses only when a read
+    finds nothing. If the reader is away more than 40 ms while an answer is incomplete, it throws (text may have been
+    lost) instead of returning damaged text. The deadline counts from the send and nothing that arrives after it is
+    accepted.
+  - An answer is a serial line, so a command sent while an earlier answer is still on its way is answered after it. After
+    an exchange that did not end cleanly, and at the first exchange after `open!`, `ask` first waits until the
+    controller has sent only idle reports for 50 ms. An answer that starts after the next command has gone out cannot
+    be told apart by any wait (a stated limitation).
+  - A node is locked exclusively (`flock`) while a link holds it, so another link, or another process such as a second
+    `list_controllers`, skips it and writes nothing to it; the lock goes when the descriptor closes. `ask` refuses
+    `SERIAL`.
+
+  No stage type is added yet. The link has run once on both real controllers, with no stage moving (`list_controllers`,
+  `open!`, and `ask` of `VERSION`, `?` and `PZ`); the rest, including the wait after an unclean exchange and the lock,
+  has run only against the recording fake and, for the libc calls, on files and pipes.
 - **`AndorSDK3Camera`**: a driver for Andor cameras through the SDK3 library (the Zyla 4.2 PLUS and its family), opened
   by serial number in `initialize` (the constructor is pure), with `capture`, `abort`, `setexposuretime!`, `setroi!`,
   `settriggermode!`, `export_state`, the shared control panel, and the module functions `AndorSDK3.list_cameras`,

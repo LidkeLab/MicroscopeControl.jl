@@ -1,13 +1,18 @@
 # A recording stand-in for the operating system under the Prior HID link, for `test/prior_link.jl`.
 #
 # The seam is a value, not method replacement: `HidLink(sys = fake)` holds a `FakeHidraw`, a subtype of
-# `PriorScientific.HidSys` that implements the seven `hid_*` operations on its own type, so nothing is replaced
-# globally and several fakes can exist at once. No test opens a real node.
+# `PriorScientific.HidSys` that implements the `hid_*` operations (node, lock, pause and clock) on its own type, so
+# nothing is replaced globally and several fakes can exist at once. No test opens a real node.
 #
 # It models hidraw nodes, each with a controller model: it decodes every output report byte by byte, answers the
 # commands `?`, `DATE` and `VERSION` from texts of the shape in the ProScan II manual (section 6.2) and `E,5` to
 # anything else (a NanoScanZ model answers `E,5` to `COMP`, `P`, `VERSION` and `RES,Z`, `0` to `$` and `PZ`, and four
-# lines through `END` to `FOCUS`), and sends the answer as 32-byte input reports.
+# lines through `END` to `FOCUS`), and sends the answer as 32-byte input reports. Answers queue as a serial line's do:
+# a command written while an earlier answer is still being sent is answered after it, and never replaces it.
+#
+# A node is locked as `flock` locks it: `hid_lock` succeeds for one handle at a time, and `lock_externally!` makes a
+# node look held by another process. A handle reads, writes and sets features only while it holds the lock (otherwise a
+# violation); a node may be opened more than once, as a second link or process would.
 #
 # Time is fake: `time` advances by the pauses the link asks for (`hid_pause`), by a fixed cost per read (10 us) and per
 # write (2 ms), and by `advance!`. No test reads a real clock. The wire is modeled as the controllers behave: once its
@@ -22,13 +27,14 @@
 # be opened (`open_errno`), read back a feature report that differs (`readback`), turn the idle stream off
 # (`idle_stream`), and start a session with idle reports already in its input queue (`idle_backlog`). `push_input!`
 # leaves text waiting, as a late answer would. `pauses` counts the link's pauses and `pauses_after_idle` those that
-# directly followed a read of an idle report.
+# directly followed a read of an idle report. A budget of reads and of pauses (`MAX_READS`, `MAX_PAUSES`) makes a link
+# that never gives up fail with `BudgetExceeded` instead of hanging the suite; no correct exchange comes near it.
 #
 # It records every command (`commands`) and every report in order (`reports`: kind, node path, bytes), and lists as
 # `violations` the things a correct driver never does: an output report before the feature report was written, a
 # feature report other than 9600 baud 8N1, a malformed output report (wrong length, report number, line control,
-# count, unterminated text or non-zero padding), a call on a node that is not open, a node opened twice at once, and
-# any `SERIAL`. Every test asserts `violations(fake)` is empty. The texts carry no dates, USB ports or serial numbers
+# count, unterminated text or non-zero padding), a call on a node that is not open, a read or write by a handle that
+# does not hold the node's lock, and any `SERIAL`. Every test asserts `violations(fake)` is empty. The texts carry no dates, USB ports or serial numbers
 # of any real controller.
 module PriorFake
 
@@ -37,7 +43,7 @@ using MicroscopeControl
 const PS = MicroscopeControl.HardwareImplementations.PriorScientific
 
 export FakeHidraw, FakeNode, Model, proscan_node, nanoscanz_node, silent_node, violations, commands, reports,
-       open_paths, push_input!, advance!, fake_time, SLOT_NS, QUEUE_CAP
+       open_paths, push_input!, advance!, fake_time, lock_externally!, drain!, BudgetExceeded, SLOT_NS, QUEUE_CAP
 
 const PROSCAN_INFO = [
     "PROSCAN INFORMATION", "DSP_1 IS 4-AXIS STEPPER VERSION 2.7", "DSP_2 IS 2-AXIS STEPPER VERSION 2.7",
@@ -58,6 +64,14 @@ const SLOT_NS = 1_000_000                         # one report per millisecond f
 const QUEUE_CAP = 63                              # reports a hidraw queue holds before it drops new ones
 const READ_COST_NS = 10_000
 const WRITE_COST_NS = 2_000_000
+const MAX_READS = 400_000
+const MAX_PAUSES = 100_000
+
+"A link read or paused more often than any correct exchange does: it is not going to give up."
+struct BudgetExceeded <: Exception
+    what::String
+end
+Base.showerror(io::IO, e::BudgetExceeded) = print(io, "BudgetExceeded: ", e.what)
 const FEATURE_OK = UInt8[0x00, 0x80, 0x25, 0x00, 0x00, 0x03]
 
 mutable struct Model
@@ -75,31 +89,34 @@ mutable struct Model
     open_errno::Int                               # nonzero: opening the node fails with this errno
     latency_ns::Int                               # from the command written to the first answer report
     idle_stream::Bool                             # idle reports every slot once configured
+    close_errno::Int                              # nonzero: closing the node (which still closes) fails with this
 end
 
 Model(kind::Symbol; silent = false, chunk = PS.MAX_TEXT, idle_between = 0, eol = "\r", status = 0xf0,
       errors = Dict{String,Int}(), replies = Dict{String,String}(), raw_reports = nothing, readback = nothing,
-      idle_backlog = 0, open_errno = 0, latency_ns = SLOT_NS, idle_stream = true) =
+      idle_backlog = 0, open_errno = 0, latency_ns = SLOT_NS, idle_stream = true, close_errno = 0) =
     Model(kind, silent, chunk, idle_between, eol, UInt8(status), errors, replies, raw_reports, readback,
-          idle_backlog, open_errno, latency_ns, idle_stream)
+          idle_backlog, open_errno, latency_ns, idle_stream, close_errno)
 
 mutable struct FakeNode
     path::String
     usb_port::String
     model::Model
-    handle::Int                                   # the open session's handle, 0 when closed
+    handles::Vector{Int}                          # open handles on the node
+    lock_owner::Int                               # the handle that holds the lock, 0 if none
+    external_lock::Bool                           # another process holds the lock
     configured::Bool                              # the feature report was written in this session
     feature::Vector{UInt8}
     queue::Vector{Vector{UInt8}}                  # input reports waiting (at most QUEUE_CAP)
     epoch::Int                                    # fake time the feature report was written, -1 before
     slots::Int                                    # report slots elapsed since the epoch
-    answer::Vector{Vector{UInt8}}                 # answer reports still to be sent, one per slot
-    answer_ready::Int                             # fake time the first of them may go
+    answer::Vector{Tuple{Int,Vector{UInt8}}}      # answer reports still to be sent, one per slot: (ready time, report)
     dropped_text::Int                             # non-idle reports dropped because the queue was full
 end
 
 FakeNode(path, usb_port, model) =
-    FakeNode(path, usb_port, model, 0, false, UInt8[], Vector{UInt8}[], -1, 0, Vector{UInt8}[], 0, 0)
+    FakeNode(path, usb_port, model, Int[], 0, false, false, UInt8[], Vector{UInt8}[], -1, 0,
+             Tuple{Int,Vector{UInt8}}[], 0)
 
 proscan_node(path; usb_port = "port-a", kwargs...) = FakeNode(path, usb_port, Model(:proscan; kwargs...))
 nanoscanz_node(path; usb_port = "port-b", kwargs...) = FakeNode(path, usb_port, Model(:nanoscanz; kwargs...))
@@ -119,16 +136,31 @@ mutable struct FakeHidraw <: PS.HidSys
     pauses::Int
     pauses_after_idle::Int
     last_read::Symbol                             # :none, :nothing, :idle or :text
+    reads::Int
+    last_write_end::Int                           # fake time the last output report finished writing
 end
 
 FakeHidraw(nodes::Vector{FakeNode}) =
-    FakeHidraw(nodes, Dict{Int,FakeNode}(), 100, Tuple{String,String}[], LogEntry[], String[], 0, 0, 0, 0, :none)
+    FakeHidraw(nodes, Dict{Int,FakeNode}(), 100, Tuple{String,String}[], LogEntry[], String[], 0, 0, 0, 0, :none, 0, 0)
 FakeHidraw(nodes::FakeNode...) = FakeHidraw(collect(nodes))
 
 violations(f::FakeHidraw) = copy(f.violations)
 commands(f::FakeHidraw) = copy(f.commands)
 reports(f::FakeHidraw) = copy(f.log)
-open_paths(f::FakeHidraw) = sort!([n.path for n in f.nodes if n.handle != 0])
+open_paths(f::FakeHidraw) = sort!([n.path for n in f.nodes if !isempty(n.handles)])
+
+"Make the node at `path` look locked by another process."
+lock_externally!(f::FakeHidraw, path::AbstractString) = (only(n for n in f.nodes if n.path == path).external_lock = true; nothing)
+
+"Read `handle` until it has nothing, at most `budget` reads; returns how many reports came."
+function drain!(f::FakeHidraw, handle; budget = 1000)
+    n = 0
+    while PS.hid_read(f, handle) !== nothing
+        n += 1
+        n > budget && throw(BudgetExceeded("a drain of the fake's queue read more than $budget reports"))
+    end
+    return n
+end
 
 "Let `ns` nanoseconds of fake time pass."
 advance!(f::FakeHidraw, ns::Integer) = (f.time += ns; nothing)
@@ -178,9 +210,9 @@ function tick!(f::FakeHidraw, node::FakeNode)
         ts = node.epoch + (node.slots + 1) * SLOT_NS
         ts > f.time && break
         node.slots += 1
-        due = !isempty(node.answer) && ts >= node.answer_ready
+        due = !isempty(node.answer) && ts >= node.answer[1][1]
         report = if due
-            popfirst!(node.answer)
+            popfirst!(node.answer)[2]
         elseif node.model.idle_stream
             input_report(node.model.status, UInt8[])
         elseif isempty(node.answer)
@@ -214,12 +246,18 @@ end
 # --- the seam ----------------------------------------------------------------------------------------------------
 PS.hid_nodes(f::FakeHidraw) = [PS.HidNode(n.path, n.usb_port) for n in f.nodes]
 
-function session(f::FakeHidraw, handle, what)
-    if haskey(f.sessions, handle)
-        return f.sessions[handle]
+# The node a handle is open on. Reads, writes and feature reports need the lock (`need_lock`): another process holding
+# the node, or this handle not holding it, is a violation, because the other holder would receive the text.
+function session(f::FakeHidraw, handle, what; need_lock = true)
+    if !haskey(f.sessions, handle)
+        push!(f.violations, "$what on a node that is not open (handle $handle)")
+        throw(SystemError(what, Libc.EBADF))
     end
-    push!(f.violations, "$what on a node that is not open (handle $handle)")
-    throw(SystemError(what, Libc.EBADF))
+    node = f.sessions[handle]
+    if need_lock && (node.lock_owner != handle || node.external_lock)
+        push!(f.violations, "$what on $(node.path) without holding its lock")
+    end
+    return node
 end
 
 function PS.hid_open(f::FakeHidraw, path::AbstractString)
@@ -227,18 +265,28 @@ function PS.hid_open(f::FakeHidraw, path::AbstractString)
     i === nothing && throw(SystemError("open $path", Libc.ENOENT))
     node = f.nodes[i]
     node.model.open_errno == 0 || throw(SystemError("open $path", node.model.open_errno))
-    node.handle == 0 || push!(f.violations, "$path opened while it was already open")
     handle = f.next_handle += 1
-    node.handle = handle
-    node.configured = false
-    node.feature = UInt8[]
-    node.queue = [input_report(node.model.status, UInt8[]) for _ in 1:min(node.model.idle_backlog, QUEUE_CAP)]
-    node.epoch = -1
-    node.slots = 0
-    node.answer = Vector{UInt8}[]
+    if isempty(node.handles)                      # the first open starts a session; a second sees the same wire
+        node.configured = false
+        node.feature = UInt8[]
+        node.queue = [input_report(node.model.status, UInt8[]) for _ in 1:min(node.model.idle_backlog, QUEUE_CAP)]
+        node.epoch = -1
+        node.slots = 0
+        node.answer = Tuple{Int,Vector{UInt8}}[]
+    end
+    push!(node.handles, handle)
     f.sessions[handle] = node
     f.max_open = max(f.max_open, length(f.sessions))
     return handle
+end
+
+PS.hid_handle_type(::FakeHidraw) = Int
+
+function PS.hid_lock(f::FakeHidraw, handle)
+    node = session(f, handle, "lock"; need_lock = false)
+    (node.external_lock || (node.lock_owner != 0 && node.lock_owner != handle)) && return false
+    node.lock_owner = handle
+    return true
 end
 
 function PS.hid_set_feature(f::FakeHidraw, handle, report::Vector{UInt8})
@@ -293,17 +341,20 @@ function PS.hid_write(f::FakeHidraw, handle, report::Vector{UInt8})
     startswith(command, "SERIAL") && push!(f.violations, "SERIAL sent to $(node.path)")
     m = node.model
     if !m.silent
-        node.answer = m.raw_reports === nothing ?
-                      text_reports(answer_text(m, command), m.chunk, m.idle_between, m.status) : copy(m.raw_reports)
-        node.answer_ready = f.time + m.latency_ns
+        sent = m.raw_reports === nothing ?
+                  text_reports(answer_text(m, command), m.chunk, m.idle_between, m.status) : copy(m.raw_reports)
+        ready = f.time + m.latency_ns
+        append!(node.answer, [(ready, r) for r in sent])   # queued behind an answer still being sent
     end
     f.time += WRITE_COST_NS                       # the write takes time, and the node keeps sending meanwhile
     tick!(f, node)
+    f.last_write_end = f.time
     return nothing
 end
 
 function PS.hid_read(f::FakeHidraw, handle)
     node = session(f, handle, "read")
+    (f.reads += 1) > MAX_READS && throw(BudgetExceeded("the link read more than $MAX_READS reports"))
     tick!(f, node)
     f.time += READ_COST_NS
     if isempty(node.queue)
@@ -317,7 +368,7 @@ function PS.hid_read(f::FakeHidraw, handle)
 end
 
 function PS.hid_pause(f::FakeHidraw, seconds::Real)
-    f.pauses += 1
+    (f.pauses += 1) > MAX_PAUSES && throw(BudgetExceeded("the link paused more than $MAX_PAUSES times"))
     f.last_read === :idle && (f.pauses_after_idle += 1)
     f.time += round(Int, seconds * 1e9)
     yield()                                       # another task may run while this one waits
@@ -332,7 +383,9 @@ function PS.hid_close(f::FakeHidraw, handle)
         throw(SystemError("close hidraw", Libc.EBADF))
     end
     node = pop!(f.sessions, handle)
-    node.handle = 0
+    filter!(!=(handle), node.handles)
+    node.lock_owner == handle && (node.lock_owner = 0)
+    node.model.close_errno == 0 || throw(SystemError("close hidraw", node.model.close_errno))   # the node is closed
     return nothing
 end
 

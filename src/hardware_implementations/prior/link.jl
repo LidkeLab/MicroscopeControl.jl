@@ -1,20 +1,25 @@
 # The link to a Prior controller: HID reports in and out, the text exchange over them, and the search for a controller.
 #
 # Layers, bottom up:
-#   - `HidSys` is the seam: the nine operations the link needs from the operating system (seven for the node, a pause
-#     and a clock). `LinuxHidraw` is the only code that calls libc; a test holds a recording fake instead
-#     (`test/prior_fake.jl`), whose time is the pauses the link asks for.
-#   - `HidLink` frames text into 33-byte output reports and takes text out of 32-byte input reports
-#     (`link_send`, `link_receive`, `link_pause`, `link_clock_ns`). A serial link would implement the same methods.
-#   - `ask` is the exchange, written against `PriorLink` and those two methods only.
+#   - `HidSys` is the seam: the operations the link needs from the operating system (seven on a node, including its
+#     lock, and a pause and a clock). `LinuxHidraw` is the only code that calls libc; a test holds a recording fake
+#     instead (`test/prior_fake.jl`), whose time is the pauses the link asks for.
+#   - `HidLink` frames text into 33-byte output reports and takes text out of 32-byte input reports. Its byte-level
+#     methods are `link_send`, `link_receive`, `link_pause`, `link_clock_ns` and `max_payload`; a serial link would
+#     implement the same ones.
+#   - `ask` is the exchange, written against `PriorLink` and those methods.
 #   - `open!` finds the controller of a kind among the hidraw nodes; `list_controllers` shows what is there.
 #
 # What the controllers do on the wire, as read on both: once the feature report is written each sends an idle input
 # report (count 0) about every millisecond, continuously, and none before. Linux's hidraw keeps 64 reports per open file
 # (63 usable) and drops NEW reports when that queue is full, so between commands the queue fills with idle reports in
 # about 63 ms and anything the controller sends after that, answer text included, is lost until it is read. Hence the
-# two rules of `ask`: drain the queue before sending, and while reading an answer read every waiting report back to
-# back, pausing only when a read finds nothing.
+# rules of `ask`: drain the queue before sending; while reading an answer read every waiting report back to back,
+# pausing only when a read finds nothing; and treat a gap in the reading long enough to fill the queue as an error.
+#
+# A controller's answer is a serial line: a command sent while an earlier answer is still on its way is answered after
+# it. So an exchange that did not end cleanly (an answer incomplete, a stall, an error) is followed by a wait until the
+# controller has been quiet for `QUIET_WINDOW_NS` before the next command goes out.
 #
 # The framing is the Cypress HID-to-serial bridge's (packet format 1 of the Linux kernel's `cypress_m8`), as
 # confirmed on both controllers: the 5-byte feature report holds the baud rate and line settings and must be written
@@ -31,7 +36,24 @@ const FEATURE_9600_8N1 = UInt8[0x00, 0x80, 0x25, 0x00, 0x00, 0x03]   # 9600 baud
 const CR = 0x0d
 const LF = 0x0a
 const EMPTY_READ_PAUSE_S = 0.002
-const MAX_ANSWER_BYTES = 65536                # an answer longer than this is a device that never ends a line
+
+"""
+    PriorScientific.QUIET_WINDOW_NS
+
+After an exchange that did not end cleanly, and before the first exchange after `open!`, [`ask`](@ref) reads and
+discards until the controller has sent nothing but idle reports for this long (50 ms, on the link's clock), so that the
+rest of an earlier answer, still on its way, is not taken for the answer to the next command.
+"""
+const QUIET_WINDOW_NS = Int64(50_000_000)
+
+"""
+    PriorScientific.STALL_NS
+
+While an answer is incomplete, a gap of more than this (40 ms, on the link's clock) between the write and a read, or
+between two reads, is an error: Linux's queue of input reports holds 63 and drops new reports when full, which a
+controller sending one idle report per millisecond fills in about 63 ms, so text may have been lost.
+"""
+const STALL_NS = Int64(40_000_000)
 
 # The controllers' error answers `E,n` (ProScan II manual, section 6.10).
 const ERROR_NAMES = Dict{Int,String}(
@@ -64,24 +86,47 @@ function Base.showerror(io::IO, e::PriorError)
     print(io, "PriorError: ", repr(e.command), " answered E,", e.code, " (", e.name, ")")
 end
 
+"""
+    PriorScientific.IncompleteAnswer(command, reason, lines, partial)
+
+An answer to `command` did not complete. `reason` is `:timeout` (the answer was not complete by the deadline, or
+what arrived after it is refused) or `:stall` (the reader was away longer than [`STALL_NS`](@ref) while the answer
+was incomplete, so the kernel may have dropped text). `lines` holds the complete lines that had arrived and `partial`
+the text of a line that had not ended.
+"""
+struct IncompleteAnswer <: Exception
+    command::String
+    reason::Symbol
+    lines::Vector{String}
+    partial::String
+    detail::String
+end
+
+function Base.showerror(io::IO, e::IncompleteAnswer)
+    shown = isempty(e.lines) ? "no complete line" : "lines " * repr(e.lines)
+    isempty(e.partial) || (shown *= " and the partial line " * repr(e.partial))
+    print(io, "IncompleteAnswer: ", e.detail, "; received ", shown)
+end
+
 # --- the seam --------------------------------------------------------------------------------------------------------
 """
     PriorScientific.PriorLink
 
 The supertype of the ways to reach a Prior controller. A link holds a `ReentrantLock` in its `lock` field, held for the
-whole of one exchange, and implements `link_send`, `link_receive`, `link_pause`, `link_clock_ns` and `max_payload`;
-[`ask`](@ref) is written against those. [`HidLink`](@ref) is the only one so far.
+whole of one exchange, a `clean` flag that records whether its last exchange ended cleanly, and implements `isopen`,
+`link_send`, `link_receive`, `link_pause`, `link_clock_ns` and `max_payload`; [`ask`](@ref) is written against those.
+[`HidLink`](@ref) is the only one so far.
 """
 abstract type PriorLink end
 
 """
     PriorScientific.HidSys
 
-The operating system as the HID link sees it: [`hid_nodes`](@ref), [`hid_open`](@ref), [`hid_set_feature`](@ref),
-[`hid_get_feature`](@ref), [`hid_write`](@ref), [`hid_read`](@ref), [`hid_close`](@ref), and the pause and clock the link
-waits by, [`hid_pause`](@ref) and [`hid_clock_ns`](@ref). [`LinuxHidraw`](@ref) is the real one; a test supplies a
-recording fake whose time is the pauses the link asks for. A handle is whatever `hid_open` returns, passed back to the
-node methods.
+The operating system as the HID link sees it: [`hid_nodes`](@ref), [`hid_open`](@ref), [`hid_lock`](@ref),
+[`hid_set_feature`](@ref), [`hid_get_feature`](@ref), [`hid_write`](@ref), [`hid_read`](@ref), [`hid_close`](@ref), and
+the pause and clock the link waits by, [`hid_pause`](@ref) and [`hid_clock_ns`](@ref). [`LinuxHidraw`](@ref) is the real
+one; a test supplies a recording fake whose time is the pauses the link asks for. A handle is whatever `hid_open`
+returns, passed back to the node methods; [`hid_handle_type`](@ref) names its type.
 """
 abstract type HidSys end
 
@@ -110,16 +155,27 @@ Open the node at `path` for reading and writing without blocking, and return its
 function hid_open end
 
 """
+    PriorScientific.hid_lock(sys, handle) -> Bool
+
+Take an exclusive advisory lock on the open node without waiting: `true` if this handle now holds it, `false` if
+another handle, in this process or another, holds it. The lock goes with the handle, so it is freed when the handle is
+closed or the process ends. Only the holder reads from or writes to the node.
+"""
+function hid_lock end
+
+"""
     PriorScientific.hid_set_feature(sys, handle, report::Vector{UInt8})
 
-Send `report`, the report number 0 followed by the feature report's bytes, to the open node.
+Send `report`, the report number 0 followed by the feature report's bytes, to the open node. Throws unless the whole
+report was transferred.
 """
 function hid_set_feature end
 
 """
     PriorScientific.hid_get_feature(sys, handle, nbytes::Integer) -> Vector{UInt8}
 
-Read the feature report of the open node: `nbytes` bytes, the first being the report number 0.
+Read the feature report of the open node: `nbytes` bytes, the first being the report number 0. Throws unless
+`nbytes` were transferred.
 """
 function hid_get_feature end
 
@@ -140,7 +196,7 @@ function hid_read end
 """
     PriorScientific.hid_close(sys, handle)
 
-Close the open node.
+Close the open node, which frees its lock.
 """
 function hid_close end
 
@@ -152,13 +208,21 @@ Wait `seconds`. The link waits only through this, so a fake can count the wait a
 function hid_pause end
 
 """
-    PriorScientific.hid_clock_ns(sys) -> Int
+    PriorScientific.hid_clock_ns(sys) -> Int64
 
-The clock the link's deadlines read, in integer nanoseconds, on the same time `hid_pause` advances.
+The clock the link's deadlines read, in nanoseconds, on the same time `hid_pause` advances.
 """
 function hid_clock_ns end
 
-for f in (:hid_nodes, :hid_open, :hid_set_feature, :hid_get_feature, :hid_write, :hid_read, :hid_close,
+"""
+    PriorScientific.hid_handle_type(sys)
+
+The type of the handles `hid_open` returns for `sys`, which a [`HidLink`](@ref) uses for its concrete `handle` field.
+`Any` unless a seam says otherwise.
+"""
+hid_handle_type(::HidSys) = Any
+
+for f in (:hid_nodes, :hid_open, :hid_lock, :hid_set_feature, :hid_get_feature, :hid_write, :hid_read, :hid_close,
           :hid_pause, :hid_clock_ns)
     @eval $f(sys::HidSys, args...) = error($(string(f)) * " not implemented for " * string(typeof(sys)))
 end
@@ -174,22 +238,44 @@ hidiocsfeature(len::Integer) = ioc(3, 'H', 0x06, len)
 "`HIDIOCGFEATURE(len)` of `linux/hidraw.h`."
 hidiocgfeature(len::Integer) = ioc(3, 'H', 0x07, len)
 
-"""
-    PriorScientific.LinuxHidraw(; sysfs = "/sys/class/hidraw", dev = "/dev")
+const LOCK_EX = Cint(2)                        # sys/file.h
+const LOCK_NB = Cint(4)
 
-The Linux `hidraw` interface, through libc `open`, `ioctl`, `read`, `write` and `close`: the only code of this module
-that calls libc. Nodes are found through `sysfs` and opened at `dev`. The account needs read-write access to the
-`hidraw` nodes of USB ID 10db:1234 (for example a udev rule); without it `hid_open` throws a `SystemError` that says so.
-It has not run on a controller from this repository's tests; they use a recording fake.
+"""
+    PriorScientific.LinuxHidraw(; sysfs = "/sys/class/hidraw", dev = "/dev", kernel = Sys.KERNEL)
+
+The Linux `hidraw` interface, through libc `open`, `flock`, `ioctl`, `read`, `write` and `close`: the only code of
+this module that calls libc. Nodes are found through `sysfs` and opened at `dev`. `kernel` is the operating system it
+believes it runs on; anything but `:Linux` makes `hid_nodes` and `hid_open` throw that the HID link works only on
+Linux. The account needs read-write access to the `hidraw` nodes of USB ID 10db:1234 (for example a udev rule);
+without it `hid_open` throws a `SystemError` that says so.
 """
 struct LinuxHidraw <: HidSys
     sysfs::String
     dev::String
+    kernel::Symbol
 end
-LinuxHidraw(; sysfs::AbstractString = "/sys/class/hidraw", dev::AbstractString = "/dev") =
-    LinuxHidraw(String(sysfs), String(dev))
+LinuxHidraw(; sysfs::AbstractString = "/sys/class/hidraw", dev::AbstractString = "/dev", kernel::Symbol = Sys.KERNEL) =
+    LinuxHidraw(String(sysfs), String(dev), kernel)
 
+hid_handle_type(::LinuxHidraw) = Cint
+
+function require_linux(sys::LinuxHidraw)
+    sys.kernel === :Linux || error("the hidraw link works on Linux only; this is $(sys.kernel)")
+    return nothing
+end
+
+# A negative return is the kernel's error, with `err` read before anything else could change it; a nonnegative one
+# must be the number of bytes asked for.
+function check_transfer(rc::Integer, wanted::Integer, what::AbstractString, err::Integer)
+    rc < 0 && throw(SystemError(what, err))
+    rc == wanted || error("$what transferred $rc bytes; expected $wanted")
+    return nothing
+end
+
+"The hidraw nodes of USB ID 10db:1234 under `sys.sysfs`, in numeric order. Throws off Linux."
 function hid_nodes(sys::LinuxHidraw)
+    require_linux(sys)
     isdir(sys.sysfs) || return HidNode[]
     found = Tuple{Int,HidNode}[]
     for name in readdir(sys.sysfs)
@@ -207,65 +293,80 @@ function hid_nodes(sys::LinuxHidraw)
     return [node for (_, node) in sort!(found; by = first)]
 end
 
-function require_linux()
-    Sys.islinux() || error("the hidraw link works on Linux only; this is $(Sys.KERNEL)")
-end
-
 const PERMISSION_HINT = "the account needs read-write access to the hidraw nodes of USB ID 10db:1234 " *
                         "(for example a udev rule)"
 
-function hid_open(::LinuxHidraw, path::AbstractString)
-    require_linux()
+"`open(2)` of `path` read-write, non-blocking and close-on-exec."
+function hid_open(sys::LinuxHidraw, path::AbstractString)
+    require_linux(sys)
     flags = Cint(Base.Filesystem.JL_O_RDWR | Base.Filesystem.JL_O_NONBLOCK | Base.Filesystem.JL_O_CLOEXEC)
     fd = @ccall open(String(path)::Cstring, flags::Cint; 0::Cuint)::Cint
+    err = Libc.errno()
     if fd < 0
-        err = Libc.errno()
         hint = err in (Libc.EACCES, Libc.EPERM) ? ": " * PERMISSION_HINT : ""
         throw(SystemError("open " * path * hint, err))
     end
     return fd
 end
 
+"`flock(2)` with `LOCK_EX | LOCK_NB`: `false` when another open file description holds the lock."
+function hid_lock(::LinuxHidraw, fd::Cint)
+    rc = @ccall flock(fd::Cint, (LOCK_EX | LOCK_NB)::Cint)::Cint
+    err = Libc.errno()
+    rc == 0 && return true
+    err == Libc.EAGAIN && return false           # EWOULDBLOCK is EAGAIN on Linux
+    throw(SystemError("flock on hidraw", err))
+end
+
+"`HIDIOCSFEATURE`: the whole report must be transferred."
 function hid_set_feature(::LinuxHidraw, fd::Cint, report::Vector{UInt8})
     buf = copy(report)
     req = Culong(hidiocsfeature(length(buf)))
     rc = GC.@preserve buf @ccall ioctl(fd::Cint, req::Culong; pointer(buf)::Ptr{UInt8})::Cint
-    rc < 0 && throw(SystemError("ioctl HIDIOCSFEATURE($(length(buf)))", Libc.errno()))
-    return nothing
+    err = Libc.errno()
+    check_transfer(rc, length(buf), "ioctl HIDIOCSFEATURE($(length(buf)))", err)
 end
 
+"`HIDIOCGFEATURE`: `nbytes` must be transferred; byte 1 is the report number 0."
 function hid_get_feature(::LinuxHidraw, fd::Cint, nbytes::Integer)
-    buf = zeros(UInt8, nbytes)       # byte 1 is the report number 0
+    buf = zeros(UInt8, nbytes)
     req = Culong(hidiocgfeature(nbytes))
     rc = GC.@preserve buf @ccall ioctl(fd::Cint, req::Culong; pointer(buf)::Ptr{UInt8})::Cint
-    rc < 0 && throw(SystemError("ioctl HIDIOCGFEATURE($nbytes)", Libc.errno()))
+    err = Libc.errno()
+    check_transfer(rc, nbytes, "ioctl HIDIOCGFEATURE($nbytes)", err)
     return buf
 end
 
+"`write(2)` of one output report; a short write throws."
 function hid_write(::LinuxHidraw, fd::Cint, report::Vector{UInt8})
     n = GC.@preserve report @ccall write(fd::Cint, pointer(report)::Ptr{UInt8}, length(report)::Csize_t)::Cssize_t
-    n < 0 && throw(SystemError("write to hidraw", Libc.errno()))
-    n == length(report) || error("short write to hidraw: $n of $(length(report)) bytes")
-    return nothing
+    err = Libc.errno()
+    check_transfer(n, length(report), "write to hidraw", err)
 end
 
+"`read(2)` of one input report; `EAGAIN` is `nothing`."
 function hid_read(::LinuxHidraw, fd::Cint)
     buf = zeros(UInt8, REPORT_BYTES)
     n = GC.@preserve buf @ccall read(fd::Cint, pointer(buf)::Ptr{UInt8}, REPORT_BYTES::Csize_t)::Cssize_t
+    err = Libc.errno()
     if n < 0
-        err = Libc.errno()
         err == Libc.EAGAIN && return nothing
         throw(SystemError("read from hidraw", err))
     end
     return resize!(buf, n)
 end
 
+"`sleep`."
 hid_pause(::LinuxHidraw, seconds::Real) = sleep(seconds)
-hid_clock_ns(::LinuxHidraw) = Int(time_ns())
 
+"The monotonic clock, `time_ns`, as an `Int64`."
+hid_clock_ns(::LinuxHidraw) = Int64(time_ns())
+
+"`close(2)`, which also frees the node's lock."
 function hid_close(::LinuxHidraw, fd::Cint)
     rc = @ccall close(fd::Cint)::Cint
-    rc < 0 && throw(SystemError("close hidraw", Libc.errno()))
+    err = Libc.errno()
+    rc < 0 && throw(SystemError("close hidraw", err))
     return nothing
 end
 
@@ -275,37 +376,48 @@ end
 
 A link to one Prior controller over its USB HID interface. Constructing it opens nothing; [`open!`](@ref) finds a
 controller and [`close!`](@ref) releases it. `sys` is the [`HidSys`](@ref) it talks through; `timeout_s` is how long
-[`ask`](@ref) waits for an answer after sending its command. Not exported.
+[`ask`](@ref) waits for an answer after sending its command. The node it holds is locked against any other link or
+process (`hid_lock`) until `close!`, or until its handle is closed some other way. Not exported.
 """
-mutable struct HidLink <: PriorLink
-    sys::HidSys
+mutable struct HidLink{S<:HidSys,H} <: PriorLink
+    sys::S
     timeout_s::Float64
     lock::ReentrantLock
-    handle::Any            # `nothing` while closed
-    node::String           # the path of the node held
-    kind::Symbol           # `:proscan` or `:nanoscanz` while open, else `:none`
+    handle::Union{Nothing,H}       # `nothing` while closed
+    node::String                   # the path of the node held
+    kind::Symbol                   # `:proscan` or `:nanoscanz` while open, else `:none`
+    clean::Bool                    # whether the last exchange ended cleanly; false from `open!` until one does
+end
+
+function check_timeout(timeout_s::Real)
+    isfinite(timeout_s) && timeout_s > 0 || throw(ArgumentError("timeout_s must be positive and finite, got $timeout_s"))
+    return Float64(timeout_s)
 end
 
 function HidLink(; sys::HidSys = LinuxHidraw(), timeout_s::Real = 2.0)
-    isfinite(timeout_s) && timeout_s > 0 || throw(ArgumentError("timeout_s must be positive and finite, got $timeout_s"))
-    return HidLink(sys, Float64(timeout_s), ReentrantLock(), nothing, "", :none)
+    return HidLink{typeof(sys),hid_handle_type(sys)}(sys, check_timeout(timeout_s), ReentrantLock(), nothing, "", :none,
+                                                      false)
 end
 
+"Whether `link` holds a node."
 Base.isopen(link::HidLink) = link.handle !== nothing
 
-# The nodes this process holds, as (sys, path): `open!` skips them. The lock also serializes searches, so two
-# threads do not probe the same node at once. Lock order: a link's own lock, then this one.
-const HELD = Set{Tuple{Any,String}}()
-const HELD_LOCK = ReentrantLock()
+"""
+    PriorScientific.max_payload(link) -> Int
 
-# The text of a command as bytes, with its carriage return; a command that does not fit one report is refused here,
-# before anything is sent. ASCII only, and no CR or LF inside, which would send a second command.
+The most text bytes, carriage return included, that one command to `link` may have.
+"""
 max_payload(::HidLink) = MAX_TEXT
 
+# The text of a command as bytes, with its carriage return. Refused before anything is sent: a command that is not
+# ASCII, holds a CR or LF (which would send a second command), is `SERIAL` (no code in this module asks a controller its
+# serial number), or does not fit one report.
 function encode_command(link::PriorLink, command::AbstractString)
     isascii(command) || throw(ArgumentError("a Prior command is ASCII, got $(repr(command))"))
     any(c -> c == '\r' || c == '\n', command) &&
         throw(ArgumentError("a Prior command holds no carriage return or line feed, got $(repr(command))"))
+    startswith(uppercase(strip(command)), "SERIAL") &&
+        throw(ArgumentError("this module never asks a controller its serial number, got $(repr(command))"))
     payload = push!(Vector{UInt8}(codeunits(command)), CR)
     length(payload) <= max_payload(link) ||
         throw(ArgumentError("command $(repr(command)) is $(length(payload)) bytes with its carriage return; " *
@@ -313,10 +425,13 @@ function encode_command(link::PriorLink, command::AbstractString)
     return payload
 end
 
-# Send `payload` (at most `max_payload` bytes) as one output report: report number 0, line control, count, text,
-# zeros to 33 bytes.
+"""
+    PriorScientific.link_send(link, payload::Vector{UInt8})
+
+Send `payload`, a command's bytes with their carriage return, as one output report: report number 0, line control,
+count, text, zeros to 33 bytes.
+"""
 function link_send(link::HidLink, payload::Vector{UInt8})
-    length(payload) <= MAX_TEXT || throw(ArgumentError("a report carries at most $MAX_TEXT text bytes"))
     report = zeros(UInt8, OUTPUT_BYTES)
     report[2] = LINE_CONTROL
     report[3] = length(payload)
@@ -325,11 +440,26 @@ function link_send(link::HidLink, payload::Vector{UInt8})
     return nothing
 end
 
+"""
+    PriorScientific.link_pause(link, seconds)
+
+Wait `seconds` on the link's clock.
+"""
 link_pause(link::HidLink, seconds::Real) = hid_pause(link.sys, seconds)
+
+"""
+    PriorScientific.link_clock_ns(link) -> Int64
+
+The link's clock in nanoseconds; every deadline and window is measured on it.
+"""
 link_clock_ns(link::HidLink) = hid_clock_ns(link.sys)
 
-# One input report's text: `nothing` when no report waits, an empty vector for an idle report (count 0), else the
-# text. The status byte is not interpreted.
+"""
+    PriorScientific.link_receive(link) -> Union{Nothing,Vector{UInt8}}
+
+One input report's text: `nothing` when no report waits, an empty vector for an idle report (count 0), else the text.
+The status byte is not interpreted. A report that is not 32 bytes, or claims more than 30 text bytes, throws.
+"""
 function link_receive(link::HidLink)
     report = hid_read(link.sys, link.handle)
     report === nothing && return nothing
@@ -340,33 +470,71 @@ function link_receive(link::HidLink)
     return report[3:2+count]
 end
 
-# Throw away what is waiting, idle reports included, until the node has nothing. Bounded by `deadline` (ns), so a
-# node that never stops talking is an error and not a hang.
-function link_discard!(link::PriorLink, deadline::Int)
+"""
+    PriorScientific.link_discard!(link, deadline)
+
+Read and throw away what is waiting, idle reports included, until a read finds nothing. Past `deadline` (the link's
+clock, ns) it throws, so a node that never stops talking is an error and not a hang.
+"""
+function link_discard!(link::PriorLink, deadline::Int64)
     while link_receive(link) !== nothing
         link_clock_ns(link) < deadline || error("the controller never stopped sending before the command went out")
     end
     return nothing
 end
 
+"""
+    PriorScientific.link_quiet!(link, deadline)
+
+Read and throw away text until the controller has sent nothing but idle reports for [`QUIET_WINDOW_NS`](@ref). Past
+`deadline` (the link's clock, ns) it throws.
+"""
+function link_quiet!(link::PriorLink, deadline::Int64)
+    last_text = link_clock_ns(link)
+    while true
+        chunk = link_receive(link)
+        now = link_clock_ns(link)
+        chunk === nothing || isempty(chunk) || (last_text = now)
+        now - last_text >= QUIET_WINDOW_NS && return nothing
+        now < deadline || error("the controller never went quiet before the command went out")
+        chunk === nothing && link_pause(link, EMPTY_READ_PAUSE_S)
+    end
+end
+
 # --- the exchange ----------------------------------------------------------------------------------------------------
-function describe_arrival(lines, partial)
-    shown = isempty(lines) ? "no complete line" : "lines " * repr(lines)
-    return isempty(partial) ? shown : shown * " and the partial line " * repr(String(copy(partial)))
+function incomplete(command, reason, done, partial, detail)
+    return IncompleteAnswer(command, reason, copy(done), String(copy(partial)), detail)
 end
 
 """
     PriorScientific.ask(link, command; lines = 1)
 
 Send `command` to the controller and return its answer: a `String` for `lines = 1`, a `Vector{String}` of that many
-lines for a larger number, or every line through the one that says `END` for `lines = :end` (as `?` answers). A line
-ends at a carriage return; line feeds are dropped. The whole exchange runs under the link's lock: input already waiting
-is discarded (essential: a controller streams idle reports and Linux drops new ones while its queue is full), the
-command goes out with its carriage return, and the link is read until the lines are complete, every waiting report
-back to back and a pause only when a read finds nothing. An
-answer `E,n` throws [`PriorError`](@ref). The wait is `timeout_s` from the send; past it, `ask` throws an error that names
-the command and says what had arrived. A command whose text with its carriage return does not fit one 30-byte report
-throws `ArgumentError` before anything is sent.
+lines for a larger number, or every line through the one that says `END` for `lines = :end` (as `?` answers). Ask for
+every line the controller sends: `DATE` answers two. A line ends at a carriage return; line feeds are dropped. The
+whole exchange runs under the link's lock:
+
+  - Before the command goes out, text still on its way is dealt with. After a clean exchange (every expected line read,
+    nothing thrown, and nothing left over in the last report) the link drains what is waiting. After any other ending,
+    and at the first exchange after [`open!`](@ref), it reads and discards until the controller has sent only idle
+    reports for [`QUIET_WINDOW_NS`](@ref), because an answer is a serial line and a command sent while an earlier answer
+    is still on its way is answered after it. The first is essential: a controller streams idle reports and Linux
+    drops new ones while its queue is full.
+  - The command goes out with its carriage return, and the link is read until the lines are complete, every waiting
+    report back to back and a pause only when a read finds nothing.
+  - The deadline is `timeout_s` from the send and is checked after every read, before its text is accepted: nothing
+    that arrives after it is returned. Past it, `ask` throws [`IncompleteAnswer`](@ref) naming the command and what had
+    arrived.
+  - While the answer is incomplete, a gap of more than [`STALL_NS`](@ref) between the write and a read, or between two
+    reads, also throws [`IncompleteAnswer`](@ref) (`:stall`): the reader was away long enough for the kernel to have
+    dropped text.
+  - An answer `E,n` throws [`PriorError`](@ref).
+
+A command whose text with its carriage return does not fit one 30-byte report, one that is not ASCII, one with a
+carriage return or line feed in it, and `SERIAL` throw `ArgumentError` before anything is sent.
+
+`[limitation]` An answer that starts after the next command has gone out cannot be told from that command's answer by
+any drain or wait. Allow for it where an answer may come late (a move, a deadline shorter than the controller needs).
 """
 function ask(link::PriorLink, command::AbstractString; lines::Union{Int,Symbol} = 1)
     (lines === :end || (lines isa Int && lines >= 1)) ||
@@ -375,29 +543,40 @@ function ask(link::PriorLink, command::AbstractString; lines::Union{Int,Symbol} 
     command = String(command)
     lock(link.lock) do
         isopen(link) || error("the Prior link is closed; ask $(repr(command)) needs an open link")
-        limit_ns = round(Int, link.timeout_s * 1e9)
-        link_discard!(link, link_clock_ns(link) + limit_ns)
+        limit_ns = round(Int64, link.timeout_s * 1e9)
+        was_clean = link.clean
+        link.clean = false                            # stays false unless this exchange ends cleanly
+        start = link_clock_ns(link)
+        if was_clean
+            link_discard!(link, start + limit_ns)
+        else
+            link_quiet!(link, start + limit_ns + 2 * QUIET_WINDOW_NS)
+        end
         link_send(link, payload)
-        deadline = link_clock_ns(link) + limit_ns
+        sent = link_clock_ns(link)
+        deadline = sent + limit_ns
+        last = sent                                   # when the previous read, or the write, finished
         done = String[]
         partial = UInt8[]
-        received = 0
         while true
+            before = link_clock_ns(link)
+            before - last > STALL_NS &&
+                throw(incomplete(command, :stall, done, partial,
+                                 "the reader stalled for $(round((before - last) / 1e6; digits = 1)) ms while " *
+                                 "waiting for the answer to $(repr(command)); the kernel may have dropped answer text"))
             chunk = link_receive(link)
+            last = link_clock_ns(link)
+            last >= deadline &&
+                throw(incomplete(command, :timeout, done, partial,
+                                 "Prior controller gave no complete answer to $(repr(command)) within " *
+                                 "$(link.timeout_s) s"))
             if chunk === nothing || isempty(chunk)
-                link_clock_ns(link) >= deadline &&
-                    error("Prior controller gave no complete answer to $(repr(command)) within $(link.timeout_s) s; " *
-                          "received " * describe_arrival(done, partial))
                 # Pause only when nothing is waiting. After an idle report read the next at once: a pause there lets
                 # the queue fill with idle reports, and the answer behind them is dropped.
                 chunk === nothing && link_pause(link, EMPTY_READ_PAUSE_S)
                 continue
             end
-            received += length(chunk)
-            received > MAX_ANSWER_BYTES &&
-                error("Prior controller sent more than $MAX_ANSWER_BYTES bytes without finishing its answer to " *
-                      "$(repr(command)); received " * describe_arrival(done, partial))
-            for byte in chunk
+            for (i, byte) in enumerate(chunk)
                 byte == LF && continue
                 if byte != CR
                     push!(partial, byte)
@@ -409,21 +588,36 @@ function ask(link::PriorLink, command::AbstractString; lines::Union{Int,Symbol} 
                 m === nothing || throw(PriorError(command, parse(Int, m[1])))
                 push!(done, line)
                 complete = lines === :end ? strip(line) == "END" : length(done) == lines
-                complete && return lines == 1 ? done[1] : done
+                if complete
+                    # Bytes left in this report after the last line mean the controller sent more than was asked for.
+                    link.clean = all(==(LF), view(chunk, i+1:length(chunk)))
+                    return lines == 1 ? done[1] : done
+                end
             end
         end
     end
 end
 
 # --- finding a controller --------------------------------------------------------------------------------------------
-# Open the node, write the feature report (9600 baud, 8 data bits, 1 stop bit, no parity) and read it back; a
-# read-back that differs throws. The node is closed again on any failure.
+# Open the node, take its lock, write the feature report (9600 baud, 8 data bits, 1 stop bit, no parity) and read it back;
+# a read-back that differs from what was written, report number included, throws. Returns `nothing`, with the node
+# closed and nothing written to it, when another link or process holds the lock. The node is closed again on any failure.
 function open_configured(sys::HidSys, path::AbstractString)
     handle = hid_open(sys, path)
+    locked = try
+        hid_lock(sys, handle)
+    catch
+        close_quietly(sys, handle)
+        rethrow()
+    end
+    if !locked
+        hid_close(sys, handle)
+        return nothing
+    end
     try
         hid_set_feature(sys, handle, copy(FEATURE_9600_8N1))
         back = hid_get_feature(sys, handle, FEATURE_BYTES)
-        length(back) == FEATURE_BYTES && back[2:end] == FEATURE_9600_8N1[2:end] ||
+        back == FEATURE_9600_8N1 ||
             error("feature report of $path read back as $(bytes2hex(back)); wrote $(bytes2hex(FEATURE_9600_8N1))")
     catch
         close_quietly(sys, handle)
@@ -441,8 +635,19 @@ function close_quietly(sys::HidSys, handle)
     return nothing
 end
 
+# Cleanup on a path that succeeded: a close error is reported, as text, to the caller to place.
+function close_reporting(sys::HidSys, handle)
+    try
+        hid_close(sys, handle)
+    catch e
+        e isa InterruptException && rethrow()
+        return "close failed: " * error_text(e)
+    end
+    return ""
+end
+
 # A throwaway link on an open handle, to ask a node what it is before it belongs to anyone.
-function probe_link(sys::HidSys, timeout_s::Real, handle, path::AbstractString)
+function probe_link(sys::S, timeout_s::Real, handle, path::AbstractString) where {S<:HidSys}
     link = HidLink(; sys, timeout_s)
     link.handle = handle
     link.node = String(path)
@@ -457,59 +662,80 @@ end
     PriorScientific.open!(link::HidLink, kind::Symbol)
 
 Find the controller of `kind` (`:proscan` or `:nanoscanz`) and keep its node open in `link`. Each hidraw node of USB ID
-10db:1234 that no link in this process holds is opened, given its feature report and asked `?`; the first line of the
-answer (`PROSCAN INFORMATION` or `PIEZO INFORMATION`) says which controller it is. The one match stays open and the
-other nodes are closed. No match, or more than one, throws an error that lists every node with the first line it gave
-or the error it raised; so does a link that is already open. Any failure closes what this call opened. Returns `link`.
+10db:1234 is opened and locked (`hid_lock`); a node another link or process holds is skipped, without anything being
+written to it. The others are given their feature report and asked `?`; the first line of the answer
+(`PROSCAN INFORMATION` or `PIEZO INFORMATION`) says which controller it is. A node that gives the requested first line
+counts as a match even if the rest of its answer did not complete, so a complete match beside an incomplete one is an
+ambiguity. Exactly one match, and a complete one, stays open and the other nodes are closed. Otherwise `open!` throws an
+error that lists every node with the first line it gave or the error it raised, and which answers were incomplete; so
+does a link that is already open, and a close that fails on a node it releases (after the others are closed). Any
+failure closes what this call opened. The first exchange after `open!` waits for the controller to be quiet. Returns
+`link`.
 """
 function open!(link::HidLink, kind::Symbol)
     haskey(BANNERS, kind) || throw(ArgumentError("kind must be :proscan or :nanoscanz, got $(repr(kind))"))
     banner = BANNERS[kind]
     lock(link.lock) do
         isopen(link) && error("the Prior link is already open on $(link.node)")
-        lock(HELD_LOCK) do
-            nodes = hid_nodes(link.sys)
-            report = String[]
-            matches = String[]
-            chosen = nothing                       # (path, handle) of the first match, kept open
-            try
-                for node in nodes
-                    if (link.sys, node.path) in HELD
-                        push!(report, "$(node.path): held by a link in this process")
+        nodes = hid_nodes(link.sys)
+        report = String[]
+        named = String[]                           # nodes whose first line is the banner, complete or not
+        close_errors = String[]
+        chosen = nothing                           # (path, handle) of the first complete match, kept open
+        try
+            for node in nodes
+                handle = nothing
+                try
+                    handle = open_configured(link.sys, node.path)
+                    if handle === nothing
+                        push!(report, "$(node.path): held by another link or process")
                         continue
                     end
-                    handle = nothing
+                    first_line = ""
+                    status = ""
                     try
-                        handle = open_configured(link.sys, node.path)
                         answer = ask(probe_link(link.sys, link.timeout_s, handle, node.path), "?"; lines = :end)
                         first_line = strip(answer[1])
-                        if first_line == banner
-                            push!(matches, node.path)
-                            if chosen === nothing
-                                chosen = (node.path, handle)
-                                handle = nothing
-                            end
-                        end
-                        push!(report, "$(node.path): $first_line")
                     catch e
-                        e isa InterruptException && rethrow()
-                        push!(report, "$(node.path): error: $(error_text(e))")
-                    finally
-                        handle === nothing || close_quietly(link.sys, handle)
+                        e isa IncompleteAnswer || rethrow()
+                        isempty(e.lines) || (first_line = strip(e.lines[1]))
+                        status = first_line == banner ? " (answer incomplete: $(e.reason))" :
+                                 ": error: $(error_text(e))"
+                        first_line == banner || (first_line = "")
+                    end
+                    if first_line == banner
+                        push!(named, node.path)
+                        if isempty(status) && chosen === nothing
+                            chosen = (node.path, handle)
+                            handle = nothing
+                        end
+                    end
+                    push!(report, isempty(first_line) ? "$(node.path)$status" : "$(node.path): $first_line$status")
+                catch e
+                    e isa InterruptException && rethrow()
+                    push!(report, "$(node.path): error: $(error_text(e))")
+                finally
+                    if handle !== nothing
+                        problem = close_reporting(link.sys, handle)
+                        isempty(problem) || push!(close_errors, "$(node.path): $problem")
                     end
                 end
-                length(matches) == 1 ||
-                    error("expected one Prior $kind controller (first line $(repr(banner))), found " *
-                          "$(length(matches)) among $(length(nodes)) hidraw node(s) of USB ID 10db:1234" *
-                          join("\n  " .* report))
-                link.handle = chosen[2]
-                link.node = chosen[1]
-                link.kind = kind
-                push!(HELD, (link.sys, chosen[1]))
-                chosen = nothing
-            finally
-                chosen === nothing || close_quietly(link.sys, chosen[2])
             end
+            length(named) == 1 && chosen !== nothing ||
+                error("expected one Prior $kind controller (first line $(repr(banner))), found " *
+                      "$(length(named)) among $(length(nodes)) hidraw node(s) of USB ID 10db:1234" *
+                      (isempty(named) || chosen !== nothing ? "" : " (none of them gave a complete answer)") *
+                      join("\n  " .* report) * join("\n  " .* close_errors))
+            isempty(close_errors) ||
+                error("Prior $kind controller found, but a node released by the search did not close:" *
+                      join("\n  " .* close_errors))
+            link.handle = chosen[2]
+            link.node = chosen[1]
+            link.kind = kind
+            link.clean = false
+            chosen = nothing
+        finally
+            chosen === nothing || close_quietly(link.sys, chosen[2])
         end
     end
     return link
@@ -518,22 +744,17 @@ end
 """
     PriorScientific.close!(link::HidLink)
 
-Close the node `link` holds and release it for another link to find. Closing a closed link does nothing.
+Close the node `link` holds, which frees its lock for another link or process to find. Closing a closed link does
+nothing.
 """
 function close!(link::HidLink)
     lock(link.lock) do
         link.handle === nothing && return nothing
-        handle, path = link.handle, link.node
+        handle = link.handle
         link.handle = nothing
         link.node = ""
         link.kind = :none
-        try
-            hid_close(link.sys, handle)
-        finally
-            lock(HELD_LOCK) do
-                delete!(HELD, (link.sys, path))
-            end
-        end
+        hid_close(link.sys, handle)
         return nothing
     end
 end
@@ -543,34 +764,42 @@ end
 
 Show what is attached, for a person trying the link on an instrument. Opens each hidraw node of USB ID 10db:1234 in
 turn and returns, per node, a named tuple `(path, usb_port, info, date, error)`: the node's path, its USB port, the
-first line of the answer to `?` and the first line of the answer to `DATE`. Each node is closed before the next is
-opened. A node that fails gives the failure in `error` (and what it had answered before failing); a node that a link in
-this process holds is not opened and says so in `error`. It never asks `SERIAL`.
+first line of the answer to `?` and the first line of the answer to `DATE` (which has two lines, both read). Each node
+is closed before the next is opened. A node that fails gives the failure in `error` (and what it had answered before
+failing); so does a close that fails, and a missing second `DATE` line. A node that another link or process holds is
+not written to and says so in `error`. It never asks `SERIAL`. `timeout_s` is checked before any node is opened.
 """
 function list_controllers(; sys::HidSys = LinuxHidraw(), timeout_s::Real = 2.0)
+    check_timeout(timeout_s)
     rows = NamedTuple{(:path, :usb_port, :info, :date, :error),NTuple{5,String}}[]
-    lock(HELD_LOCK) do
-        for node in hid_nodes(sys)
-            info = date = failure = ""
-            if (sys, node.path) in HELD
-                failure = "held by a link in this process"
+    for node in hid_nodes(sys)
+        info = date = failure = ""
+        handle = nothing
+        try
+            handle = open_configured(sys, node.path)
+            if handle === nothing
+                failure = "held by another link or process"
             else
-                handle = nothing
+                link = probe_link(sys, timeout_s, handle, node.path)
+                info = strip(ask(link, "?"; lines = :end)[1])
                 try
-                    handle = open_configured(sys, node.path)
-                    link = probe_link(sys, timeout_s, handle, node.path)
-                    info = strip(ask(link, "?"; lines = :end)[1])
-                    date = strip(ask(link, "DATE"))
+                    date = strip(ask(link, "DATE"; lines = 2)[1])
                 catch e
-                    e isa InterruptException && rethrow()
-                    failure = error_text(e)
-                finally
-                    handle === nothing || close_quietly(sys, handle)
+                    e isa IncompleteAnswer && !isempty(e.lines) && (date = strip(e.lines[1]))
+                    rethrow()
                 end
             end
-            push!(rows, (path = node.path, usb_port = node.usb_port, info = String(info), date = String(date),
-                         error = String(failure)))
+        catch e
+            e isa InterruptException && rethrow()
+            failure = error_text(e)
+        finally
+            if handle !== nothing
+                problem = close_reporting(sys, handle)
+                isempty(problem) || (failure = isempty(failure) ? problem : failure * "; " * problem)
+            end
         end
+        push!(rows, (path = node.path, usb_port = node.usb_port, info = String(info), date = String(date),
+                     error = String(failure)))
     end
     return rows
 end
