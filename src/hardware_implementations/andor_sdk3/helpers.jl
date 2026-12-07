@@ -7,19 +7,22 @@
 # cleanup does not replace the error that is being handled.
 
 # --- The library and the handles this process holds --------------------------------------------------------------
-# One record per binding (`AtCore()` is a singleton; a test passes its own), all under `REGISTRY_LOCK`. `LibraryState`
-# says whether `AT_InitialiseLibrary` has been called and how many holders (cameras, `list_cameras` calls) use it; the
-# last holder to give it back finalizes it (M3 p.14, p.27). `HELD` lists the cameras open in the library, so an index
-# is never opened twice and a listing reports an open camera from its record. The lock order is the camera's lock, then
-# this one, and nothing holding this one takes a camera's lock. `list_cameras` and `find_camera!` hold it while they
-# open indexes to look at them, so no other opener can take an index meanwhile.
+# One record per binding (`AtCore()` is a singleton; a test passes its own), all under `REGISTRY_LOCK`. `LIBRARY` holds
+# where each binding's library is: absent (`:down`) until `AT_InitialiseLibrary` succeeds, so a first initialization
+# that failed is tried again at the next use; `:up` from then on, for the rest of the process; `:finalized` once the
+# exit hook has called `AT_FinaliseLibrary`, after which every use throws without a library call. The manual allows a
+# second initialization ("AT_InitialiseLibrary may be called again later by the same process if camera control is
+# again required", M3 p.27), but with a USB 3 Zyla on Linux, SDK3 3.15.30175, an `AT_InitialiseLibrary` after an
+# `AT_FinaliseLibrary` in one process never returned: it waited inside the USB transport. Whether a second one with no
+# finalize between also hangs was not tried; the driver makes one only to retry a first one that failed. `HELD` lists
+# the cameras open in the library, so an index is never opened twice, a listing reports an open camera from its
+# record, and the exit hook knows whether a camera is still open. The lock order is the camera's lock, then this one,
+# and nothing holding this one takes a camera's lock. `list_cameras` and `find_camera!` hold it from the library's
+# initialization through the opens of the indexes they look at, so neither another opener nor the exit hook can come
+# between.
 const REGISTRY_LOCK = ReentrantLock()
 
-mutable struct LibraryState
-    count::Int                  # holders that have not given the library back
-    up::Bool                    # AT_InitialiseLibrary was called and AT_FinaliseLibrary has not succeeded since
-end
-const LIBRARY = IdDict{Any,LibraryState}()
+const LIBRARY = IdDict{Any,Symbol}()
 
 struct HeldHandle
     index::Int
@@ -29,12 +32,7 @@ struct HeldHandle
 end
 const HELD = IdDict{Any,Vector{HeldHandle}}()
 
-# Stand-in for a camera as a holder of the library: `list_cameras` has no camera.
-mutable struct LibraryUse
-    library_held::Bool
-end
-
-library_state(sdk::SDK3Binding) = get!(() -> LibraryState(0, false), LIBRARY, sdk)
+library_state(sdk::SDK3Binding) = get(LIBRARY, sdk, :down)
 open_handles(sdk::SDK3Binding) = get!(() -> HeldHandle[], HELD, sdk)
 held_at(sdk::SDK3Binding, index::Integer) = findfirst(h -> h.index == index, open_handles(sdk))
 function forget_handle!(sdk::SDK3Binding, handle::Integer)
@@ -119,37 +117,46 @@ end
 
 preflight(sdk::SDK3Binding) = (require_64bit(word_size(sdk)); require_own_scratch_files(sdk); nothing)
 
-# --- The library count -----------------------------------------------------------------------------------------
-# Take a count of the library for `holder` (a camera, or a `LibraryUse`), initializing it for the first holder.
-function acquire_library!(sdk::SDK3Binding, holder)
+# --- The library -----------------------------------------------------------------------------------------------
+# Initialize the library if this process has not, after the checks that come before it is loaded, and at that first
+# success register the exit hook. Called at every use that may open an index (`list_cameras`, and `initialize` through
+# `find_camera!`). After the exit hook's finalize it throws, with no library call.
+function use_library!(sdk::SDK3Binding)
     @lock REGISTRY_LOCK begin
-        preflight(sdk)
         state = library_state(sdk)
-        if !state.up
+        state === :finalized &&
+            error("Andor SDK3: the library was finalized at exit and cannot be initialized again in this process (an " *
+                  "AT_InitialiseLibrary after AT_FinaliseLibrary never returned on the real library)")
+        preflight(sdk)
+        if state === :down
             require_library(sdk)
             initialise_library(sdk)
-            state.up = true
+            LIBRARY[sdk] = :up
+            registers_exit_hook(sdk) && atexit(() -> finalise_at_exit(sdk))
         end
-        state.count += 1
-        holder.library_held = true
     end
     return nothing
 end
 
-# Give back `holder`'s count; the last holder finalizes the library.
-function release_library!(sdk::SDK3Binding, holder)
+# The exit hook: finalize the library if this process initialized it and holds no camera in it. The library is marked
+# finalized before the call, so `AT_FinaliseLibrary` is its last call, made or refused, and is never retried. With a
+# camera still open the library is left up, as a killed process leaves it: the caller never shut the camera down, or
+# will in an exit hook of its own, which Julia runs after this one if it was registered before the library's first use,
+# and that `shutdown` must find the library up.
+function finalise_at_exit(sdk::SDK3Binding)
     @lock REGISTRY_LOCK begin
-        holder.library_held || return nothing
-        state = library_state(sdk)
-        holder.library_held = false
-        state.count -= 1
-        if state.count == 0 && state.up
-            finalise_library(sdk)
-            state.up = false
-        end
+        library_state(sdk) === :up || return nothing
+        isempty(get(HELD, sdk, ())) || return nothing
+        LIBRARY[sdk] = :finalized
+        finalise_library(sdk)
     end
     return nothing
 end
+
+# Whether the binding's library is finalized by an exit hook, registered at its first successful initialization. The
+# real library is; a test's recorder is not, unless it stands for the real library to show the hook registered and run.
+registers_exit_hook(::SDK3Binding) = false
+registers_exit_hook(::AtCore) = true
 
 # --- Handles ---------------------------------------------------------------------------------------------------
 # Open `index`, read its model and serial, and close it again, unless its serial is `keep` (a `String`): that handle is
@@ -192,7 +199,9 @@ function close_probe(sdk::SDK3Binding, handle::Integer, failure)
     return nothing
 end
 
-# Close the camera's own handle and forget it. A close that fails leaves the handle and the process's record of the open
+# Close the camera's own handle and forget it. Found with a USB 3 Zyla, SDK3 3.15.30175: a second `AT_Close` of a closed
+# handle answers 12 (AT_ERR_INVALIDHANDLE) and does not crash, and a second `AT_Open` of an index the process holds
+# succeeds and returns a new handle, so nothing stops it but the record kept here (`HELD`). A close that fails leaves the handle and the process's record of the open
 # index as they were, so a second `shutdown` retries the close and no listing opens that index meanwhile. The library is
 # told of the close before the buffers it may have held are let go; if the close fails they are kept for good.
 function close_held!(camera::AndorSDK3Camera)
@@ -306,7 +315,8 @@ end
 # Read the geometry of the frame the camera will deliver (M3 p.33-34, p.37-38): the rows, stride times height, come first
 # and fit in the image size, which may be larger (padding at the end of the image, metadata). A camera without
 # `AOIStride` (Andor's simulated camera) pads no row: its rows are packed, two bytes a pixel for the encodings decoded
-# here (any other encoding is refused before a start).
+# here (any other encoding is refused before a start). On a USB 3 Zyla (SDK3 3.15.30175) `ImageSizeBytes` equals
+# `AOIStride` times `AOIHeight` at full frame, 64 x 64 and 100 x 50.
 function read_layout(sdk::SDK3Binding, handle::Integer, unique_id::AbstractString)
     size = get_int(sdk, handle, "ImageSizeBytes")
     width = get_int(sdk, handle, "AOIWidth")
