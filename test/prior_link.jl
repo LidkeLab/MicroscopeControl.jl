@@ -259,7 +259,8 @@ OUTPUT_PAD(n) = zeros(UInt8, PS.OUTPUT_BYTES - n)
 
     @testset "nothing is accepted after the deadline, which counts from the send" begin
         # a complete reply read just after the deadline is refused
-        link, fake = warm(proscan_node("/dev/hidraw0"; latency_ns = 3_000_000))
+        # (no idle reports, so the first report read after the deadline is the text itself)
+        link, fake = warm(proscan_node("/dev/hidraw0"; latency_ns = 3_000_000, idle_stream = false))
         link.timeout_s = 0.0005
         err = caught(() -> PS.ask(link, "VERSION"))
         @test err isa PS.IncompleteAnswer && err.reason === :timeout
