@@ -118,7 +118,7 @@ OUTPUT_PAD(n) = zeros(UInt8, PS.OUTPUT_BYTES - n)
         @test answer[1] == PROSCAN_FIRST && answer[end] == "END" && length(answer) == 13
         # not the first line, not a count of lines
         @test PS.ask(link, "VERSION"; lines = 1) == "100"
-        @test PS.ask(link, "?"; lines = 3) == Main.PriorFake.PROSCAN_INFO[1:3]
+        @test PS.ask(link, "DATE"; lines = 2) == [DATE_FIRST, DATE_SECOND]
         @test quiet(fake)
         PS.close!(link)
     end
@@ -197,9 +197,10 @@ OUTPUT_PAD(n) = zeros(UInt8, PS.OUTPUT_BYTES - n)
         @test quiet(fake)
         PS.close!(link)
 
-        # a DATE read for one line leaves its second line in the report; VERSION is not answered with it
-        link, fake = warm(proscan_node("/dev/hidraw0"))
-        @test PS.ask(link, "DATE") == DATE_FIRST
+        # a two-line answer read for one line (from a command not in ANSWER_LINES) leaves its second line in the
+        # report; VERSION is not answered with it
+        link, fake = warm(proscan_node("/dev/hidraw0"; replies = Dict("TWOLINES" => DATE_FIRST * "\r" * DATE_SECOND * "\r")))
+        @test PS.ask(link, "TWOLINES") == DATE_FIRST
         @test !link.clean
         @test PS.ask(link, "VERSION") == "100"
         @test PS.ask(link, "VERSION") == "100"
@@ -384,6 +385,22 @@ OUTPUT_PAD(n) = zeros(UInt8, PS.OUTPUT_BYTES - n)
         @test_throws ArgumentError PS.ask(link, "DATE"; lines = :all)
         @test length(commands(fake)) == before[2] + 1
         @test quiet(fake)
+        PS.close!(link)
+    end
+
+    @testset "a multi-line answer asked short, and VALUEDIS, are refused before anything is written" begin
+        link, fake = opened(proscan_node("/dev/hidraw0"))
+        before = (length(outputs(fake)), length(commands(fake)))
+        for (command, lines) in (("STAGE", 1), ("stage", 2), ("?", 1), (" FOCUS ", 1), ("FILTER", 1), ("SHUTTER", 1),
+                                 ("DATE", 1), ("DATE", :end))
+            err = try PS.ask(link, command; lines) catch e e end
+            @test err isa ArgumentError && occursin("ask it with lines =", err.msg)
+        end
+        for command in ("VALUEDIS", "valuedis")
+            @test_throws ArgumentError PS.ask(link, command)
+        end
+        @test (length(outputs(fake)), length(commands(fake))) == before
+        @test PS.ask(link, "?"; lines = :end)[end] == "END"            # the right count still asks
         PS.close!(link)
     end
 

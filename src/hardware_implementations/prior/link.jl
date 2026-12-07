@@ -409,15 +409,30 @@ The most text bytes, carriage return included, that one command to `link` may ha
 """
 max_payload(::HidLink) = MAX_TEXT
 
+"""
+    PriorScientific.ANSWER_LINES
+
+The commands whose answer has more than one line, and how many: a bare `?`, `STAGE`, `FOCUS`, `FILTER` or `SHUTTER`
+answers through a line `END` (ProScan II manual 6.2 p.38, 6.3 p.45; NanoScanZ manual 6.2), `DATE` with two lines.
+[`ask`](@ref) refuses any other `lines` for them: a multi-line answer read short leaves its other lines to arrive after
+the next command, and every later answer is then one command late.
+"""
+const ANSWER_LINES = Dict{String,Union{Int,Symbol}}(
+    "?" => :end, "STAGE" => :end, "FOCUS" => :end, "FILTER" => :end, "SHUTTER" => :end, "DATE" => 2)
+
 # The text of a command as bytes, with its carriage return. Refused before anything is sent: a command that is not
 # ASCII, holds a CR or LF (which would send a second command), is `SERIAL` (no code in this module asks a controller its
-# serial number), or does not fit one report.
+# serial number), is `VALUEDIS` (the NanoScanZ answers it with a stream of lines that has no end, which no exchange can
+# frame), or does not fit one report.
 function encode_command(link::PriorLink, command::AbstractString)
     isascii(command) || throw(ArgumentError("a Prior command is ASCII, got $(repr(command))"))
     any(c -> c == '\r' || c == '\n', command) &&
         throw(ArgumentError("a Prior command holds no carriage return or line feed, got $(repr(command))"))
     startswith(uppercase(strip(command)), "SERIAL") &&
         throw(ArgumentError("this module never asks a controller its serial number, got $(repr(command))"))
+    startswith(uppercase(strip(command)), "VALUEDIS") &&
+        throw(ArgumentError("VALUEDIS answers with lines that do not end, which an exchange cannot frame; " *
+                            "read it on a terminal, got $(repr(command))"))
     payload = push!(Vector{UInt8}(codeunits(command)), CR)
     length(payload) <= max_payload(link) ||
         throw(ArgumentError("command $(repr(command)) is $(length(payload)) bytes with its carriage return; " *
@@ -531,7 +546,8 @@ whole exchange runs under the link's lock:
   - An answer `E,n` throws [`PriorError`](@ref).
 
 A command whose text with its carriage return does not fit one 30-byte report, one that is not ASCII, one with a
-carriage return or line feed in it, and `SERIAL` throw `ArgumentError` before anything is sent.
+carriage return or line feed in it, `SERIAL`, `VALUEDIS`, and a command in [`ANSWER_LINES`](@ref) asked with another
+`lines` (`STAGE` with `lines = 1`, say) throw `ArgumentError` before anything is sent.
 
 `[limitation]` An answer that starts after the next command has gone out cannot be told from that command's answer by
 any drain or wait. Allow for it where an answer may come late (a move, a deadline shorter than the controller needs).
@@ -539,6 +555,10 @@ any drain or wait. Allow for it where an answer may come late (a move, a deadlin
 function ask(link::PriorLink, command::AbstractString; lines::Union{Int,Symbol} = 1)
     (lines === :end || (lines isa Int && lines >= 1)) ||
         throw(ArgumentError("lines must be a positive integer or :end, got $(repr(lines))"))
+    expected = get(ANSWER_LINES, uppercase(strip(command)), lines)
+    expected == lines || throw(ArgumentError("$(repr(command)) answers " *
+                                             (expected === :end ? "through a line END" : "$expected lines") *
+                                             "; ask it with lines = $(repr(expected)), got $(repr(lines))"))
     payload = encode_command(link, command)
     command = String(command)
     lock(link.lock) do

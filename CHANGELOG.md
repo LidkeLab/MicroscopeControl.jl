@@ -46,6 +46,10 @@ source, not observed. Hardware checks are owed at each instrument's repin.
   - A node is locked exclusively (`flock`) while a link holds it, so another link, or another process such as a second
     `list_controllers`, skips it and writes nothing to it; the lock goes when the descriptor closes. `ask` refuses
     `SERIAL`.
+  - A command known to answer several lines (`?`, `STAGE`, `FOCUS`, `FILTER`, `SHUTTER` through `END`, `DATE` two
+    lines) asked for any other count is refused before it is sent: read short, its other lines would arrive after the
+    next command and every later answer would be one command late. `VALUEDIS`, which answers with lines that do not
+    end, is refused too.
 
   No stage type is added yet. The link has run once on both real controllers, with no stage moving (`list_controllers`,
   `open!`, and `ask` of `VERSION`, `?` and `PZ`); the rest, including the wait after an unclean exchange and the lock,
