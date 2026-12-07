@@ -17,8 +17,8 @@ const OWNED_FEATURES = ("AOIWidth", "AOILeft", "AOIHeight", "AOITop", "AOIHBin",
 normalize_feature_name(name::AbstractString) = lowercase(replace(String(name), ' ' => ""))
 const OWNED_NORMALIZED = Set(normalize_feature_name.(OWNED_FEATURES))
 
-# The strings the camera's `TriggerMode` feature takes that a caller never asks for: live view sends one software trigger
-# per frame (ZF p.5; Andor's own live example).
+# The strings the camera's `TriggerMode` feature takes that a caller never asks for: live view sends one software
+# trigger per frame (ZF p.5; Andor's own live example).
 const SOFTWARE_TRIGGER_OPTION = "Software"
 
 # The geometry of the frame the camera will deliver, read from it at each start (M3 p.33-34, p.37).
@@ -31,8 +31,8 @@ struct FrameLayout
 end
 
 # A frame `getlastframe` read from the library during a sequence and `getdata` has not delivered, with the binding's
-# clock reading taken when the driver read it: a `getdata` that is waiting accepts it only if it was read by that
-# frame's deadline.
+# clock reading taken right after the poll that returned it (the one reading `take_frame!` decided its deadline on): a
+# `getdata` that is waiting accepts it only if it was read by that frame's deadline.
 struct HeldFrame
     frame::Matrix{UInt16}
     read_at::UInt64
@@ -67,7 +67,8 @@ and `AndorSDK3.list_cameras` throw in that process, with no library call.
   sets it and the camera does not write `ExposureTime` then, so `setexposuretime!` throws while `trigger_mode` asks for
   that mode or the camera is still in it. The driver never overwrites a field the caller set; what the camera reported
   is in `exposure_time_actual`, `readout_time_s`, `pixel_encoding`, `frame_rate_actual` and `layout`. In External
-  Exposure `exposure_time_actual` is the value the camera reports for `ExposureTime`, not the width of the trigger pulse.
+  Exposure `exposure_time_actual` is the value the camera reports for `ExposureTime`, not the width of the trigger
+  pulse.
 - `sequence_length::Int`: the frames of a `sequence`; `frame_rate::Union{Nothing,Float64}`: the rate of a
   sequence in Hz, where `nothing` (the default) means the fastest rate the camera reports.
   Only an internal trigger sets the rate, and only when the camera says `FrameRate` is writable. The rate the camera
@@ -94,8 +95,10 @@ Metadata is off and binning is 1 x 1.
 The driver starts no task, and its waits do not sit in the library: a wait calls `AT_WaitBuffer` with a timeout of zero,
 which returns at once, and `sleep`s, releasing the camera's lock between polls, so an `abort` from another task runs
 while a `capture` or a `getdata` waits. Every wait has a deadline, which in a sequence applies to each next frame and
-not to the whole, compared in whole nanoseconds on the binding's clock; a wait's last sleep is clipped to the time
-left, and a frame that arrives after the deadline is not accepted, nor one `getlastframe` read after it.
+not to the whole, compared in whole nanoseconds on the binding's clock (a fraction of a nanosecond in the timeout
+rounds up); a wait's last sleep is clipped to the time left, and a frame that arrives after the deadline is not
+accepted, nor one `getlastframe` read after it (judged on the clock reading taken right after the poll that returned
+it, whatever the decode, the requeue or the stop then took).
 `AT_Command` (the start and the stop) does block until the camera has done the action (the SDK3 manual, 2.3.7). The
 driver's own state is one phase, `:closed`, `:idle` or `:acquiring`, with `is_running` true exactly in `:acquiring`;
 it says what the driver last did, not what the camera reports (after a stop that failed the driver is `:idle` and the
@@ -103,8 +106,9 @@ camera may still be acquiring). A start (`capture`, `live`, `sequence`) is allow
 
 Every buffer queued to the library is held by one process-wide root from its queuing until an `AT_Flush` of its handle
 succeeds, so a camera dropped while a sequence runs never leaves the library writing into freed memory. The manual
-names `AT_WaitBuffer` and `AT_Flush` as what gives a queued buffer back (M3 p.31) and says nothing of `AT_Close`, so a
-buffer whose flush failed is held for the life of the process, even after the camera is closed. A stop is
+names `AT_WaitBuffer` and `AT_Flush` as what gives a queued buffer back (M3 p.31) and says nothing of `AT_Close`: a
+failed flush followed by one that succeeds lets the buffers go, and a buffer still rooted when its handle is closed is
+kept for the life of the process. A stop is
 `AcquisitionStop` and then `AT_Flush`; a stop that the camera answers with `AT_ERR_NOTWRITABLE`, and after which
 `CameraAcquiring` reads false, counts as stopped (an idle Zyla answers so), and any other failure throws. Every stop
 ends the acquisition for every read waiting on it, so a waiting reader makes no further library call.
@@ -117,8 +121,9 @@ ends the acquisition for every read waiting on it, so a waiting reader makes no 
   `getdata(camera)` (every frame not yet delivered) or in bundles with `getdata(camera, n)` (the next `n` frames).
   When the driver takes the last of the `N` frames from the library, by whichever call, it stops the acquisition
   (`AcquisitionStop`, `AT_Flush`) and `is_running` becomes false; the frames not yet delivered stay, and `getdata`
-  keeps returning them until all `N` are delivered. The next start drops them before anything else, even a start that
-  then fails, and so does `abort`. If frames are not read or not
+  keeps returning them until all `N` are delivered. The next start drops them before its first library call, even a
+  start that then fails (one refused for its arguments keeps them), and so do `abort` and a `getdata` that fails. If
+  frames are not read or not
   transferred fast enough, the camera overflows its own memory (`AT_ERR_HARDWARE_OVERFLOW`): the driver stops and
   throws, saying how many frames it had read. `getlastframe` during a sequence reads what the camera has finished, at
   most one ring's worth of frames per call, into `pending` and returns a copy of the newest frame not yet delivered by
@@ -165,16 +170,16 @@ mutable struct AndorSDK3Camera <: Camera
     handle::Cint                            # AT_H; AT_HANDLE_UNINITIALISED (-1) when closed
     phase::Symbol                           # :closed, :idle or :acquiring
     is_running::Bool                        # true exactly in :acquiring (`set_phase!`)
-    acquisition_id::Int                     # changed by every start and every stop: a waiting read notices its acquisition ended
+    acquisition_id::Int                     # changed by every start and stop: a waiting read notices its end
     buffers::Vector{Vector{UInt8}}          # the ring; also rooted process-wide (`LIBRARY_BUFFERS`) while queued
     queued::Set{Ptr{UInt8}}                 # the addresses queued and not yet returned
     acquiring_mode::CaptureMode             # what the running acquisition is: `capture_mode` is the panel's to edit
     sequence_frames::Int                    # frames the running sequence will deliver (0 in a live view)
-    frames_queued::Int                      # buffer queuings of the running sequence; no more once this is sequence_frames
+    frames_queued::Int                      # buffer queuings of the running sequence, at most sequence_frames
     frames_read::Int                        # frames taken from the library in the running sequence
     frames_delivered::Int                   # frames `getdata` has returned in the running sequence
     pending::Vector{HeldFrame}              # frames read (by `getlastframe`) and not yet delivered, oldest first
-    completed_id::Int                       # the sequence that ended at its last frame and has frames to deliver; 0: none
+    completed_id::Int                       # the sequence that ended at its last frame with frames to deliver; 0: none
     triggers_sent::Int                      # software triggers of the running live view (frame k answers trigger k)
     frame_deadline_s::Float64               # seconds each next frame is given, fixed at the start
     software_trigger::Bool                  # the camera has a `SoftwareTrigger` command, read at `initialize`

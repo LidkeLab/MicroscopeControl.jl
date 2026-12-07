@@ -16,18 +16,17 @@
 # are lost, frames already written into buffers are still returned, and then `AT_WaitBuffer` answers 100
 # (`AT_ERR_HARDWARE_OVERFLOW`). What an overflow leaves behind is not known for a real Zyla, so it is a knob
 # (`overflow_leaves_armed`): `CameraAcquiring` still true and `AcquisitionStop` accepted (the default), or
-# `CameraAcquiring` false and the stop answered as on an idle camera. In the `"Software"` trigger mode an exposure
-# needs one `SoftwareTrigger` command. A frame's pixels are the sensor's
-# (`pixel_value`) plus the frame's index since the start, so the order of frames shows. Two profiles:
-# `zyla_camera`, with the features of Andor's Zyla Feature Reference, origin 1 and a stride larger than the row; and
-# `simcam_camera`, with only the features of the Simcam Feature Reference, which lacks `AOIStride`, `ReadoutTime`,
-# `TemperatureStatus`, `SimplePreAmpGainControl`, `FirmwareVersion`, `InterfaceType`, `AccumulateCount`,
-# `MetadataEnable`, `VerticallyCentreAOI` and the `SoftwareTrigger` command.
-# The Zyla profile answers as a real one did (USB 3 Zyla, SDK3 3.15.30175): `ExposureTime` is not writable while
-# `TriggerMode` is "External Exposure"; `AcquisitionStop` on an idle camera answers 5 (`idle_stop_code = 5`); and after a
-# fixed cycle ends by itself `CameraAcquiring` stays true and `AcquisitionStart` answers 5 until `AcquisitionStop`
-# (`needs_stop = true`). The Simcam profile keeps the old answers: the stop on an idle camera succeeds, `CameraAcquiring`
-# reads false after the cycle, and a second start succeeds. Both are knobs a test can set.
+# `CameraAcquiring` false and the stop answered as on an idle camera. In the `"Software"` trigger mode an exposure needs
+# one `SoftwareTrigger` command. A frame's pixels are the sensor's (`pixel_value`) plus the frame's index since the
+# start, so the order of frames shows. Two profiles: `zyla_camera`, with the features of Andor's Zyla Feature Reference,
+# origin 1 and a stride larger than the row; and `simcam_camera`, with only the features of the Simcam Feature
+# Reference, which lacks `AOIStride`, `ReadoutTime`, `TemperatureStatus`, `SimplePreAmpGainControl`, `FirmwareVersion`,
+# `InterfaceType`, `AccumulateCount`, `MetadataEnable`, `VerticallyCentreAOI` and the `SoftwareTrigger` command. The
+# Zyla profile answers as a real one did (USB 3 Zyla, SDK3 3.15.30175): `ExposureTime` is not writable while
+# `TriggerMode` is "External Exposure"; `AcquisitionStop` on an idle camera answers 5 (`idle_stop_code = 5`); and after
+# a fixed cycle ends by itself `CameraAcquiring` stays true and `AcquisitionStart` answers 5 until `AcquisitionStop`
+# (`needs_stop = true`). The Simcam profile keeps the old answers: the stop on an idle camera succeeds,
+# `CameraAcquiring` reads false after the cycle, and a second start succeeds. Both are knobs a test can set.
 #
 # It records every call in order (`calls`), and reports as `violations` the things a correct driver never does: a
 # call before the library is initialised or after it is finalised, an `AT_InitialiseLibrary` after an
@@ -50,10 +49,10 @@
 # (`memory_frames`) and what an overflow of it leaves behind (`overflow_leaves_armed`), and another program holding a
 # camera. As a binding it also answers what the driver checks before it uses a library: its word size, its scratch
 # folder and the uid that owns the process (`bits`, `scratch`, `uid`), the event of the library being loaded (`events`,
-# whose order against the checks the tests assert), the monotonic clock its waits read (`clock`), and whether it stands
-# for the real library at exit, so the driver registers its exit hook for it (`exit_hook`). It can reuse the number
-# of a closed handle for the next open (`reuse_handles`), as the real library may. A feature is looked up as the library
-# does, with ASCII spaces removed and case ignored.
+# whose order against the checks the tests assert), the monotonic clock its waits read (`clock`, a stand-in: see
+# `stepping_clock` and `still_clock`), and whether it stands for the real library at exit, so the driver registers its
+# exit hook for it (`exit_hook`). It can reuse the number of a closed handle for the next open (`reuse_handles`), as the
+# real library may. A feature is looked up as the library does, with ASCII spaces removed and case ignored.
 module AndorSDK3Fake
 
 using MicroscopeControl
@@ -61,7 +60,7 @@ using MicroscopeControl
 const AS = MicroscopeControl.HardwareImplementations.AndorSDK3
 
 export FakeAtCore, FakeCamera, zyla_camera, simcam_camera, inject!, clear_injections!, violations, calls, callnames,
-       deliver!, pixel_value, queued_count
+       deliver!, pixel_value, queued_count, stepping_clock, still_clock
 
 # --- the model ---------------------------------------------------------------------------------------------------
 mutable struct Feature
@@ -155,7 +154,7 @@ mutable struct FakeAtCore <: AS.SDK3Binding
     events::Vector{Symbol}                    # what the driver did around the library: `:load`, the library being loaded
     reuse_handles::Bool                       # AT_Open hands out the number of a handle that was closed, as a library may
     freed::Vector{Int}                        # the handle numbers AT_Close has released, newest last
-    clock::Union{Nothing,Function}            # the monotonic clock the driver's waits read, in ns; nothing: the real one
+    clock::Union{Nothing,Function}            # what the driver's waits read, in ns; nothing: the real clock (no test)
     exit_hook::Bool                           # stands for the real library at exit: the driver registers its exit hook
 end
 
@@ -163,8 +162,39 @@ function FakeAtCore(cameras::FakeCamera...; polls_before_frame = 1)
     system = Dict("DeviceCount" => feature_int(length(cameras); ro = true),
                   "SoftwareVersion" => feature_string("3.15.fake"))
     return FakeAtCore(collect(FakeCamera, cameras), false, Call[], String[], Injection[], nothing, 100,
-                      polls_before_frame, system, nothing, nothing, 1000, 64, Symbol[], false, Int[], nothing, false)
+                      polls_before_frame, system, nothing, nothing, 1000, 64, Symbol[], false, Int[], stepping_clock(),
+                      false)
 end
+
+# The stand-in clocks, in nanoseconds; no test reads the real one, so no test can fail on a slow machine. A wait's
+# deadline is measured from its own first reading, so only the readings within one wait count against it.
+# `stepping_clock`, every fake's default, moves `step_ns` (1 ms) at each reading: a wait whose frame comes after a few
+# polls never nears its deadline, and one whose frame never comes ends at it after a bounded number of polls (two
+# readings each, so a deadline of about a second in a few hundred). It is atomic, as the shared panel's reader reads it
+# from another thread.
+function stepping_clock(step_ns::Integer = 1_000_000)
+    now = Threads.Atomic{UInt64}(0)
+    return () -> Threads.atomic_add!(now, UInt64(step_ns)) + UInt64(step_ns)
+end
+
+# A clock that stands still, for a test that decides when time passes: it reads `now[]`, which the test moves (zero if
+# it never does), or what `read` returns. After `readings` readings in a row at one value it jumps an hour ahead (and
+# stays there), so a wait that a regression leaves without its frame on a clock nobody moves fails at its deadline
+# instead of hanging.
+const HOUR_NS = UInt64(3_600_000_000_000)
+function still_clock(read::Function = () -> UInt64(0); readings::Integer = 5_000)
+    last, count, ahead = Ref{Union{Nothing,UInt64}}(nothing), Ref(0), Ref(UInt64(0))
+    return () -> begin
+        t = UInt64(read())
+        if t === last[]
+            (count[] += 1) >= readings && (ahead[] += HOUR_NS; count[] = 0)
+        else
+            last[], count[] = t, 0
+        end
+        t + ahead[]
+    end
+end
+still_clock(now::Ref; kwargs...) = still_clock(() -> now[]; kwargs...)
 
 violations(f::FakeAtCore) = copy(f.violations)
 calls(f::FakeAtCore) = copy(f.calls)
@@ -753,7 +783,7 @@ function AS.AT_WaitBuffer(f::FakeAtCore, h::Integer, buffer::Ref{Ptr{UInt8}}, si
     who isa Cint && return who
     timeout_ms == 0 || push!(f.violations, "AT_WaitBuffer with a timeout of $timeout_ms ms: a blocking wait")
     if who.duplicate_after > 0 && who.returned == who.duplicate_after
-        who.duplicate_after = 0                                                 # once: the last address comes back again
+        who.duplicate_after = 0                                                 # once: the last address returns again
         buffer[], size[] = who.last_returned[1], who.last_returned[2]
         return Cint(0)
     end

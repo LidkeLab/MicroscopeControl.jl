@@ -38,7 +38,8 @@ that is another frame of the same stack). Returns `dest`. Throws
 function rowmajor_to_yx!(dest::AbstractMatrix, buf::AbstractVector, width::Integer, height::Integer;
                          stride::Integer = width)
     size(dest) == (height, width) ||
-        throw(DimensionMismatch("the destination is $(size(dest)); a frame of $height rows of $width is ($height, $width)"))
+        throw(DimensionMismatch("the destination is $(size(dest)); " *
+                                "a frame of $height rows of $width is ($height, $width)"))
     Base.mightalias(dest, buf) &&
         throw(ArgumentError("the destination and the buffer may share memory; write into an array of its own"))
     stride >= width ||

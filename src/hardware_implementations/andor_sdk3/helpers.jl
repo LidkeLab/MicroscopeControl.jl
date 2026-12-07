@@ -200,11 +200,12 @@ function close_probe(sdk::SDK3Binding, handle::Integer, failure)
     return nothing
 end
 
-# Close the camera's own handle and forget it. Found with a USB 3 Zyla, SDK3 3.15.30175: a second `AT_Close` of a closed
-# handle answers 12 (AT_ERR_INVALIDHANDLE) and does not crash, and a second `AT_Open` of an index the process holds
-# succeeds and returns a new handle, so nothing stops it but the record kept here (`HELD`). A close that fails leaves the handle and the process's record of the open
-# index as they were, so a second `shutdown` retries the close and no listing opens that index meanwhile. A close that
-# succeeded lets no buffer go: those still rooted, whose flush failed, are kept for the life of the process.
+# Close the camera's own handle and forget it. Found with a USB 3 Zyla, SDK3 3.15.30175: a second `AT_Close` of a
+# closed handle answers 12 (AT_ERR_INVALIDHANDLE) and does not crash, and a second `AT_Open` of an index the process
+# holds succeeds and returns a new handle, so nothing stops it but the record kept here (`HELD`). A close that fails
+# leaves the handle and the process's record of the open index as they were, so a second `shutdown` retries the close
+# and no listing opens that index meanwhile. A close that succeeded lets no buffer go: a buffer still rooted when its
+# handle is closed (no flush has succeeded since it was queued) is kept for the life of the process.
 function close_held!(camera::AndorSDK3Camera)
     camera.handle == AT_HANDLE_UNINITIALISED && return nothing
     # the library may hand the number of a handle it has just closed to the next open, so no other task may open
@@ -224,8 +225,9 @@ end
 # `AT_WaitBuffer` or an `AT_Flush` of that handle succeeds (M3 p.31, which says nothing of `AT_Close`). So a buffer is
 # rooted here, for the process, from the moment it is queued until a flush succeeds, whatever happens to the camera that
 # made it: a caller may drop the camera while a sequence runs, and the library must never write into memory the garbage
-# collector freed. A buffer whose flush failed is never let go, even after a close that succeeded. One root per binding
-# and handle, under its own lock (taken last: nothing holding it takes another).
+# collector freed. A failed flush followed by one that succeeds lets the buffers go; a buffer still rooted when its
+# handle is closed is kept for the life of the process, even after a close that succeeded. One root per binding and
+# handle, under its own lock (taken last: nothing holding it takes another).
 const LIBRARY_BUFFERS = Dict{Tuple{SDK3Binding,Cint},Base.IdSet{Vector{UInt8}}}()
 # The buffers of a handle closed while they were still rooted, per binding, kept for the life of the process: the
 # handle's number may be given to the next open, whose own flush must not let them go.
@@ -425,10 +427,10 @@ decode_frame(layout::FrameLayout, buffer::Vector{UInt8}, unique_id::AbstractStri
     decode_frame!(Matrix{UInt16}(undef, layout.height, layout.width), layout, buffer, unique_id)
 
 # --- The stop --------------------------------------------------------------------------------------------------
-# `AcquisitionStop`, with one rule for a camera that has already stopped: an answer of AT_ERR_NOTWRITABLE (5) followed by
-# `CameraAcquiring` reading false counts as stopped. The Zyla answers 5 to a stop when it is idle (USB 3 Zyla, SDK3
-# 3.15.30175), and what it answers after an overflow is not known. Any other failure, a `CameraAcquiring` that reads true
-# or cannot be read included, throws the stop's own error.
+# `AcquisitionStop`, with one rule for a camera that has already stopped: an answer of AT_ERR_NOTWRITABLE (5) followed
+# by `CameraAcquiring` reading false counts as stopped. The Zyla answers 5 to a stop when it is idle (USB 3 Zyla, SDK3
+# 3.15.30175), and what it answers after an overflow is not known. Any other failure, a `CameraAcquiring` that reads
+# true or cannot be read included, throws the stop's own error.
 function send_stop(camera::AndorSDK3Camera)
     sdk, handle = camera.sdk, camera.handle
     refused = try
@@ -449,16 +451,12 @@ function send_stop(camera::AndorSDK3Camera)
     return nothing
 end
 
-# Stop an acquisition the way Andor's own sequence does (M3 p.32, p.46-47): `AcquisitionStop` (`send_stop`), then
-# `AT_Flush` whatever the stop answered. Every stop ends the acquisition for every read of it: `acquisition_id` changes,
-# so a reader waiting between polls makes no further library call. The camera is `:idle` afterward, and the buffers
-# leave the root once the flush succeeded; if it failed they stay. With `keep` (the stop at a sequence's last frame) the
-# frames read and not yet delivered stay deliverable, unless the stop failed; otherwise they are dropped. A call that
-# failed is thrown, the first one if both did. The caller holds `camera.lock`. A closed camera is not touched.
-function stop!(camera::AndorSDK3Camera; keep::Bool = false)
-    camera.handle == AT_HANDLE_UNINITIALISED && return nothing
+# The library's part of a stop, the way Andor's own sequence does it (M3 p.32, p.46-47): `AcquisitionStop`
+# (`send_stop`), then `AT_Flush` whatever the stop answered; the buffers leave the root once the flush succeeded, and
+# if it failed they stay. A call that failed is thrown, the first one if both did. Changes nothing else: a start that
+# fails before it tells the camera to start gives back what it queued with this alone. The caller holds `camera.lock`.
+function stop_and_flush!(camera::AndorSDK3Camera)
     sdk, handle = camera.sdk, camera.handle
-    camera.acquisition_id += 1
     failure = nothing
     try
         send_stop(camera)
@@ -473,14 +471,33 @@ function stop!(camera::AndorSDK3Camera; keep::Bool = false)
         e isa AndorSDK3Error || rethrow()
         failure === nothing && (failure = e)
     end
+    failure === nothing || throw(failure)
+    return nothing
+end
+
+# Stop an acquisition (`stop_and_flush!`). Every stop ends the acquisition for every read of it: `acquisition_id`
+# changes, so a reader waiting between polls makes no further library call. The camera is `:idle` afterward. With
+# `keep` (the stop at a sequence's last frame) the frames read and not yet delivered stay deliverable, unless the stop
+# failed; otherwise they are dropped. A call that failed is thrown, the first one if both did. The caller holds
+# `camera.lock`. A closed camera is not touched.
+function stop!(camera::AndorSDK3Camera; keep::Bool = false)
+    camera.handle == AT_HANDLE_UNINITIALISED && return nothing
+    camera.acquisition_id += 1
+    failure = nothing
+    try
+        stop_and_flush!(camera)
+    catch e
+        e isa AndorSDK3Error || rethrow()
+        failure = e
+    end
     set_phase!(camera, :idle)
     (keep && failure === nothing) || drop_frames!(camera)
     failure === nothing || throw(failure)
     return nothing
 end
 
-# The frames of the last sequence that were read and not delivered are dropped: by a start, `abort`, `shutdown`, and
-# any stop but the one at a sequence's last frame.
+# The frames of the last sequence that were read and not delivered are dropped: by a start, `abort`, `shutdown`, any
+# stop but the one at a sequence's last frame, and a failed `getdata` of a sequence that had already ended.
 function drop_frames!(camera::AndorSDK3Camera)
     empty!(camera.pending)
     camera.completed_id = 0
@@ -491,5 +508,20 @@ end
 # own end may have stopped it, and a new acquisition may have replaced it; neither is the caller's to stop.
 function stop_if_current!(camera::AndorSDK3Camera, id::Integer)
     @lock camera.lock camera.acquisition_id == id && stop!(camera)
+    return nothing
+end
+
+# After a `getdata` of acquisition `id` failed: nothing of it stays readable. If it is still running it is stopped,
+# which drops its frames; if it is the sequence that ended at its last frame, its frames not yet delivered are dropped,
+# so a retry cannot return a stack that starts after a frame the failed call took and never returned. Another
+# acquisition is left alone.
+function end_failed_read!(camera::AndorSDK3Camera, id::Integer)
+    @lock camera.lock begin
+        if camera.acquisition_id == id
+            stop!(camera)
+        elseif camera.completed_id == id
+            drop_frames!(camera)
+        end
+    end
     return nothing
 end

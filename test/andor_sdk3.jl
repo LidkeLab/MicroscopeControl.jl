@@ -20,11 +20,13 @@ function opened(; fake = FakeAtCore(zyla_camera()), serial = "TEST-0001", kwargs
 end
 
 # A fake whose camera delivers at the first poll, on a stand-in clock that stands still: the poll is checked against the
-# deadline (every poll is), and no deadline passes however long the machine takes to get there, so a test about the
-# lifecycle or the trigger cannot fail on a slow machine. A test that wants a deadline to pass moves the clock itself.
+# deadline (every poll is), and no deadline passes however long the machine takes to get there. A test that wants a
+# deadline to pass moves the clock itself. Every other fake reads the stand-in clock that steps 1 ms a reading
+# (`stepping_clock`), and none reads the real clock, so no test can fail on a slow machine; a clock that stands still
+# jumps an hour after some thousands of readings (`still_clock`), so a regression fails at a deadline, never hangs.
 function first_poll(cameras...)
     fake = FakeAtCore(cameras...; polls_before_frame = 0)
-    fake.clock = () -> UInt64(0)
+    fake.clock = still_clock()
     return fake
 end
 
@@ -141,8 +143,8 @@ sdk_method(f, T) = which(f, Tuple{T}).sig.parameters[2] === T
             @test AS.foreign_scratch_files(joinpath(dir, "absent"), 0) == Pair{String,Int}[]
         end
 
-        # the call site: every operation that may open an index refuses, with no library call, whether or not the library
-        # is up; the binding supplies the folder and the account, so a temporary folder stands in for /tmp
+        # the call site: every operation that may open an index refuses, with no library call, whether or not the
+        # library is up; the binding supplies the folder and the account, so a temporary folder stands in for /tmp
         if Sys.isunix()
             mktempdir() do dir
                 uid = Int(stat(dir).uid)
@@ -547,8 +549,8 @@ sdk_method(f, T) = which(f, Tuple{T}).sig.parameters[2] === T
             seq = calls(fake)[n+1:end]
             names = [(c.name, c.feature) for c in seq]
             at(x) = findfirst(==(x), names)
-            @test at((:AT_SetEnumString, "TriggerMode")) < at((:AT_SetFloat, "ExposureTime")) < at((:AT_SetInt, "AOIWidth")) <
-                  at((:AT_SetEnumString, "CycleMode")) < at((:AT_SetInt, "FrameCount")) <
+            @test at((:AT_SetEnumString, "TriggerMode")) < at((:AT_SetFloat, "ExposureTime")) <
+                  at((:AT_SetInt, "AOIWidth")) < at((:AT_SetEnumString, "CycleMode")) < at((:AT_SetInt, "FrameCount")) <
                   at((:AT_GetInt, "ImageSizeBytes")) < at((:AT_Flush, "")) < at((:AT_QueueBuffer, "")) <
                   at((:AT_Command, "AcquisitionStart")) < at((:AT_WaitBuffer, ""))
             @test count(==((:AT_Command, "AcquisitionStart")), names) == 1
@@ -652,11 +654,11 @@ sdk_method(f, T) = which(f, Tuple{T}).sig.parameters[2] === T
     end
 
     @testset "Failure: a code at every call of capture" begin
-        # the camera delivers at the second poll and the clock advances 1 ms per read, so the deadline (over a second) is
-        # never reached by the two polls and the injection by call number lands on the same call in every run, however
-        # slow the machine. `longest_wait` is the longest run of polls with nothing between them: a driver that swallowed
-        # an injected failure and waits for a frame that was never queued exceeds two and fails, where it would otherwise
-        # poll until the deadline.
+        # the camera delivers at the second poll and the clock advances 1 ms per read, so the deadline (over a second)
+        # is never reached by the two polls and the injection by call number lands on the same call in every run,
+        # however slow the machine. `longest_wait` is the longest run of polls with nothing between them: a driver that
+        # swallowed an injected failure and waits for a frame that was never queued exceeds two and fails, where it
+        # would otherwise poll until the deadline.
         longest_wait = Ref(0)
         function still_fake()
             fake = FakeAtCore(zyla_camera())
@@ -710,7 +712,8 @@ sdk_method(f, T) = which(f, Tuple{T}).sig.parameters[2] === T
         inject!(fake; call = :AT_Command, feature = "AcquisitionStop", code = 10, times = -1)
         err = try capture(camera) catch e e end
         @test err isa ErrorException && occursin("no frame within", err.msg)     # the first error is the one thrown
-        @test camera.phase === :idle && cam.acquiring                            # the stop did not take; the caller was told
+        # the stop did not take; the caller was told
+        @test camera.phase === :idle && cam.acquiring
         err = try abort(camera) catch e e end
         @test err isa AS.AndorSDK3Error && err.feature == "AcquisitionStop"
         @test calls(fake)[end].name === :AT_Flush                                # the flush was still made
@@ -741,7 +744,8 @@ sdk_method(f, T) = which(f, Tuple{T}).sig.parameters[2] === T
             camera, fake = opened(fake = FakeAtCore(simcam_camera()), serial = "SIM-0001")
             n = length(calls(fake))
             abort(camera)
-            @test [(c.name, c.feature) for c in calls(fake)[n+1:end]] == [(:AT_Command, "AcquisitionStop"), (:AT_Flush, "")]
+            @test [(c.name, c.feature) for c in calls(fake)[n+1:end]] ==
+                  [(:AT_Command, "AcquisitionStop"), (:AT_Flush, "")]
             @test violations(fake) == String[]
         end
 
@@ -766,7 +770,8 @@ sdk_method(f, T) = which(f, Tuple{T}).sig.parameters[2] === T
             n = length(calls(fake))
             abort(camera)
             @test !fake.cameras[1].acquiring && camera.phase === :idle
-            @test [(c.name, c.feature) for c in calls(fake)[n+1:end]] == [(:AT_Command, "AcquisitionStop"), (:AT_Flush, "")]
+            @test [(c.name, c.feature) for c in calls(fake)[n+1:end]] ==
+                  [(:AT_Command, "AcquisitionStop"), (:AT_Flush, "")]
             @test violations(fake) == String[]
         end
 
@@ -874,7 +879,8 @@ sdk_method(f, T) = which(f, Tuple{T}).sig.parameters[2] === T
             @test violations(fake) == String[]
         end
 
-        @testset "each step failing alone and together: the close follows a failed stop, the first failure is thrown" begin
+        @testset "each step failing alone and together: the close follows a failed stop, the first failure is \
+                  thrown" begin
             # the close fails: the camera stays open with its handle, and a second shutdown retries the close
             camera, fake = opened()
             inject!(fake; call = :AT_Close, code = 10)
@@ -981,7 +987,8 @@ sdk_method(f, T) = which(f, Tuple{T}).sig.parameters[2] === T
         camera = AndorSDK3Camera(serial = "TEST-0001", sdk = fake)
         initialize(camera); capture(camera); shutdown(camera); initialize(camera); shutdown(camera)
         @test driver_hooks() == before
-        # a fake that stands for the real library: none after a failed first initialization, one at the retry, and no more
+        # a fake that stands for the real library: none after a failed first initialization, one at the retry, and no
+        # more
         fake = first_poll(zyla_camera())
         fake.exit_hook = true
         inject!(fake; call = :AT_InitialiseLibrary, code = 10)
@@ -1001,7 +1008,8 @@ sdk_method(f, T) = which(f, Tuple{T}).sig.parameters[2] === T
         @test violations(fake) == String[]
     end
 
-    @testset "At exit the driver's hook runs before an application's earlier one, which finds the library finished" begin
+    @testset "At exit the driver's hook runs before an application's earlier one, which finds the library \
+              finished" begin
         # a separate process, so Julia's own exit runs the hooks, in its own order (newest first)
         script = """
             using MicroscopeControl
@@ -1052,7 +1060,8 @@ sdk_method(f, T) = which(f, Tuple{T}).sig.parameters[2] === T
     end
 
     @testset "Two cameras and list_cameras share the one initialization of the library" begin
-        fake = first_poll(zyla_camera(serial = "TEST-A"), zyla_camera(serial = "TEST-B"), zyla_camera(serial = "TEST-C"))
+        fake = first_poll(zyla_camera(serial = "TEST-A"), zyla_camera(serial = "TEST-B"),
+                          zyla_camera(serial = "TEST-C"))
         a = AndorSDK3Camera(serial = "TEST-A", sdk = fake, unique_id = "a")
         b = AndorSDK3Camera(serial = "TEST-C", sdk = fake, unique_id = "c")
         initialize(a)
@@ -1257,8 +1266,10 @@ sdk_method(f, T) = which(f, Tuple{T}).sig.parameters[2] === T
 
     @testset "External Exposure: the pulse sets the exposure, so none is sent" begin
         # found with a USB 3 Zyla, SDK3 3.15.30175: ExposureTime is not writable in this mode (AT_SetFloat answers 5)
-        sent_exposure(fake, n = 0) = count(c -> c.name === :AT_SetFloat && c.feature == "ExposureTime", calls(fake)[n+1:end])
-        camera, fake = opened(fake = first_poll(zyla_camera()), trigger_mode = AS.EXTERNAL_EXPOSURE, frame_timeout_s = 5.0)
+        sent_exposure(fake, n = 0) =
+            count(c -> c.name === :AT_SetFloat && c.feature == "ExposureTime", calls(fake)[n+1:end])
+        camera, fake = opened(fake = first_poll(zyla_camera()), trigger_mode = AS.EXTERNAL_EXPOSURE,
+                              frame_timeout_s = 5.0)
         cam = fake.cameras[1]
         @test cam.features["TriggerMode"].value == "External Exposure"
         n = length(calls(fake))
@@ -1299,7 +1310,8 @@ sdk_method(f, T) = which(f, Tuple{T}).sig.parameters[2] === T
     @testset "setexposuretime! goes by the mode the camera is in, not only the field" begin
         in_mode(msg) = occursin("the camera is in trigger mode \"External Exposure\"", msg) &&
                        occursin("settriggermode!", msg) && occursin("next start", msg)
-        no_exposure_set(fake, n) = !any(c -> c.name === :AT_SetFloat && c.feature == "ExposureTime", calls(fake)[n+1:end])
+        no_exposure_set(fake, n) =
+            !any(c -> c.name === :AT_SetFloat && c.feature == "ExposureTime", calls(fake)[n+1:end])
         # the field set back by hand: the camera is still in External Exposure
         camera, fake = opened(fake = first_poll(zyla_camera()), trigger_mode = AS.EXTERNAL_EXPOSURE)
         camera.trigger_mode = AS.INTERNAL
@@ -1477,7 +1489,8 @@ sdk_method(f, T) = which(f, Tuple{T}).sig.parameters[2] === T
             @test fake.initialised && violations(fake) == String[]
         end
 
-        @testset "a buffer the library may write into stays alive after the camera is dropped, until a flush succeeds" begin
+        @testset "a buffer the library may write into stays alive after the camera is dropped, until a flush \
+                  succeeds" begin
             # one helper per case, so nothing in this frame holds the camera or a buffer
             function running(fake)
                 camera = AndorSDK3Camera(serial = "TEST-A", sdk = fake, sequence_length = 200)
@@ -1532,7 +1545,7 @@ sdk_method(f, T) = which(f, Tuple{T}).sig.parameters[2] === T
                     # the next open is given the same number, and its flushes let none of them go
                     fake.reuse_handles = true
                     fake.cameras[1].never_deliver = false
-                    fake.clock = () -> UInt64(0)
+                    fake.clock = still_clock()
                     again = AndorSDK3Camera(serial = "TEST-A", sdk = fake, unique_id = "again")
                     initialize(again)
                     @test again.handle == handle
@@ -1712,8 +1725,10 @@ sdk_method(f, T) = which(f, Tuple{T}).sig.parameters[2] === T
     @testset "What the camera reports is read after the last setting" begin
         fake = FakeAtCore(zyla_camera())
         cam = fake.cameras[1]
-        # the exposure the camera will use changes when the region is sent, the last setting (the sensor's timing is coupled)
-        fake.hook = c -> (c.name === :AT_SetInt && c.feature == "AOITop" && (cam.features["ExposureTime"].value = 0.0123))
+        # the exposure the camera will use changes when the region is sent, the last setting (the sensor's timing is
+        # coupled)
+        fake.hook = c -> (c.name === :AT_SetInt && c.feature == "AOITop" &&
+                          (cam.features["ExposureTime"].value = 0.0123))
         camera = AndorSDK3Camera(serial = "TEST-0001", sdk = fake)
         initialize(camera)
         @test camera.exposure_time == 0.01 && camera.exposure_time_actual == 0.0123
@@ -1749,7 +1764,8 @@ sdk_method(f, T) = which(f, Tuple{T}).sig.parameters[2] === T
         @test violations(fake) == String[]
     end
 
-    @testset "initialize and list_cameras hold the registry lock from the library's initialization through the open" begin
+    @testset "initialize and list_cameras hold the registry lock from the library's initialization through the \
+              open" begin
         # what the exit hook of another thread does is take the lock and finalize. `AFTER_USE_LIBRARY` runs it as
         # `use_library!` returns: where the lock would be free if the library were initialized before the entry point
         # took it (its own lock around `find_camera!` alone would not cover that point). The probe only tries the lock,
@@ -1975,7 +1991,7 @@ sdk_method(f, T) = which(f, Tuple{T}).sig.parameters[2] === T
         for (at, frame, ok) in ((937_500_000, true, true), (937_500_001, true, false), (937_500_000, false, false))
             camera, fake = opened(frame_timeout_s = 0.9375, fake = FakeAtCore(zyla_camera(); polls_before_frame = 10^9))
             now = Ref(UInt64(0))
-            fake.clock = () -> now[]
+            fake.clock = still_clock(now)
             fake.hook = c -> c.name === :AT_WaitBuffer && (now[] = UInt64(at); frame && deliver!(fake.cameras[1], 1))
             if ok
                 @test capture(camera) == expected_frame(1, 1, 40, 60)
@@ -1989,7 +2005,7 @@ sdk_method(f, T) = which(f, Tuple{T}).sig.parameters[2] === T
         # a sleep between polls is the poll interval, clipped to the time left, and none once it is up
         camera, fake = opened()
         now = Ref(UInt64(0))
-        fake.clock = () -> now[]
+        fake.clock = still_clock(now)
         deadline = AS.FrameDeadline(camera, 0.9375)
         @test AS.nap_s(camera, deadline) == AS.POLL_INTERVAL_S
         now[] = UInt64(937_250_000)
@@ -2178,8 +2194,8 @@ end
             @test sequence(camera) === nothing
             names = since(fake, n)
             at(x) = findfirst(==(x), names)
-            @test at((:AT_SetEnumString, "TriggerMode")) < at((:AT_SetFloat, "ExposureTime")) < at((:AT_SetInt, "AOIWidth")) <
-                  at((:AT_SetEnumString, "CycleMode")) < at((:AT_SetInt, "FrameCount")) <
+            @test at((:AT_SetEnumString, "TriggerMode")) < at((:AT_SetFloat, "ExposureTime")) <
+                  at((:AT_SetInt, "AOIWidth")) < at((:AT_SetEnumString, "CycleMode")) < at((:AT_SetInt, "FrameCount")) <
                   at((:AT_SetFloat, "FrameRate")) < at((:AT_GetInt, "ImageSizeBytes")) < at((:AT_Flush, "")) <
                   at((:AT_QueueBuffer, "")) < at((:AT_Command, "AcquisitionStart"))
             @test count(==((:AT_QueueBuffer, "")), names) == 8
@@ -2205,13 +2221,15 @@ end
             @test got[end-1:end] == [(:AT_Command, "AcquisitionStop"), (:AT_Flush, "")]
             @test count(==((:AT_Command, "AcquisitionStop")), got) == 1
             @test !any(==((:AT_Command, "AcquisitionStart")), got)
-            @test camera.phase === :idle && running_invariant(camera) && isempty(camera.buffers) && isempty(camera.queued)
+            @test camera.phase === :idle && running_invariant(camera) &&
+                  isempty(camera.buffers) && isempty(camera.queued)
             @test queued_count(cam) == 0 && !cam.acquiring
             @test violations(fake) == String[]
         end
 
         @testset "a sequence that fits the ring is queued whole, before the start, and never queued again" begin
-            camera, fake = streaming(frames = 6)                                   # the default rate is the maximum, 100 Hz
+            # the default rate is the maximum, 100 Hz
+            camera, fake = streaming(frames = 6)
             n = length(calls(fake))
             sequence(camera)
             @test camera.frame_rate_actual == 100.0 && fake.cameras[1].features["FrameRate"].value == 100.0
@@ -2244,7 +2262,8 @@ end
         @testset "Mono12 and Mono12Packed sequences" begin
             for (encoding, mask) in (("Mono12", 0x0fff), ("Mono12Packed", 0x0fff))
                 camera, fake = streaming(frames = 10, rate = 10.0, features = ["PixelEncoding" => encoding])
-                camera.roi = CameraROI(3, 2, 37, 9)                                # an odd width ends a packed row on a lone pixel
+                # an odd width ends a packed row on a lone pixel
+                camera.roi = CameraROI(3, 2, 37, 9)
                 sequence(camera)
                 @test camera.layout.encoding == encoding
                 @test getdata(camera) == stack_of(0:9, 2, 3, 9, 37; mask)
@@ -2277,7 +2296,8 @@ end
             @test violations(fake) == String[]
         end
 
-        @testset "refusals before any library call: a start outside :idle, no frames, an external trigger with no timeout" begin
+        @testset "refusals before any library call: a start outside :idle, no frames, an external trigger with no \
+                  timeout" begin
             camera, fake = streaming(frames = 4)
             n = length(calls(fake))
             camera.sequence_length = 0
@@ -2387,11 +2407,12 @@ end
             @test violations(fake) == String[]
         end
 
-        @testset "FrameRate implemented and not readable: NaN, a deadline from exposure and readout, and every start delivers" begin
+        @testset "FrameRate implemented and not readable: NaN, a deadline from exposure and readout, and every start \
+                  delivers" begin
             cam = zyla_camera()
             push!(cam.unreadable, "FrameRate")
             camera, fake = streaming(cam = cam, frames = 3)
-            fake.clock = () -> UInt64(0)
+            fake.clock = still_clock()
             @test capture(camera) == stamped(0, 1, 1, 40, 60)
             @test isnan(camera.frame_rate_actual)
             @test camera.frame_deadline_s == 2 * (camera.exposure_time_actual + camera.readout_time_s) + 1
@@ -2446,7 +2467,8 @@ end
             @test since(fake, m)[end-1:end] == [(:AT_Command, "AcquisitionStop"), (:AT_Flush, "")]
             @test !fake.cameras[1].acquiring && queued_count(fake.cameras[1]) == 0 && isempty(camera.buffers)
             m = length(calls(fake))
-            for _ in 1:2                                                          # every frame delivered: an empty stack
+            # every frame delivered: an empty stack
+            for _ in 1:2
                 rest = getdata(camera)
                 @test size(rest) == (40, 60, 0) && rest isa Array{UInt16,3}
             end
@@ -2461,7 +2483,8 @@ end
             camera, fake = streaming(frames = 10, rate = 10.0, polls = 10^9)
             cam = fake.cameras[1]
             sequence(camera)
-            deliver!(cam, 10)                                                     # 8 in the ring, 2 in the camera's memory
+            # 8 in the ring, 2 in the camera's memory
+            deliver!(cam, 10)
             @test getlastframe(camera) == stamped(7, 1, 1, 40, 60)                # one ring's worth
             @test getlastframe(camera) == stamped(9, 1, 1, 40, 60)                # the last frame: the driver stops
             @test camera.phase === :idle && !camera.is_running && !cam.acquiring && queued_count(cam) == 0
@@ -2489,9 +2512,9 @@ end
             @test violations(fake) == String[]
         end
 
-        @testset "the next start drops a finished sequence's undelivered frames before anything else" begin
+        @testset "the next start drops a finished sequence's undelivered frames before its first library call" begin
             camera, fake = streaming(frames = 6, rate = 10.0, polls = 10^9)
-            fake.clock = () -> UInt64(0)
+            fake.clock = still_clock()
             cam = fake.cameras[1]
             sequence(camera)
             deliver!(cam, 6)
@@ -2507,33 +2530,79 @@ end
             @test violations(fake) == String[]
         end
 
+        @testset "a start refused for its arguments keeps a finished sequence's frames" begin
+            # no frame count, an external trigger with no frame_timeout_s, a frame_timeout_s that is not a positive
+            # number: each is refused before the drop and before any library call, and the frames stay readable
+            camera, fake = streaming(frames = 4, rate = 10.0, polls = 10^9)
+            cam = fake.cameras[1]
+            sequence(camera)
+            deliver!(cam, 4)
+            @test getlastframe(camera) == stamped(3, 1, 1, 40, 60)                # the last frame: the driver stops
+            @test getdata(camera, 1) == full_stack(0:0)
+            n = length(calls(fake))
+            camera.sequence_length = 0
+            @test_throws ArgumentError sequence(camera)
+            camera.sequence_length = 4
+            camera.trigger_mode = AS.EXTERNAL
+            @test_throws ArgumentError sequence(camera)
+            camera.trigger_mode = AS.INTERNAL
+            camera.frame_timeout_s = -1.0
+            @test_throws ArgumentError capture(camera)
+            camera.frame_timeout_s = nothing
+            @test length(calls(fake)) == n && camera.phase === :idle && length(camera.pending) == 3
+            @test getdata(camera) == full_stack(1:3)
+            @test violations(fake) == String[]
+            # live on a camera with no SoftwareTrigger (the simulated profile)
+            fake = FakeAtCore(simcam_camera(); polls_before_frame = 10^9)
+            camera = AndorSDK3Camera(serial = "SIM-0001", sdk = fake, sequence_length = 2)
+            initialize(camera)
+            sequence(camera)
+            deliver!(fake.cameras[1], 2)
+            @test size(getlastframe(camera)) == (36, 48) && camera.phase === :idle
+            n = length(calls(fake))
+            err = try live(camera) catch e e end
+            @test err isa ErrorException && occursin("SoftwareTrigger", err.msg) && length(calls(fake)) == n
+            @test size(getdata(camera)) == (36, 48, 2)
+            @test violations(fake) == String[]
+        end
+
         @testset "a start that fails leaves no earlier frame readable, and nothing in another shape" begin
             # A 40 x 60 sequence ends with frames held; the next start asks for 20 x 30 and fails: at the layout read,
-            # at the deadline (a reported rate that gives none, after the layout is read), or at the start command
-            # (after the commit). No earlier frame is readable afterwards, the driver's state is the last start's
-            # until the commit, and the next start delivers its own frames in its own shape.
-            for step in (:layout, :deadline, :start)
+            # at the deadline (a reported rate that gives none, after the layout is read), at the flush or at the third
+            # queuing of the ring (the last steps before the commit), or at the start command (after the commit). No
+            # earlier frame is readable afterwards; until the commit the driver's state is the last start's, no
+            # AcquisitionStart is sent and what was queued is given back; and the next start delivers its own frames
+            # in its own shape.
+            for step in (:layout, :deadline, :flush, :queue, :start)
                 camera, fake = streaming(frames = 6, rate = 10.0, polls = 10^9)
-                fake.clock = () -> UInt64(0)
+                fake.clock = still_clock()
                 cam = fake.cameras[1]
                 sequence(camera)
                 deliver!(cam, 6)
                 @test getlastframe(camera) == stamped(5, 1, 1, 40, 60)
                 @test camera.phase === :idle && length(camera.pending) == 6
                 layout, id, mode = camera.layout, camera.acquisition_id, camera.capture_mode
+                was_read = camera.frames_read
                 camera.roi = CameraROI(5, 3, 30, 20)
                 step === :layout && inject!(fake; call = :AT_GetInt, feature = "ImageSizeBytes", code = 2)
                 step === :deadline && (cam.features["FrameRate"].value = 1e-308)
+                step === :flush && inject!(fake; call = :AT_Flush, code = 10)
+                step === :queue && inject!(fake; call = :AT_QueueBuffer, code = 10, skip = 2)
                 step === :start && inject!(fake; call = :AT_Command, feature = "AcquisitionStart", code = 2)
-                err = try live(camera) catch e e end
+                n = length(calls(fake))
+                err = try (step in (:flush, :queue) ? sequence : live)(camera) catch e e end
                 @test err isa Exception
                 step === :deadline && @test occursin("no usable deadline", err.msg)
+                step in (:flush, :queue) && @test err isa AS.AndorSDK3Error && err.code == 10
                 @test camera.phase === :idle && isempty(camera.pending) && camera.completed_id == 0
                 if step === :start
                     @test camera.layout.width == 30 && camera.layout.height == 20
                 else
                     @test camera.layout == layout && camera.acquisition_id == id && camera.capture_mode === mode
+                    @test camera.frames_read == was_read && export_state(camera)[1]["capture_mode"] == string(mode)
+                    @test !any(c -> c.name === :AT_Command && c.feature == "AcquisitionStart", calls(fake)[n+1:end])
                 end
+                @test queued_count(cam) == 0 && isempty(AS.rooted_buffers(fake, camera.handle))
                 n = length(calls(fake))
                 @test getlastframe(camera) === nothing
                 err = try getdata(camera) catch e e end
@@ -2553,7 +2622,7 @@ end
             # layout put in by hand stands for a driver that broke that, and is refused, not copied
             for read in (c -> getdata(c, 1), getlastframe)
                 camera, fake = streaming(frames = 6, rate = 10.0, polls = 10^9)
-                fake.clock = () -> UInt64(0)
+                fake.clock = still_clock()
                 sequence(camera)
                 push!(camera.pending, AS.HeldFrame(fill(0x0007, 20, 30), UInt64(0)))
                 err = try read(camera) catch e e end
@@ -2594,7 +2663,8 @@ end
             @test getdata(camera, 8) == full_stack(3:10)
             deliver!(fake.cameras[1], 8)
             @test getdata(camera, 8) == full_stack(11:18)
-            deliver!(fake.cameras[1], 1)                                       # the buffer of the last frame was queued last
+            # the buffer of the last frame was queued last
+            deliver!(fake.cameras[1], 1)
             @test getdata(camera, 1) == full_stack(19:19)
             abort(camera)
             @test violations(fake) == String[]
@@ -2622,7 +2692,8 @@ end
             camera, fake = streaming(frames = 4, polls = 3)
             refused = Ref{Any}(nothing)
             fake.hook = c -> if c.name === :AT_WaitBuffer && refused[] === nothing
-                refused[] = (try getdata(camera) catch e e end, try getdata(camera, 1) catch e e end, getlastframe(camera))
+                refused[] = (try getdata(camera) catch e e end, try getdata(camera, 1) catch e e end,
+                             getlastframe(camera))
             end
             capture(camera)
             @test all(e -> e isa ErrorException && occursin("a capture is in progress", e.msg), refused[][1:2])
@@ -2637,7 +2708,7 @@ end
                 now = Ref(UInt64(0))
                 polls = Ref(0)
                 camera, fake = streaming(frames = 5, rate = 10.0, polls = 10^9, frame_timeout_s = 0.25)
-                fake.clock = () -> now[]
+                fake.clock = still_clock(now)
                 fake.hook = c -> if c.name === :AT_WaitBuffer
                     polls[] += 1
                     now[] += 100_000_000                                        # each poll is 0.1 s on the clock
@@ -2645,7 +2716,8 @@ end
                 end
                 sequence(camera)
                 if ok
-                    @test getdata(camera) == full_stack(0:4)                    # 5 frames take 1 s, each is within 0.25 s
+                    # 5 frames take 1 s, each is within 0.25 s
+                    @test getdata(camera) == full_stack(0:4)
                     @test camera.phase === :idle
                 else
                     err = try getdata(camera) catch e e end
@@ -2657,15 +2729,16 @@ end
             end
         end
 
-        @testset "a frame getlastframe reads during a getdata wait counts only if it was read by that frame's deadline" begin
+        @testset "a frame getlastframe reads during a getdata wait counts only if it was read by that frame's \
+                  deadline" begin
             # getdata waits 0.25 s for the next frame. While it sleeps between polls, a preview's getlastframe reads the
-            # frame from the library at 0.2 s or at 0.3 s: the first is delivered, the second throws as a late frame from
-            # the library does, and the acquisition stops
+            # frame from the library at 0.2 s or at 0.3 s: the first is delivered, the second throws as a late frame
+            # from the library does, and the acquisition stops
             for (at, ok) in ((200_000_000, true), (300_000_000, false))
                 camera, fake = streaming(frames = 3, rate = 10.0, polls = 10^9, frame_timeout_s = 0.25)
                 cam = fake.cameras[1]
                 now = Ref(UInt64(0))
-                fake.clock = () -> now[]
+                fake.clock = still_clock(now)
                 preview = Ref{Any}(nothing)
                 fake.hook = c -> if c.name === :AT_WaitBuffer && preview[] === nothing
                     preview[] = @async (now[] = UInt64(at); deliver!(cam, 1); getlastframe(camera))
@@ -2688,7 +2761,7 @@ end
             camera, fake = streaming(frames = 4, rate = 10.0, polls = 10^9, frame_timeout_s = 0.25)
             cam = fake.cameras[1]
             now = Ref(UInt64(0))
-            fake.clock = () -> now[]
+            fake.clock = still_clock(now)
             sequence(camera)
             deliver!(cam, 2)
             @test getlastframe(camera) == stamped(1, 1, 1, 40, 60)
@@ -2697,6 +2770,68 @@ end
             @test getdata(camera, 2) == full_stack(0:1)
             @test length(calls(fake)) == n && camera.phase === :acquiring
             abort(camera)
+            @test violations(fake) == String[]
+        end
+
+        @testset "a held frame is judged on the clock reading right after its poll, not after the requeue or the \
+                  stop" begin
+            # getdata waits 0.25 s for the next frame. A preview's getlastframe takes the frame from the library at
+            # 0.2 s, and the clock passes the deadline while the preview queues its buffer again (frame 0 of 10, a ring
+            # of 8) or while it stops the sequence at its last frame (a sequence of one). getdata accepts the frame, and
+            # the running sequence is not stopped.
+            for (frames, after) in ((10, c -> c.name === :AT_QueueBuffer),
+                                    (1, c -> c.name === :AT_Command && c.feature == "AcquisitionStop"))
+                camera, fake = streaming(frames = frames, rate = 10.0, polls = 10^9, frame_timeout_s = 0.25)
+                cam = fake.cameras[1]
+                now = Ref(UInt64(0))
+                fake.clock = still_clock(now)
+                preview = Ref{Any}(nothing)
+                fake.hook = c -> if c.name === :AT_WaitBuffer && preview[] === nothing
+                    preview[] = @async (now[] = UInt64(200_000_000); deliver!(cam, 1); getlastframe(camera))
+                elseif preview[] !== nothing && after(c)
+                    now[] = UInt64(300_000_000)                                 # past the deadline
+                end
+                sequence(camera)
+                @test getdata(camera, 1) == full_stack(0:0)
+                wait(preview[])
+                @test now[] == 300_000_000 && camera.frames_delivered == 1
+                if frames == 10
+                    @test camera.phase === :acquiring && cam.acquiring
+                    abort(camera)
+                else
+                    @test camera.phase === :idle && camera.frames_read == 1
+                end
+                @test violations(fake) == String[]
+            end
+        end
+
+        @testset "a getdata that fails on a sequence that has already ended drops its frames: a retry has nothing" begin
+            # a two-frame sequence, 0.25 s a frame. The preview reads frame 0 at 0.1 s, in time for the wait that began
+            # at 0, and frame 1, the last (it stops the sequence), at 0.4 s, after the deadline of the wait that began
+            # at 0.1 s. getdata(camera, 2) throws; the frame it counted is not returned, and nothing of the sequence is
+            # left for a retry to return
+            camera, fake = streaming(frames = 2, rate = 10.0, polls = 10^9, frame_timeout_s = 0.25)
+            cam = fake.cameras[1]
+            now = Ref(UInt64(0))
+            fake.clock = still_clock(now)
+            main = current_task()
+            polls = Ref(0)
+            previews = Task[]
+            fake.hook = c -> if c.name === :AT_WaitBuffer && current_task() === main
+                polls[] += 1
+                at = polls[] == 1 ? UInt64(100_000_000) : polls[] == 2 ? UInt64(400_000_000) : nothing
+                at === nothing || push!(previews, @async (now[] = at; deliver!(cam, 1); getlastframe(camera)))
+            end
+            sequence(camera)
+            err = try getdata(camera, 2) catch e e end
+            foreach(wait, previews)
+            @test err isa ErrorException && occursin("no frame within 0.25 s", err.msg)
+            @test camera.phase === :idle && camera.frames_read == 2 && camera.frames_delivered == 1
+            @test isempty(camera.pending) && camera.completed_id == 0
+            fake.hook = nothing
+            n = length(calls(fake))
+            err = try getdata(camera) catch e e end
+            @test err isa ErrorException && occursin("the camera is idle", err.msg) && length(calls(fake)) == n
             @test violations(fake) == String[]
         end
     end
@@ -2747,7 +2882,8 @@ end
         camera, fake = streaming(frames = 40, rate = 10.0, polls = 10^9)            # a ring of 8
         cam = fake.cameras[1]
         sequence(camera)
-        deliver!(cam, 21)                                                       # 8 in the ring, 13 in the camera's memory
+        # 8 in the ring, 13 in the camera's memory
+        deliver!(cam, 21)
         @test length(cam.memory) == 13
         @test getlastframe(camera) == stamped(7, 1, 1, 40, 60) && camera.frames_read == 8
         @test getlastframe(camera) == stamped(15, 1, 1, 40, 60) && camera.frames_read == 16
@@ -2767,13 +2903,15 @@ end
         polled = Ref(0)
         fake.hook = c -> if c.name === :AT_WaitBuffer
             polled[] += 1
-            # while the first getlastframe reads: an abort, a new sequence with frames finished, both between two of its reads
+            # while the first getlastframe reads: an abort, a new sequence with frames finished, both between two of its
+            # reads
             polled[] == 2 && (task[] = @async (abort(camera); sequence(camera); deliver!(cam, 3)))
         end
         @test getlastframe(camera) === nothing
         wait(task[])
         fake.hook = nothing
-        @test camera.phase === :acquiring && camera.frames_read == 0 && isempty(camera.pending)   # the new one, untouched
+        # the new one, untouched
+        @test camera.phase === :acquiring && camera.frames_read == 0 && isempty(camera.pending)
         @test queued_count(cam) == 8 && length(cam.output) == 3
         @test getdata(camera, 3) == full_stack(0:2)
         abort(camera)
@@ -2781,8 +2919,8 @@ end
     end
 
     @testset "getlastframe and a read from the shared panel's reader, which ends at the last frame" begin
-        # a sequence read only through getlastframe, as the panel's window does: the reader ends by itself when the driver
-        # stops the sequence at its last frame, and the last frame it shows is the sequence's last
+        # a sequence read only through getlastframe, as the panel's window does: the reader ends by itself when the
+        # driver stops the sequence at its last frame, and the last frame it shows is the sequence's last
         camera, fake = streaming(frames = 30, rate = 10.0)
         sequence(camera)
         shown = Matrix{UInt16}[]
@@ -2804,7 +2942,8 @@ end
             @test live(camera) === nothing
             names = since(fake, n)
             @test (:AT_SetEnumString, "TriggerMode") in names && (:AT_SetEnumString, "CycleMode") in names
-            @test !any(c -> c[1] === :AT_QueueBuffer || c == (:AT_SetInt, "FrameCount") || c == (:AT_SetFloat, "FrameRate"), names)
+            @test !any(c -> c[1] === :AT_QueueBuffer || c == (:AT_SetInt, "FrameCount") ||
+                            c == (:AT_SetFloat, "FrameRate"), names)
             @test names[end] == (:AT_Command, "AcquisitionStart")
             cam = fake.cameras[1]
             @test cam.features["TriggerMode"].value == "Software" && cam.features["CycleMode"].value == "Continuous"
@@ -2864,7 +3003,7 @@ end
             camera, fake = streaming(frames = 4, frame_timeout_s = 0.05)
             cam = fake.cameras[1]
             now = Ref(UInt64(0))
-            fake.clock = () -> now[]
+            fake.clock = still_clock(now)
             fake.hook = c -> c.name === :AT_WaitBuffer && cam.never_deliver && (now[] += UInt64(100_000_000))
             live(camera)
             cam.never_deliver = true
@@ -2894,7 +3033,7 @@ end
             for (polls, ok) in ((1, true), (2, false))
                 camera, fake = streaming(frames = 4, polls = polls, frame_timeout_s = 0.25)
                 now = Ref(UInt64(0))
-                fake.clock = () -> now[]
+                fake.clock = still_clock(now)
                 fake.hook = c -> c.name === :AT_WaitBuffer && (now[] += 100_000_000)
                 live(camera)
                 if ok
@@ -2928,14 +3067,16 @@ end
             @test violations(fake) == String[]
         end
 
-        @testset "an old reader neither takes a newer trigger's frame, at the same address, nor stops it at its deadline" begin
+        @testset "an old reader neither takes a newer trigger's frame, at the same address, nor stops it at its \
+                  deadline" begin
             # A sends trigger 1 and waits; B finds it outstanding and waits for it too, and takes its frame; C sends
-            # trigger 2, queueing the same buffer, and the clock passes A's deadline. A returns nothing at its next look,
-            # with no poll: its frame was taken. The frame of trigger 2 comes at C's third poll, or at a second poll by A.
+            # trigger 2, queueing the same buffer, and the clock passes A's deadline. A returns nothing at its next
+            # look, with no poll: its frame was taken. The frame of trigger 2 comes at C's third poll, or at a second
+            # poll by A.
             camera, fake = streaming(frames = 4, polls = 10^9, frame_timeout_s = 0.5)
             cam = fake.cameras[1]
             now = Ref(UInt64(0))
-            fake.clock = () -> now[]
+            fake.clock = still_clock(now)
             live(camera)
             who = Dict{Task,Symbol}(current_task() => :A)
             polls = Dict(:A => 0, :B => 0, :C => 0)
@@ -2965,7 +3106,8 @@ end
             @test violations(fake) == String[]
         end
 
-        @testset "a reader whose frame another took returns nothing after its deadline, and stops nobody's trigger" begin
+        @testset "a reader whose frame another took returns nothing after its deadline, and stops nobody's \
+                  trigger" begin
             # A sends trigger 1, polls once, and is paused right after that poll released the lock (at its clock reading
             # there). Meanwhile B takes trigger 1's frame and C sends trigger 2, which moves the clock a second on, past
             # A's deadline and before C's begins. A resumes past its deadline: its frame was taken, so it returns
@@ -2980,14 +3122,14 @@ end
             result = Dict{Symbol,Any}()
             reader(name) = @async (who[current_task()] = name; result[name] = getlastframe(camera))
             parked = Ref(false)
-            fake.clock = () -> begin
+            fake.clock = still_clock(() -> begin
                 if get(who, current_task(), nothing) === :A && polls[:A] == 1 && !parked[] && !islocked(camera.lock)
                     parked[] = true                                             # A, after its poll, outside the lock
                     reader(:B)
                     timedwait(() -> haskey(result, :B) && polls[:C] >= 1, 10.0; pollint = 0.001)
                 end
                 now[]
-            end
+            end)
             fake.hook = c -> begin
                 if c.name === :AT_Command && c.feature == "SoftwareTrigger" &&
                    count(x -> x.name === :AT_Command && x.feature == "SoftwareTrigger", calls(fake)) == 2
@@ -3012,22 +3154,23 @@ end
             @test violations(fake) == String[]
         end
 
-        @testset "getdata(camera), the public call, reads the live view it was called on across an abort and a new start" begin
-            # getdata(camera) waits for its live frame; between its polls another task aborts the live view and starts
-            # a sequence whose frames are ready. getdata throws, and takes nothing of the sequence.
+        @testset "getdata(camera), the public call, reads the live view it was called on across an abort and a new \
+                  start" begin
+            # at the first clock reading of getdata(camera)'s read, the earliest point after its plan that a test can
+            # reach (planning makes no library call and reads no clock), the live view is aborted and a sequence whose
+            # frames are ready is started. getdata throws, and takes nothing of the sequence.
             camera, fake = streaming(frames = 4, polls = 10^9)
-            fake.clock = () -> UInt64(0)
             cam = fake.cameras[1]
             live(camera)
-            swap = Ref{Any}(nothing)
-            fake.hook = c -> if c.name === :AT_WaitBuffer && swap[] === nothing
-                swap[] = @async (abort(camera); sequence(camera); deliver!(cam, 4))
-            end
+            armed = Ref(false)
+            fake.clock = still_clock(() -> begin
+                armed[] && (armed[] = false; abort(camera); sequence(camera); deliver!(cam, 4))
+                UInt64(0)
+            end)
+            armed[] = true
             err = try getdata(camera) catch e e end
             @test err isa ErrorException && occursin("found the live view stopped", err.msg)
-            wait(swap[])
-            fake.hook = nothing
-            @test camera.phase === :acquiring && camera.acquiring_mode === AS.SEQUENCE
+            @test !armed[] && camera.phase === :acquiring && camera.acquiring_mode === AS.SEQUENCE
             @test camera.frames_read == 0 && isempty(camera.pending)
             @test getdata(camera) == full_stack(0:3)
             @test violations(fake) == String[]
@@ -3036,7 +3179,8 @@ end
         @testset "getdata(camera) reads the live view it was called on, not one started after (N4)" begin
             camera, fake = streaming(frames = 4, polls = 0)
             live(camera)
-            plan = AS.plan_read(camera, nothing)                                # what getdata(camera) fixed at its start
+            # what getdata(camera) fixed at its start
+            plan = AS.plan_read(camera, nothing)
             abort(camera)
             sequence(camera)                                                    # a frame is ready at its first poll
             n = length(calls(fake))
@@ -3047,9 +3191,11 @@ end
             @test violations(fake) == String[]
         end
 
-        @testset "after an External Exposure acquisition, live, sequence and capture each start: the trigger mode first" begin
+        @testset "after an External Exposure acquisition, live, sequence and capture each start: the trigger mode \
+                  first" begin
             for start in (live, sequence, capture)
-                camera, fake = streaming(frames = 3, polls = 0, trigger_mode = AS.EXTERNAL_EXPOSURE, frame_timeout_s = 5.0)
+                camera, fake = streaming(frames = 3, polls = 0, trigger_mode = AS.EXTERNAL_EXPOSURE,
+                                         frame_timeout_s = 5.0)
                 cam = fake.cameras[1]
                 @test size(capture(camera)) == (40, 60)
                 @test cam.features["TriggerMode"].value == "External Exposure"
@@ -3068,7 +3214,7 @@ end
 
         @testset "a sequence that stays in External Exposure sends no exposure, and delivers" begin
             camera, fake = streaming(frames = 3, polls = 0, trigger_mode = AS.EXTERNAL_EXPOSURE, frame_timeout_s = 5.0)
-            fake.clock = () -> UInt64(0)
+            fake.clock = still_clock()
             cam = fake.cameras[1]
             @test size(capture(camera)) == (40, 60)
             @test cam.features["TriggerMode"].value == "External Exposure"
@@ -3092,9 +3238,9 @@ end
     end
 
     @testset "An overflow of the camera's memory stops the acquisition and says how many frames were read" begin
-        # The ring is 8 and the camera's memory 4 frames: the 13th frame exposed with no buffer queued overflows it. What
-        # an overflow leaves behind is not known for a real Zyla, so both are run: CameraAcquiring true and the stop
-        # accepted, or CameraAcquiring false and the stop answering 5 (which then counts as stopped).
+        # The ring is 8 and the camera's memory 4 frames: the 13th frame exposed with no buffer queued overflows it.
+        # What an overflow leaves behind is not known for a real Zyla, so both are run: CameraAcquiring true and the
+        # stop accepted, or CameraAcquiring false and the stop answering 5 (which then counts as stopped).
         function overflowed(armed; polls = 10^9)
             camera, fake = streaming(frames = 20, rate = 10.0, polls = polls)
             cam = fake.cameras[1]
@@ -3115,7 +3261,8 @@ end
             n = length(calls(fake))
             err = try getdata(camera) catch e e end
             @test err isa ErrorException && occursin("AT_ERR_HARDWARE_OVERFLOW", err.msg) &&
-                  occursin("after 8 frames read", err.msg) && occursin("not read or not transferred fast enough", err.msg)
+                  occursin("after 8 frames read", err.msg) &&
+                  occursin("not read or not transferred fast enough", err.msg)
             @test stopped_after(fake, n, armed)
             @test camera.phase === :idle && running_invariant(camera) && queued_count(cam) == 0 && !cam.armed
             @test isempty(camera.buffers) && isempty(camera.pending)
@@ -3141,7 +3288,8 @@ end
         end
     end
 
-    @testset "The stand-in's camera memory: frames wait there, and a requeued buffer takes the oldest at once (M2)" begin
+    @testset "The stand-in's camera memory: frames wait there, and a requeued buffer takes the oldest at once \
+              (M2)" begin
         # 8 frames fill the ring and 4 wait in the camera; each buffer queued again is filled at once with the oldest
         # waiting frame, so a driver that queued a buffer before decoding it would read a later frame
         camera, fake = streaming(frames = 20, rate = 10.0, polls = 10^9)
@@ -3170,7 +3318,8 @@ end
         bytes = UInt8[0x12, 0x34, 0x56, 0x9a, 0xbc, 0xff,
                       0x00, 0x1f, 0x20, 0x7f, 0x0d, 0xff]
         @test AS.unpack_packed!(zeros(UInt16, 2, 3), odd, bytes) == UInt16[0x124 0x563 0x9ac; 0x00f 0x201 0x7fd]
-        @test AS.row_bytes("Mono12Packed", 60) == 90 && AS.row_bytes("Mono12Packed", 37) == 56 && AS.row_bytes("Mono16", 37) == 74
+        @test AS.row_bytes("Mono12Packed", 60) == 90 && AS.row_bytes("Mono12Packed", 37) == 56 &&
+              AS.row_bytes("Mono16", 37) == 74
         # a frame taller than one block of rows, against the formula pixel by pixel; and sizes that do not fit
         tall = AS.FrameLayout(5, 2AS.PACKED_BLOCK_ROWS + 3, 9, 9 * (2AS.PACKED_BLOCK_ROWS + 3), "Mono12Packed")
         bytes = rand(UInt8, tall.image_size_bytes)
@@ -3210,7 +3359,8 @@ end
         # rows of 2^62 bytes times a height of 4 is 2^64 bytes, which wraps to 0 in unchecked arithmetic and passed the
         # check against a 16-byte image
         huge = (typemax(Int) >> 1) + 1
-        camera, fake = streaming(frames = 1, roi = CameraROI(1, 1, 2, 4), features = ["PixelEncoding" => "Mono12Packed"])
+        camera, fake = streaming(frames = 1, roi = CameraROI(1, 1, 2, 4),
+                                 features = ["PixelEncoding" => "Mono12Packed"])
         cam = fake.cameras[1]
         cam.stride_override = huge
         cam.size_override = 16
@@ -3273,7 +3423,8 @@ end
             names = [(c.name, c.feature) for c in calls(fake)[before+1:end]]
             arrived = findlast(c -> c[1] === :AT_WaitBuffer, names)
             @test names[arrived+1:end] == [(:AT_Command, "AcquisitionStop"), (:AT_Flush, "")] && arrived + 2 == n
-            for k in arrived+1:n                                                    # the frames were read, only the stop failed
+            # the frames were read, only the stop failed
+            for k in arrived+1:n
                 camera, fake = zfresh(sequence_length = 12, frame_rate = 10.0)
                 inject!(fake; nth = before + k, code = 10)
                 err = try run(camera) catch e e end
@@ -3306,7 +3457,8 @@ end
         inject!(fake; call = :AT_Command, feature = "AcquisitionStop", code = 10, times = -1)
         err = try getdata(camera) catch e e end
         @test err isa ErrorException && occursin("no frame within", err.msg)      # the first error is the one thrown
-        @test camera.phase === :idle && cam.acquiring                            # the stop did not take; the caller was told
+        # the stop did not take; the caller was told
+        @test camera.phase === :idle && cam.acquiring
         clear_injections!(fake)
         abort(camera)
         @test !cam.acquiring && queued_count(cam) == 0 && violations(fake) == String[]
@@ -3334,7 +3486,8 @@ end
     end
 
     @testset "Failure: a known address the library returns again after it came back is refused (M1)" begin
-        camera, fake = streaming(frames = 6, rate = 10.0, polls = 10^9)                # a ring of 6: none is queued again
+        # a ring of 6: none is queued again
+        camera, fake = streaming(frames = 6, rate = 10.0, polls = 10^9)
         cam = fake.cameras[1]
         cam.duplicate_after = 2                                                 # the third return is the second again
         sequence(camera)
@@ -3386,7 +3539,8 @@ end
         sequence(camera)
         @test getlastframe(camera) == stamped(3, 1, 1, 40, 60)                  # the last frame: the sequence stopped
         @test camera.phase === :idle && length(camera.pending) == 4
-        plan = AS.plan_read(camera, nothing)                                    # what getdata(camera) fixed at its start
+        # what getdata(camera) fixed at its start
+        plan = AS.plan_read(camera, nothing)
         @test plan.frames == 4
         abort(camera)
         sequence(camera)
@@ -3399,7 +3553,8 @@ end
         @test violations(fake) == String[]
     end
 
-    @testset "A read waiting between polls makes no further library call once another read's failure stopped the camera" begin
+    @testset "A read waiting between polls makes no further library call once another read's failure stopped the \
+              camera" begin
         camera, fake = streaming(frames = 20, rate = 10.0, polls = 10^9, frame_timeout_s = 2.0)
         sequence(camera)
         polled() = count(c -> c.name === :AT_WaitBuffer, calls(fake))
@@ -3439,7 +3594,8 @@ end
             @test violations(fake) == String[]
         end
 
-        @testset "during getdata(camera) after a bundle: nothing is returned, nothing is counted for a new acquisition" begin
+        @testset "during getdata(camera) after a bundle: nothing is returned, nothing is counted for a new \
+                  acquisition" begin
             camera, fake = streaming(frames = 8, frame_timeout_s = 60.0, polls = 10^9)
             sequence(camera)
             deliver!(fake.cameras[1], 2)
@@ -3453,7 +3609,8 @@ end
             err = try getdata(camera) catch e e end
             @test err isa ErrorException && occursin("stopped by abort", err.msg)
             wait(task[])
-            @test camera.phase === :acquiring && camera.frames_delivered == 0 && fake.cameras[1].acquiring   # the new one is left alone
+            # the new one is left alone
+            @test camera.phase === :acquiring && camera.frames_delivered == 0 && fake.cameras[1].acquiring
             abort(camera)
             @test violations(fake) == String[]
         end
@@ -3527,14 +3684,22 @@ end
 
         # the whole window: it shows a frame (its corner text turns from the placeholder into the frame's
         # "[min max]"), and closing it stops the loop and the camera
-        shown_text() = only(p for p in GLMakie.current_figure().content[1].scene.plots if p isa GLMakie.Makie.Text)[:arg1][]
+        # The text is the Text plot's positional argument, and the test keeps a reference to the observable that holds
+        # it. On Makie 0.21 (the oldest the GLMakie 0.10 bound allows) that is `plot[1]`, the panel's own observable,
+        # and there is no `:arg1`; on Makie 0.24 `plot[1]` is the converted positions and the argument is
+        # `plot[:arg1]`, which follows the panel's observable. The one whose value is a string is taken.
+        function shown_text()
+            plot = only(p for p in GLMakie.current_figure().content[1].scene.plots if p isa GLMakie.Makie.Text)
+            return plot[1][] isa AbstractString ? plot[1] : plot[:arg1]
+        end
         for (start, label) in ((CI.start_live, "live"), (CI.start_sequence, "sequence"))
             camera, fake = streaming(frames = 1000, rate = 100.0)
-            fake.clock = () -> UInt64(0)
             task = quiet(() -> start(camera))
             @test camera.is_running
-            @test timedwait(() -> startswith(shown_text(), "["), 30.0; pollint = 0.01) === :ok
-            @test occursin(r"^\[\d+ \d+\]$", shown_text())
+            shown = shown_text()
+            @test shown[] == "Initial Text" || startswith(shown[], "[")
+            @test timedwait(() -> startswith(shown[], "["), 30.0; pollint = 0.01) === :ok
+            @test occursin(r"^\[\d+ \d+\]$", shown[])
             GLMakie.closeall()
             @test timedwait(() -> !camera.is_running && camera.phase === :idle, 10.0; pollint = 0.01) === :ok
             task isa Task && @test ended(task)
