@@ -126,10 +126,10 @@ source, not observed. Hardware checks are owed at each instrument's repin.
   acquisition while it reads, which is how the shared window's close stops its reader. A deadline, a library error, an
   overflow or a buffer the driver has not queued stops the acquisition and throws, as in `capture`; so does a stack too
   large to allocate. Each frame is decoded once, straight into the stack or the returned matrix
-  (`CameraInterface.rowmajor_to_yx!`, the in-place form of `rowmajor_to_yx`, added for it, which throws `ArgumentError`
-  when the destination and the buffer may share memory, as `Base.mightalias` judges it: on Julia 1.11 a buffer that
-  is another frame of the same stack is refused). `Mono12Packed` frames (two pixels in three bytes) are decoded to
-  `(height, width)`; they need the camera's `AOIStride`, and a start in that
+  (`CameraInterface.rowmajor_to_yx!`, the in-place form of `rowmajor_to_yx`, added for it, which copies the buffer
+  first when it may share memory with the destination (`Base.unalias`), so every pair gives the right frame on every
+  Julia version; the driver's own buffer shares none and is not copied). `Mono12Packed` frames (two pixels in three
+  bytes) are decoded to `(height, width)`; they need the camera's `AOIStride`, and a start in that
   encoding on a camera without it throws before the acquisition starts. Ran against the recording fake of `atcore` only
   (`test/andor_sdk3_fake.jl`, which now delivers frames per software trigger, packs `Mono12Packed`, and models the
   camera's own memory: frames exposed with no buffer queued wait there, and the camera overflows when it is full); no

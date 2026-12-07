@@ -30,22 +30,23 @@ end
 
 [`rowmajor_to_yx`](@ref MicroscopeControl.HardwareInterfaces.CameraInterface.rowmajor_to_yx), written into `dest`
 instead of a new array: `dest` must be `(height, width)`, and may be a frame of a stack (`view(stack, :, :, i)`), so a
-driver that fills a stack copies each frame once. `dest` and `buf` must not share memory: the copy reads `buf` while
-it writes `dest`, so it throws `ArgumentError` when they may (`Base.mightalias`; on Julia 1.11 that includes a `buf`
-that is another frame of the same stack). Returns `dest`. Throws
-`DimensionMismatch` for a `dest` of another size, and `ArgumentError` as `rowmajor_to_yx` does.
+driver that fills a stack copies each frame once. A `buf` that may share memory with `dest` is copied first
+(`Base.unalias`, which copies when `Base.mightalias` cannot rule an overlap out), so the result is right whatever the
+two share: written in place, the copy would read `buf` after writing over it. Which separate parts of one array count
+as possibly shared differs between Julia versions (on 1.11, another frame of the same stack); such a pair costs one
+copy of `buf`. A `buf` of its own, as a driver's buffer is, is not copied. Returns `dest`. Throws `DimensionMismatch`
+for a `dest` of another size, and `ArgumentError` as `rowmajor_to_yx` does.
 """
 function rowmajor_to_yx!(dest::AbstractMatrix, buf::AbstractVector, width::Integer, height::Integer;
                          stride::Integer = width)
     size(dest) == (height, width) ||
         throw(DimensionMismatch("the destination is $(size(dest)); " *
                                 "a frame of $height rows of $width is ($height, $width)"))
-    Base.mightalias(dest, buf) &&
-        throw(ArgumentError("the destination and the buffer may share memory; write into an array of its own"))
     stride >= width ||
         throw(ArgumentError("stride ($stride) is less than width ($width)"))
     length(buf) >= stride * height ||
         throw(ArgumentError("buffer of $(length(buf)) elements is too short for $height rows of stride $stride"))
+    buf = Base.unalias(dest, buf)                                          # a copy only if they may share memory
     rows = reshape(view(buf, 1:stride*height), Int(stride), Int(height))   # [x, y], padding included
     return permutedims!(dest, view(rows, 1:Int(width), :), (2, 1))
 end

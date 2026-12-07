@@ -878,14 +878,14 @@ coordinate origins or exposure units (see above).
   the dataset `dimension_order = "y,x,frame"` (`"y,x"` for a frame) and
   `dimension_order_convention = "column-major (Julia/MATLAB); C-order tools list it reversed"`. Files from
   2026-01-29 until this change carry `"HW"` / `"HWN"`; a reader elsewhere keeps accepting both.
-- **DLL boundary:** C SDKs hand back row-major buffers, with padded rows on some cameras. The driver converts once,
-  with `CameraInterface.rowmajor_to_yx(buffer, W, H; stride)`, which returns `(H, W)` and drops the padding, or with
-  its in-place form `rowmajor_to_yx!(dest, buffer, W, H; stride)`, which writes into an array that must share no
-  memory with the buffer (it throws `ArgumentError` when they may); `AndorSDK3Camera` uses the in-place form, and its
-  `Mono12Packed` decode writes `[y, x]` itself. `stride` is the row length in elements (`rowbytes` over the bytes per
-  pixel). `reshape(buffer, (W, H))` alone is
-  transposed, and with padding it does not even fit. If you read raw buffers in your own code, apply the same rule.
-  These are the only transposes: nothing downstream permutes the frame.
+- **DLL boundary:** C SDKs hand back row-major buffers, with padded rows on some cameras. The driver converts once, with
+  `CameraInterface.rowmajor_to_yx(buffer, W, H; stride)`, which returns `(H, W)` and drops the padding, or with its
+  in-place form `rowmajor_to_yx!(dest, buffer, W, H; stride)`, which writes into an array of the caller's (a buffer that
+  may share memory with it is copied first, so the frame is right either way); `AndorSDK3Camera` uses the in-place form,
+  and its `Mono12Packed` decode writes `[y, x]` itself. `stride` is the row length in elements (`rowbytes` over the
+  bytes per pixel). `reshape(buffer, (W, H))` alone is transposed, and with padding it does not even fit. If you read
+  raw buffers in your own code, apply the same rule. These are the only transposes: nothing downstream permutes the
+  frame.
 - **Display:** Makie `image` and `heatmap` map dim 1 to x and dim 2 to y, so pass
   the transpose and flip y for a top-left origin:
 
