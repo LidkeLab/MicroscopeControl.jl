@@ -26,6 +26,14 @@ source, not observed. Hardware checks are owed at each instrument's repin.
 
 ### Added
 
+- **`PriorScientific` link** (not exported; reached as `MicroscopeControl.PriorScientific.<name>`): the first part of
+  support for Prior Scientific's ProScan II x-y stage controller and NanoScanZ piezo focus controller. It frames the text
+  protocol into the controllers' 32-byte HID reports over Linux `hidraw` (`HidLink`, `ask`), finds each controller by the
+  first line of its answer to `?` (`open!`, `close!`; both controllers share USB ID 10db:1234 and have no serial-number
+  string), reports `E,n` answers as `PriorError`, and lists what is attached (`list_controllers`). The operating system
+  is a value the link holds (`HidSys`; `LinuxHidraw` is the only code that calls libc), so tests use a recording fake.
+  No stage type is added yet. The link has not run on a controller: it has run only against that recording fake, and its
+  libc calls only on files and pipes. Hardware checks are owed at the instrument's repin.
 - **`AndorSDK3Camera`**: a driver for Andor cameras through the SDK3 library (the Zyla 4.2 PLUS and its family), opened
   by serial number in `initialize` (the constructor is pure), with `capture`, `abort`, `setexposuretime!`, `setroi!`,
   `settriggermode!`, `export_state`, the shared control panel, and the module functions `AndorSDK3.list_cameras`,

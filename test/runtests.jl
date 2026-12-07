@@ -18,6 +18,10 @@ include("pi_stage_fake_sdk.jl")
 # holds it as a value (`sdk = fake`), so it can be included anywhere and several can exist at once.
 include("andor_sdk3_fake.jl")
 
+# The recording fake of the operating system under the Prior controllers' HID link; a value the link holds, so it can
+# be included anywhere and several can exist at once.
+include("prior_fake.jl")
+
 # Writes the lab test record summary when LAB_TEST_SUMMARY is set; see the file.
 include("lab_summary.jl")
 
@@ -1904,6 +1908,7 @@ lab_summary("Core") do
     include("lightsource_modulation.jl")
     include("daq_lights.jl")
     include("andor_sdk3.jl")
+    include("prior_link.jl")
     include("agent_commands.jl")
 
     # LAST, after every other testset: the fake DCAM SDK replaces the DCAM4 wrappers for the rest of the

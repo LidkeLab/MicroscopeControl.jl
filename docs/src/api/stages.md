@@ -58,13 +58,23 @@ Order = [:module, :type, :function, :constant, :macro]
 Filter = t -> Main.mc_public(t)
 ```
 
+## Prior Scientific controllers
+
+```@autodocs
+Modules = [HardwareImplementations.PriorScientific]
+Order = [:module, :type, :function, :constant, :macro]
+Filter = t -> Main.mc_public(t)
+```
+
 ## Stage internals
 
-Helpers the interface and the drivers define but do not export, including each driver's SDK bindings.
+Helpers the interface and the drivers define but do not export, including each driver's SDK bindings. The last module
+below, `PriorScientific`, holds the link to Prior Scientific's ProScan II and NanoScanZ controllers over USB; its stage
+types are not written yet, so it holds only the link, and none of its names is exported.
 
 ```@autodocs
 Modules = [HardwareInterfaces.StageInterface, HardwareImplementations.SimulatedStage,
            HardwareImplementations.MadCityLabs, HardwareImplementations.PI, HardwareImplementations.PI_N472,
-           HardwareImplementations.MCS2Stage_mod]
+           HardwareImplementations.MCS2Stage_mod, HardwareImplementations.PriorScientific]
 Filter = t -> Main.mc_internal(t)
 ```
