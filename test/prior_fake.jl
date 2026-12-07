@@ -22,6 +22,12 @@
 # reports when it is full, answer text included (`dropped_text` counts those). A link that does not drain the queue
 # before it sends, or that pauses after reading an idle report, therefore loses answer text, as it would on Linux.
 #
+# The controller sends text at the serial line's rate, about one byte per input report, so the default is `chunk = 1`
+# (a model of 30 bytes per report is 30 times faster than the controller and hides what the link does about slow text;
+# larger `chunk`s are for tests about reports that carry several bytes). Closing a node does not stop its controller:
+# the answer reports not yet sent (`answer`) stay, and a node opened again keeps sending them; only the kernel's input
+# queue starts empty.
+#
 # A model can also be silent, answer in reports of chosen size with idle reports between, end lines with CR or CR LF,
 # answer a command with `E,n` (`errors`), with a fixed text (`replies`) or with fixed reports (`raw_reports`), refuse to
 # be opened (`open_errno`), read back a feature report that differs (`readback`), turn the idle stream off
@@ -29,6 +35,9 @@
 # leaves text waiting, as a late answer would. `pauses` counts the link's pauses and `pauses_after_idle` those that
 # directly followed a read of an idle report. A budget of reads and of pauses (`MAX_READS`, `MAX_PAUSES`) makes a link
 # that never gives up fail with `BudgetExceeded` instead of hanging the suite; no correct exchange comes near it.
+# `stall_read!` and `stall_write!` make the link's thread lose fake time inside its next read (before the report is
+# taken from the wire) or write (after the report is accepted), as a garbage collection or another task that does not
+# yield would, so the wire runs on while the link is away.
 #
 # It records every command (`commands`) and every report in order (`reports`: kind, node path, bytes), and lists as
 # `violations` the things a correct driver never does: an output report before the feature report was written, a
@@ -43,7 +52,8 @@ using MicroscopeControl
 const PS = MicroscopeControl.HardwareImplementations.PriorScientific
 
 export FakeHidraw, FakeNode, Model, proscan_node, nanoscanz_node, silent_node, violations, commands, reports,
-       open_paths, push_input!, advance!, fake_time, lock_externally!, drain!, BudgetExceeded, SLOT_NS, QUEUE_CAP
+       open_paths, push_input!, advance!, fake_time, lock_externally!, drain!, stall_read!, stall_write!, BudgetExceeded,
+       SLOT_NS, QUEUE_CAP
 
 const PROSCAN_INFO = [
     "PROSCAN INFORMATION", "DSP_1 IS 4-AXIS STEPPER VERSION 2.7", "DSP_2 IS 2-AXIS STEPPER VERSION 2.7",
@@ -77,7 +87,7 @@ const FEATURE_OK = UInt8[0x00, 0x80, 0x25, 0x00, 0x00, 0x03]
 mutable struct Model
     kind::Symbol                                  # :proscan or :nanoscanz
     silent::Bool                                  # never answers
-    chunk::Int                                    # text bytes per answer report (1 to 30)
+    chunk::Int                                    # text bytes per answer report (1 to 30); 1 is the controller's rate
     idle_between::Int                             # idle reports queued between answer reports
     eol::String                                   # what ends a line: "\r" or "\r\n"
     status::UInt8                                 # the status byte of every report it sends
@@ -92,7 +102,7 @@ mutable struct Model
     close_errno::Int                              # nonzero: closing the node (which still closes) fails with this
 end
 
-Model(kind::Symbol; silent = false, chunk = PS.MAX_TEXT, idle_between = 0, eol = "\r", status = 0xf0,
+Model(kind::Symbol; silent = false, chunk = 1, idle_between = 0, eol = "\r", status = 0xf0,
       errors = Dict{String,Int}(), replies = Dict{String,String}(), raw_reports = nothing, readback = nothing,
       idle_backlog = 0, open_errno = 0, latency_ns = SLOT_NS, idle_stream = true, close_errno = 0) =
     Model(kind, silent, chunk, idle_between, eol, UInt8(status), errors, replies, raw_reports, readback,
@@ -138,10 +148,15 @@ mutable struct FakeHidraw <: PS.HidSys
     last_read::Symbol                             # :none, :nothing, :idle or :text
     reads::Int
     last_write_end::Int                           # fake time the last output report finished writing
+    read_stall::Int                               # ns the next read loses, once `read_stall_after` text reports were read
+    read_stall_after::Int
+    read_stall_writes::Int                        # ... and the number of commands written has reached this
+    texts_read::Int                               # text reports read since `stall_read!`
+    write_stall::Int                              # ns the next write loses
 end
 
 FakeHidraw(nodes::Vector{FakeNode}) =
-    FakeHidraw(nodes, Dict{Int,FakeNode}(), 100, Tuple{String,String}[], LogEntry[], String[], 0, 0, 0, 0, :none, 0, 0)
+    FakeHidraw(nodes, Dict{Int,FakeNode}(), 100, Tuple{String,String}[], LogEntry[], String[], 0, 0, 0, 0, :none, 0, 0, 0, 0, 0, 0, 0)
 FakeHidraw(nodes::FakeNode...) = FakeHidraw(collect(nodes))
 
 violations(f::FakeHidraw) = copy(f.violations)
@@ -161,6 +176,23 @@ function drain!(f::FakeHidraw, handle; budget = 1000)
     end
     return n
 end
+
+"""
+    stall_read!(fake, ns; after_text = 0, after_write = false)
+
+The link's thread loses `ns` of fake time inside its next `hid_read`, before the report is taken from the wire, once
+`after_text` text reports have been read since this call and, with `after_write`, a command has been written since it.
+"""
+function stall_read!(f::FakeHidraw, ns::Integer; after_text::Integer = 0, after_write::Bool = false)
+    f.read_stall = ns
+    f.read_stall_after = after_text
+    f.read_stall_writes = length(f.commands) + (after_write ? 1 : 0)
+    f.texts_read = 0
+    return nothing
+end
+
+"The link's thread loses `ns` of fake time inside its next `hid_write`, after the report is accepted."
+stall_write!(f::FakeHidraw, ns::Integer) = (f.write_stall = ns; nothing)
 
 "Let `ns` nanoseconds of fake time pass."
 advance!(f::FakeHidraw, ns::Integer) = (f.time += ns; nothing)
@@ -271,8 +303,7 @@ function PS.hid_open(f::FakeHidraw, path::AbstractString)
         node.feature = UInt8[]
         node.queue = [input_report(node.model.status, UInt8[]) for _ in 1:min(node.model.idle_backlog, QUEUE_CAP)]
         node.epoch = -1
-        node.slots = 0
-        node.answer = Tuple{Int,Vector{UInt8}}[]
+        node.slots = 0                                # `node.answer` stays: the controller is still sending it
     end
     push!(node.handles, handle)
     f.sessions[handle] = node
@@ -346,6 +377,8 @@ function PS.hid_write(f::FakeHidraw, handle, report::Vector{UInt8})
         ready = f.time + m.latency_ns
         append!(node.answer, [(ready, r) for r in sent])   # queued behind an answer still being sent
     end
+    f.time += f.write_stall                       # the thread was away after the report was accepted
+    f.write_stall = 0
     f.time += WRITE_COST_NS                       # the write takes time, and the node keeps sending meanwhile
     tick!(f, node)
     f.last_write_end = f.time
@@ -355,6 +388,10 @@ end
 function PS.hid_read(f::FakeHidraw, handle)
     node = session(f, handle, "read")
     (f.reads += 1) > MAX_READS && throw(BudgetExceeded("the link read more than $MAX_READS reports"))
+    if f.read_stall > 0 && f.texts_read >= f.read_stall_after && length(f.commands) >= f.read_stall_writes
+        f.time += f.read_stall                    # the thread was away; the wire ran on
+        f.read_stall = 0
+    end
     tick!(f, node)
     f.time += READ_COST_NS
     if isempty(node.queue)
@@ -363,6 +400,7 @@ function PS.hid_read(f::FakeHidraw, handle)
     end
     report = popfirst!(node.queue)
     f.last_read = report[2] == 0 ? :idle : :text
+    report[2] == 0 || (f.texts_read += 1)
     record!(f, :input, node, report)
     return report
 end

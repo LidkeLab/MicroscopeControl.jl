@@ -11,15 +11,17 @@
 #   - `open!` finds the controller of a kind among the hidraw nodes; `list_controllers` shows what is there.
 #
 # What the controllers do on the wire, as read on both: once the feature report is written each sends an idle input
-# report (count 0) about every millisecond, continuously, and none before. Linux's hidraw keeps 64 reports per open file
-# (63 usable) and drops NEW reports when that queue is full, so between commands the queue fills with idle reports in
-# about 63 ms and anything the controller sends after that, answer text included, is lost until it is read. Hence the
-# rules of `ask`: drain the queue before sending; while reading an answer read every waiting report back to back,
-# pausing only when a read finds nothing; and treat a gap in the reading long enough to fill the queue as an error.
+# report (count 0) about every millisecond, continuously, and none before. Text arrives at the serial line's rate, about
+# one byte per report. Linux's hidraw keeps 64 reports per open file (63 usable) and drops NEW reports when that queue
+# is full, so between commands the queue fills with idle reports in about 63 ms and anything the controller sends after
+# that, answer text included, is lost until it is read. Hence the rules of `ask`: settle the wire before sending; while
+# reading an answer read every waiting report back to back, pausing only when a read finds nothing; and treat a run of
+# 63 reads with no empty read between as the sign that the queue was full and text may have been dropped.
 #
 # A controller's answer is a serial line: a command sent while an earlier answer is still on its way is answered after
-# it. So an exchange that did not end cleanly (an answer incomplete, a stall, an error) is followed by a wait until the
-# controller has been quiet for `QUIET_WINDOW_NS` before the next command goes out.
+# it. So the settle before each command ends on a read that finds nothing, and waits until the controller has sent no
+# text for `QUIET_WINDOW_NS` after an exchange that did not end cleanly, at the first exchange after `open!`, and
+# whenever it reads text it did not expect.
 #
 # The framing is the Cypress HID-to-serial bridge's (packet format 1 of the Linux kernel's `cypress_m8`), as
 # confirmed on both controllers: the 5-byte feature report holds the baud rate and line settings and must be written
@@ -40,20 +42,36 @@ const EMPTY_READ_PAUSE_S = 0.002
 """
     PriorScientific.QUIET_WINDOW_NS
 
-After an exchange that did not end cleanly, and before the first exchange after `open!`, [`ask`](@ref) reads and
-discards until the controller has sent nothing but idle reports for this long (50 ms, on the link's clock), so that the
-rest of an earlier answer, still on its way, is not taken for the answer to the next command.
+The settle before a command ([`ask`](@ref)) waits, after an exchange that did not end cleanly, at the first exchange
+after `open!`, and from the moment it reads text it did not expect, until the controller has sent no text for this long
+(50 ms, on the link's clock), so that the rest of an earlier answer, still on its way, is not taken for the answer to the
+next command.
 """
 const QUIET_WINDOW_NS = Int64(50_000_000)
 
 """
-    PriorScientific.STALL_NS
+    PriorScientific.QUEUE_REPORTS
 
-While an answer is incomplete, a gap of more than this (40 ms, on the link's clock) between the write and a read, or
-between two reads, is an error: Linux's queue of input reports holds 63 and drops new reports when full, which a
-controller sending one idle report per millisecond fills in about 63 ms, so text may have been lost.
+How many input reports can wait unread before Linux's hidraw drops new ones: 63. The kernel keeps 64 per open file
+(`HIDRAW_BUFFER_SIZE` in `include/linux/hidraw.h`), one slot always empty, and drops a new report while 63 wait. A report
+can be dropped only while 63 wait unread, so a dropped report is always preceded by a run of at least this many reads
+with no empty read between, and the first this many reads of any run are intact. [`ask`](@ref) throws
+[`IncompleteAnswer`](@ref) (`:overflow`) when its answer is incomplete after such a run, and the settle before a command
+counts such a run as text seen.
 """
-const STALL_NS = Int64(40_000_000)
+const QUEUE_REPORTS = 63
+
+"""
+    PriorScientific.PROBE_TIMEOUT_S
+
+[`open!`](@ref) asks `?` with at least this long (2 s) to answer, whatever the link's `timeout_s`: at about 1 ms per byte
+a ProScan's answer takes about 0.35 s, and a link built with a short timeout for moves must still be able to open.
+"""
+const PROBE_TIMEOUT_S = 2.0
+
+# One search of the hidraw nodes at a time in this process: a node a search is probing is locked by that search's own
+# descriptor, and a second search that reached it meanwhile would take it for held by another program.
+const SEARCH_LOCK = ReentrantLock()
 
 # The controllers' error answers `E,n` (ProScan II manual, section 6.10).
 const ERROR_NAMES = Dict{Int,String}(
@@ -87,12 +105,12 @@ function Base.showerror(io::IO, e::PriorError)
 end
 
 """
-    PriorScientific.IncompleteAnswer(command, reason, lines, partial)
+    PriorScientific.IncompleteAnswer(command, reason, lines, partial, detail)
 
-An answer to `command` did not complete. `reason` is `:timeout` (the answer was not complete by the deadline, or
-what arrived after it is refused) or `:stall` (the reader was away longer than [`STALL_NS`](@ref) while the answer
-was incomplete, so the kernel may have dropped text). `lines` holds the complete lines that had arrived and `partial`
-the text of a line that had not ended.
+An answer to `command` did not complete. `reason` is `:timeout` (the answer was not complete by the deadline, or what
+arrived after it is refused) or `:overflow` (the answer was incomplete after [`QUEUE_REPORTS`](@ref) reads with no empty
+read between, so the kernel's queue may have been full and answer text dropped). `lines` holds the complete lines that
+had arrived, `partial` the text of a line that had not ended, and `detail` a sentence saying what happened.
 """
 struct IncompleteAnswer <: Exception
     command::String
@@ -376,8 +394,10 @@ end
 
 A link to one Prior controller over its USB HID interface. Constructing it opens nothing; [`open!`](@ref) finds a
 controller and [`close!`](@ref) releases it. `sys` is the [`HidSys`](@ref) it talks through; `timeout_s` is how long
-[`ask`](@ref) waits for an answer after sending its command. The node it holds is locked against any other link or
-process (`hid_lock`) until `close!`, or until its handle is closed some other way. Not exported.
+[`ask`](@ref) waits for an answer after sending its command: it must cover the longest answer the caller asks, which
+arrives at about 1 ms per byte (a ProScan's answer to `?` is about 330 bytes). The node it holds is locked against any
+other link of this module (`hid_lock`; `flock` is advisory, so a program that does not lock still interleaves) until
+`close!`, or until its handle is closed some other way. Not exported.
 """
 mutable struct HidLink{S<:HidSys,H} <: PriorLink
     sys::S
@@ -412,25 +432,44 @@ max_payload(::HidLink) = MAX_TEXT
 """
     PriorScientific.ANSWER_LINES
 
-The commands whose answer has more than one line, and how many: a bare `?`, `STAGE`, `FOCUS`, `FILTER` or `SHUTTER`
-answers through a line `END` (ProScan II manual 6.2 p.38, 6.3 p.45; NanoScanZ manual 6.2), `DATE` with two lines.
-[`ask`](@ref) refuses any other `lines` for them: a multi-line answer read short leaves its other lines to arrive after
-the next command, and every later answer is then one command late.
+The commands whose answer has more than one line, by command word, and how many lines. Through a line `END`: `?`
+(ProScan II manual 6.2, p.38), `STAGE` (6.3, p.45), `FOCUS` (6.4, p.47), `FILTER,w` (6.5, p.51) and `SHUTTER,s` (6.6,
+p.53); the NanoScanZ manual (6.2) lists `?`, `STAGE` and `FOCUS` the same way. Two lines: `DATE` (ProScan II manual 6.2,
+p.40). [`ask`](@ref) refuses any other `lines` for them: a multi-line answer read short leaves its other lines to arrive
+after the next command, and every later answer is then one command late. See [`command_word`](@ref).
 """
 const ANSWER_LINES = Dict{String,Union{Int,Symbol}}(
     "?" => :end, "STAGE" => :end, "FOCUS" => :end, "FILTER" => :end, "SHUTTER" => :end, "DATE" => 2)
 
+const ARGUMENT_SEPARATORS = (',', ' ', '\t', '=', ';', ':')    # ProScan II manual 6.1, p.35; NanoScanZ manual 6.2
+
+"""
+    PriorScientific.command_word(command) -> String
+
+The word a command is known by: the text before its first argument separator (comma, space, tab, `=`, `;` or `:`),
+upper-cased, after leading spaces and tabs and any leading `<` (the ProScan's prefix that forwards a command to a
+daisy-chained controller) are stripped. `FILTER,1`, `SHUTTER 1` and `<STAGE` give `FILTER`, `SHUTTER` and `STAGE`;
+`?`, `\$,S` and `DATE` keep their words. [`ANSWER_LINES`](@ref) and the refusals of `SERIAL` and `VALUEDIS` go by it.
+"""
+function command_word(command::AbstractString)
+    rest = lstrip(c -> c == ' ' || c == '\t' || c == '<', command)
+    stop = findfirst(in(ARGUMENT_SEPARATORS), rest)
+    return uppercase(stop === nothing ? rest : rest[1:prevind(rest, stop)])
+end
+
 # The text of a command as bytes, with its carriage return. Refused before anything is sent: a command that is not
-# ASCII, holds a CR or LF (which would send a second command), is `SERIAL` (no code in this module asks a controller its
-# serial number), is `VALUEDIS` (the NanoScanZ answers it with a stream of lines that has no end, which no exchange can
-# frame), or does not fit one report.
+# ASCII, holds a control character other than a tab (a CR or LF would send a second command), has the word `SERIAL` (no
+# code in this module asks a controller its serial number) or `VALUEDIS` (the NanoScanZ answers it with a stream of lines
+# that has no end, which no exchange can frame), or does not fit one report.
 function encode_command(link::PriorLink, command::AbstractString)
     isascii(command) || throw(ArgumentError("a Prior command is ASCII, got $(repr(command))"))
-    any(c -> c == '\r' || c == '\n', command) &&
-        throw(ArgumentError("a Prior command holds no carriage return or line feed, got $(repr(command))"))
-    startswith(uppercase(strip(command)), "SERIAL") &&
+    any(c -> iscntrl(c) && c != '\t', command) &&
+        throw(ArgumentError("a Prior command holds no control character but a tab (a carriage return or line feed " *
+                            "would send a second command), got $(repr(command))"))
+    word = command_word(command)
+    startswith(word, "SERIAL") &&
         throw(ArgumentError("this module never asks a controller its serial number, got $(repr(command))"))
-    startswith(uppercase(strip(command)), "VALUEDIS") &&
+    startswith(word, "VALUEDIS") &&
         throw(ArgumentError("VALUEDIS answers with lines that do not end, which an exchange cannot frame; " *
                             "read it on a terminal, got $(repr(command))"))
     payload = push!(Vector{UInt8}(codeunits(command)), CR)
@@ -486,31 +525,36 @@ function link_receive(link::HidLink)
 end
 
 """
-    PriorScientific.link_discard!(link, deadline)
+    PriorScientific.link_settle!(link, quiet, deadline)
 
-Read and throw away what is waiting, idle reports included, until a read finds nothing. Past `deadline` (the link's
-clock, ns) it throws, so a node that never stops talking is an error and not a hang.
+Read and throw away what is waiting before a command goes out, and return only after a read that found nothing (a read
+that returned a report never ends it: while reports wait, the controller may have more behind them). With `quiet = false`
+(after a clean exchange) that is all, unless a report holds text, meaning any byte but a line feed: something is out of
+step, and from then on it is the quiet wait. The quiet wait ends on an empty read at least [`QUIET_WINDOW_NS`](@ref)
+after the last text it saw, or after it started. In the quiet wait a run of [`QUEUE_REPORTS`](@ref) reads with no empty
+read between counts as text seen too: the kernel's queue may have been full and dropped text whose rest is still on its
+way. A full queue of idle reports alone does not switch a settle to the quiet wait: between exchanges it normally fills
+with them. Past `deadline` (the link's clock, ns) it throws, so a node that never stops talking is an error and not a
+hang.
 """
-function link_discard!(link::PriorLink, deadline::Int64)
-    while link_receive(link) !== nothing
-        link_clock_ns(link) < deadline || error("the controller never stopped sending before the command went out")
-    end
-    return nothing
-end
-
-"""
-    PriorScientific.link_quiet!(link, deadline)
-
-Read and throw away text until the controller has sent nothing but idle reports for [`QUIET_WINDOW_NS`](@ref). Past
-`deadline` (the link's clock, ns) it throws.
-"""
-function link_quiet!(link::PriorLink, deadline::Int64)
+function link_settle!(link::PriorLink, quiet::Bool, deadline::Int64)
     last_text = link_clock_ns(link)
+    run = 0                                           # reads since the last empty read
     while true
         chunk = link_receive(link)
         now = link_clock_ns(link)
-        chunk === nothing || isempty(chunk) || (last_text = now)
-        now - last_text >= QUIET_WINDOW_NS && return nothing
+        if chunk === nothing
+            run = 0
+            (!quiet || now - last_text >= QUIET_WINDOW_NS) && return nothing
+        else
+            run += 1
+            if any(!=(LF), chunk)
+                quiet = true
+                last_text = now
+            elseif quiet && run >= QUEUE_REPORTS
+                last_text = now
+            end
+        end
         now < deadline || error("the controller never went quiet before the command went out")
         chunk === nothing && link_pause(link, EMPTY_READ_PAUSE_S)
     end
@@ -529,33 +573,41 @@ lines for a larger number, or every line through the one that says `END` for `li
 every line the controller sends: `DATE` answers two. A line ends at a carriage return; line feeds are dropped. The
 whole exchange runs under the link's lock:
 
-  - Before the command goes out, text still on its way is dealt with. After a clean exchange (every expected line read,
-    nothing thrown, and nothing left over in the last report) the link drains what is waiting. After any other ending,
-    and at the first exchange after [`open!`](@ref), it reads and discards until the controller has sent only idle
-    reports for [`QUIET_WINDOW_NS`](@ref), because an answer is a serial line and a command sent while an earlier answer
-    is still on its way is answered after it. The first is essential: a controller streams idle reports and Linux
-    drops new ones while its queue is full.
+  - Before the command goes out, the wire is settled ([`link_settle!`](@ref)): the link reads what is waiting until a
+    read finds nothing. After an exchange that did not end cleanly (anything thrown, or bytes other than a line feed
+    left in the last report after the final line), at the first exchange after [`open!`](@ref), and from the moment the
+    settle reads text, it also waits until the controller has sent no text for [`QUIET_WINDOW_NS`](@ref), because an
+    answer is a serial line and a command sent while an earlier answer is still on its way is answered after it. The
+    settle is essential: a controller streams idle reports and Linux drops new ones while its queue is full.
   - The command goes out with its carriage return, and the link is read until the lines are complete, every waiting
     report back to back and a pause only when a read finds nothing.
   - The deadline is `timeout_s` from the send and is checked after every read, before its text is accepted: nothing
-    that arrives after it is returned. Past it, `ask` throws [`IncompleteAnswer`](@ref) naming the command and what had
-    arrived.
-  - While the answer is incomplete, a gap of more than [`STALL_NS`](@ref) between the write and a read, or between two
-    reads, also throws [`IncompleteAnswer`](@ref) (`:stall`): the reader was away long enough for the kernel to have
-    dropped text.
+    that arrives after it is returned. Past it, `ask` throws [`IncompleteAnswer`](@ref) (`:timeout`) naming the command
+    and what had arrived.
+  - If the answer is still incomplete after [`QUEUE_REPORTS`](@ref) reads with no empty read between, `ask` throws
+    [`IncompleteAnswer`](@ref) (`:overflow`): the kernel's queue may have been full, so answer text may have been
+    dropped. Anything shorter, a reader that is away for a while included, loses nothing.
   - An answer `E,n` throws [`PriorError`](@ref).
 
 A command whose text with its carriage return does not fit one 30-byte report, one that is not ASCII, one with a
-carriage return or line feed in it, `SERIAL`, `VALUEDIS`, and a command in [`ANSWER_LINES`](@ref) asked with another
-`lines` (`STAGE` with `lines = 1`, say) throw `ArgumentError` before anything is sent.
+control character other than a tab (a carriage return or line feed would send a second command), one whose
+[`command_word`](@ref) is `SERIAL` or `VALUEDIS`, and a command in [`ANSWER_LINES`](@ref) asked with another `lines`
+(`STAGE` with `lines = 1`, say) throw `ArgumentError` before anything is sent.
 
 `[limitation]` An answer that starts after the next command has gone out cannot be told from that command's answer by
 any drain or wait. Allow for it where an answer may come late (a move, a deadline shorter than the controller needs).
+A command not in `ANSWER_LINES` that answers several lines and is read short leaves its other lines to arrive as the
+next answer; the settle catches the text it sees, so at most the next answer is wrong.
 """
-function ask(link::PriorLink, command::AbstractString; lines::Union{Int,Symbol} = 1)
+ask(link::PriorLink, command::AbstractString; lines::Union{Int,Symbol} = 1) =
+    exchange!(String[], link, command, lines)
+
+# The exchange of `ask`, with the vector the complete lines go into supplied by the caller, so that a caller whose
+# exchange failed still holds the lines that had arrived (the search reads the first line of `?` this way).
+function exchange!(done::Vector{String}, link::PriorLink, command::AbstractString, lines::Union{Int,Symbol})
     (lines === :end || (lines isa Int && lines >= 1)) ||
         throw(ArgumentError("lines must be a positive integer or :end, got $(repr(lines))"))
-    expected = get(ANSWER_LINES, uppercase(strip(command)), lines)
+    expected = get(ANSWER_LINES, command_word(command), lines)
     expected == lines || throw(ArgumentError("$(repr(command)) answers " *
                                              (expected === :end ? "through a line END" : "$expected lines") *
                                              "; ask it with lines = $(repr(expected)), got $(repr(lines))"))
@@ -564,38 +616,28 @@ function ask(link::PriorLink, command::AbstractString; lines::Union{Int,Symbol} 
     lock(link.lock) do
         isopen(link) || error("the Prior link is closed; ask $(repr(command)) needs an open link")
         limit_ns = round(Int64, link.timeout_s * 1e9)
-        was_clean = link.clean
+        quiet = !link.clean
         link.clean = false                            # stays false unless this exchange ends cleanly
         start = link_clock_ns(link)
-        if was_clean
-            link_discard!(link, start + limit_ns)
-        else
-            link_quiet!(link, start + limit_ns + 2 * QUIET_WINDOW_NS)
-        end
+        link_settle!(link, quiet, start + limit_ns + 2 * QUIET_WINDOW_NS)
         link_send(link, payload)
-        sent = link_clock_ns(link)
-        deadline = sent + limit_ns
-        last = sent                                   # when the previous read, or the write, finished
-        done = String[]
+        deadline = link_clock_ns(link) + limit_ns
         partial = UInt8[]
+        run = 0                                       # reads since the last empty read; the settle ended on one
         while true
-            before = link_clock_ns(link)
-            before - last > STALL_NS &&
-                throw(incomplete(command, :stall, done, partial,
-                                 "the reader stalled for $(round((before - last) / 1e6; digits = 1)) ms while " *
-                                 "waiting for the answer to $(repr(command)); the kernel may have dropped answer text"))
             chunk = link_receive(link)
-            last = link_clock_ns(link)
-            last >= deadline &&
+            link_clock_ns(link) >= deadline &&
                 throw(incomplete(command, :timeout, done, partial,
                                  "Prior controller gave no complete answer to $(repr(command)) within " *
                                  "$(link.timeout_s) s"))
-            if chunk === nothing || isempty(chunk)
-                # Pause only when nothing is waiting. After an idle report read the next at once: a pause there lets
-                # the queue fill with idle reports, and the answer behind them is dropped.
-                chunk === nothing && link_pause(link, EMPTY_READ_PAUSE_S)
+            if chunk === nothing
+                # Pause only when nothing is waiting. After a report read the next at once: a pause there lets the
+                # queue fill, and the answer behind the idle reports is dropped.
+                run = 0
+                link_pause(link, EMPTY_READ_PAUSE_S)
                 continue
             end
+            run += 1
             for (i, byte) in enumerate(chunk)
                 byte == LF && continue
                 if byte != CR
@@ -614,6 +656,11 @@ function ask(link::PriorLink, command::AbstractString; lines::Union{Int,Symbol} 
                     return lines == 1 ? done[1] : done
                 end
             end
+            run >= QUEUE_REPORTS &&
+                throw(incomplete(command, :overflow, done, partial,
+                                 "the answer to $(repr(command)) was incomplete after $run reads with no empty read " *
+                                 "between: the kernel's queue of $(QUEUE_REPORTS + 1) reports may have been full, so " *
+                                 "answer text may have been dropped"))
         end
     end
 end
@@ -689,8 +736,13 @@ counts as a match even if the rest of its answer did not complete, so a complete
 ambiguity. Exactly one match, and a complete one, stays open and the other nodes are closed. Otherwise `open!` throws an
 error that lists every node with the first line it gave or the error it raised, and which answers were incomplete; so
 does a link that is already open, and a close that fails on a node it releases (after the others are closed). Any
-failure closes what this call opened. The first exchange after `open!` waits for the controller to be quiet. Returns
-`link`.
+failure closes what this call opened. The first exchange after `open!` waits for the controller to be quiet. The probe
+asks `?` with a timeout of at least [`PROBE_TIMEOUT_S`](@ref) whatever the link's `timeout_s`.
+
+A node keeps its first line however its answer then fails (`IncompleteAnswer`, `PriorError`, a malformed report): one
+that gave the requested first line counts, with the failure in its entry. One search runs at a time in a process (a lock
+held around the nodes); `flock` still separates processes, and a search in another process can still show a node this
+one is probing as held. Returns `link`.
 """
 function open!(link::HidLink, kind::Symbol)
     haskey(BANNERS, kind) || throw(ArgumentError("kind must be :proscan or :nanoscanz, got $(repr(kind))"))
@@ -703,7 +755,7 @@ function open!(link::HidLink, kind::Symbol)
         close_errors = String[]
         chosen = nothing                           # (path, handle) of the first complete match, kept open
         try
-            for node in nodes
+            @lock SEARCH_LOCK for node in nodes
                 handle = nothing
                 try
                     handle = open_configured(link.sys, node.path)
@@ -711,18 +763,19 @@ function open!(link::HidLink, kind::Symbol)
                         push!(report, "$(node.path): held by another link or process")
                         continue
                     end
-                    first_line = ""
+                    lines = String[]
                     status = ""
+                    probe = probe_link(link.sys, max(link.timeout_s, PROBE_TIMEOUT_S), handle, node.path)
                     try
-                        answer = ask(probe_link(link.sys, link.timeout_s, handle, node.path), "?"; lines = :end)
-                        first_line = strip(answer[1])
+                        exchange!(lines, probe, "?", :end)
                     catch e
-                        e isa IncompleteAnswer || rethrow()
-                        isempty(e.lines) || (first_line = strip(e.lines[1]))
-                        status = first_line == banner ? " (answer incomplete: $(e.reason))" :
-                                 ": error: $(error_text(e))"
-                        first_line == banner || (first_line = "")
+                        e isa InterruptException && rethrow()
+                        # whatever the failure, a first line that is the banner is kept: the node named itself
+                        (!isempty(lines) && strip(lines[1]) == banner) || rethrow()
+                        status = e isa IncompleteAnswer ? " (answer incomplete: $(e.reason))" :
+                                 " (answer failed: $(error_text(e)))"
                     end
+                    first_line = isempty(lines) ? "" : strip(lines[1])
                     if first_line == banner
                         push!(named, node.path)
                         if isempty(status) && chosen === nothing
@@ -730,7 +783,7 @@ function open!(link::HidLink, kind::Symbol)
                             handle = nothing
                         end
                     end
-                    push!(report, isempty(first_line) ? "$(node.path)$status" : "$(node.path): $first_line$status")
+                    push!(report, "$(node.path): $first_line$status")
                 catch e
                     e isa InterruptException && rethrow()
                     push!(report, "$(node.path): error: $(error_text(e))")
@@ -787,12 +840,13 @@ turn and returns, per node, a named tuple `(path, usb_port, info, date, error)`:
 first line of the answer to `?` and the first line of the answer to `DATE` (which has two lines, both read). Each node
 is closed before the next is opened. A node that fails gives the failure in `error` (and what it had answered before
 failing); so does a close that fails, and a missing second `DATE` line. A node that another link or process holds is
-not written to and says so in `error`. It never asks `SERIAL`. `timeout_s` is checked before any node is opened.
+not written to and says so in `error`. It never asks `SERIAL`. `timeout_s` is checked before any node is opened and is
+the timeout of each exchange as given. One search runs at a time in a process, as in [`open!`](@ref).
 """
 function list_controllers(; sys::HidSys = LinuxHidraw(), timeout_s::Real = 2.0)
     check_timeout(timeout_s)
     rows = NamedTuple{(:path, :usb_port, :info, :date, :error),NTuple{5,String}}[]
-    for node in hid_nodes(sys)
+    @lock SEARCH_LOCK for node in hid_nodes(sys)
         info = date = failure = ""
         handle = nothing
         try
@@ -801,12 +855,15 @@ function list_controllers(; sys::HidSys = LinuxHidraw(), timeout_s::Real = 2.0)
                 failure = "held by another link or process"
             else
                 link = probe_link(sys, timeout_s, handle, node.path)
-                info = strip(ask(link, "?"; lines = :end)[1])
+                # what each exchange read is kept however it then fails
+                info_lines = String[]
+                date_lines = String[]
                 try
-                    date = strip(ask(link, "DATE"; lines = 2)[1])
-                catch e
-                    e isa IncompleteAnswer && !isempty(e.lines) && (date = strip(e.lines[1]))
-                    rethrow()
+                    exchange!(info_lines, link, "?", :end)
+                    exchange!(date_lines, link, "DATE", 2)
+                finally
+                    isempty(info_lines) || (info = strip(info_lines[1]))
+                    isempty(date_lines) || (date = strip(date_lines[1]))
                 end
             end
         catch e
