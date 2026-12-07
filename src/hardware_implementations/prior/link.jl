@@ -1,12 +1,20 @@
 # The link to a Prior controller: HID reports in and out, the text exchange over them, and the search for a controller.
 #
 # Layers, bottom up:
-#   - `HidSys` is the seam: the seven operations the link needs from the operating system. `LinuxHidraw` is the only
-#     code that calls libc; a test holds a recording fake instead (`test/prior_fake.jl`).
+#   - `HidSys` is the seam: the nine operations the link needs from the operating system (seven for the node, a pause
+#     and a clock). `LinuxHidraw` is the only code that calls libc; a test holds a recording fake instead
+#     (`test/prior_fake.jl`), whose time is the pauses the link asks for.
 #   - `HidLink` frames text into 33-byte output reports and takes text out of 32-byte input reports
-#     (`link_send`, `link_receive`). A serial link would implement the same two methods.
+#     (`link_send`, `link_receive`, `link_pause`, `link_clock_ns`). A serial link would implement the same methods.
 #   - `ask` is the exchange, written against `PriorLink` and those two methods only.
 #   - `open!` finds the controller of a kind among the hidraw nodes; `list_controllers` shows what is there.
+#
+# What the controllers do on the wire, as read on both: once the feature report is written each sends an idle input
+# report (count 0) about every millisecond, continuously, and none before. Linux's hidraw keeps 64 reports per open file
+# (63 usable) and drops NEW reports when that queue is full, so between commands the queue fills with idle reports in
+# about 63 ms and anything the controller sends after that, answer text included, is lost until it is read. Hence the
+# two rules of `ask`: drain the queue before sending, and while reading an answer read every waiting report back to
+# back, pausing only when a read finds nothing.
 #
 # The framing is the Cypress HID-to-serial bridge's (packet format 1 of the Linux kernel's `cypress_m8`), as
 # confirmed on both controllers: the 5-byte feature report holds the baud rate and line settings and must be written
@@ -22,7 +30,7 @@ const FEATURE_BYTES = 6                       # the report number 0, then the 5 
 const FEATURE_9600_8N1 = UInt8[0x00, 0x80, 0x25, 0x00, 0x00, 0x03]   # 9600 baud little endian, then 8 data bits, 1 stop, no parity
 const CR = 0x0d
 const LF = 0x0a
-const EMPTY_READ_SLEEP_S = 0.002
+const EMPTY_READ_PAUSE_S = 0.002
 const MAX_ANSWER_BYTES = 65536                # an answer longer than this is a device that never ends a line
 
 # The controllers' error answers `E,n` (ProScan II manual, section 6.10).
@@ -61,8 +69,8 @@ end
     PriorScientific.PriorLink
 
 The supertype of the ways to reach a Prior controller. A link holds a `ReentrantLock` in its `lock` field, held for the
-whole of one exchange, and implements `link_send`, `link_receive` and `max_payload`; [`ask`](@ref) is written against
-those. [`HidLink`](@ref) is the only one so far.
+whole of one exchange, and implements `link_send`, `link_receive`, `link_pause`, `link_clock_ns` and `max_payload`;
+[`ask`](@ref) is written against those. [`HidLink`](@ref) is the only one so far.
 """
 abstract type PriorLink end
 
@@ -70,8 +78,10 @@ abstract type PriorLink end
     PriorScientific.HidSys
 
 The operating system as the HID link sees it: [`hid_nodes`](@ref), [`hid_open`](@ref), [`hid_set_feature`](@ref),
-[`hid_get_feature`](@ref), [`hid_write`](@ref), [`hid_read`](@ref) and [`hid_close`](@ref). [`LinuxHidraw`](@ref) is the
-real one; a test supplies a recording fake. A handle is whatever `hid_open` returns, passed back to the other methods.
+[`hid_get_feature`](@ref), [`hid_write`](@ref), [`hid_read`](@ref), [`hid_close`](@ref), and the pause and clock the link
+waits by, [`hid_pause`](@ref) and [`hid_clock_ns`](@ref). [`LinuxHidraw`](@ref) is the real one; a test supplies a
+recording fake whose time is the pauses the link asks for. A handle is whatever `hid_open` returns, passed back to the
+node methods.
 """
 abstract type HidSys end
 
@@ -134,7 +144,22 @@ Close the open node.
 """
 function hid_close end
 
-for f in (:hid_nodes, :hid_open, :hid_set_feature, :hid_get_feature, :hid_write, :hid_read, :hid_close)
+"""
+    PriorScientific.hid_pause(sys, seconds)
+
+Wait `seconds`. The link waits only through this, so a fake can count the wait as time.
+"""
+function hid_pause end
+
+"""
+    PriorScientific.hid_clock_ns(sys) -> Int
+
+The clock the link's deadlines read, in integer nanoseconds, on the same time `hid_pause` advances.
+"""
+function hid_clock_ns end
+
+for f in (:hid_nodes, :hid_open, :hid_set_feature, :hid_get_feature, :hid_write, :hid_read, :hid_close,
+          :hid_pause, :hid_clock_ns)
     @eval $f(sys::HidSys, args...) = error($(string(f)) * " not implemented for " * string(typeof(sys)))
 end
 
@@ -235,6 +260,9 @@ function hid_read(::LinuxHidraw, fd::Cint)
     return resize!(buf, n)
 end
 
+hid_pause(::LinuxHidraw, seconds::Real) = sleep(seconds)
+hid_clock_ns(::LinuxHidraw) = Int(time_ns())
+
 function hid_close(::LinuxHidraw, fd::Cint)
     rc = @ccall close(fd::Cint)::Cint
     rc < 0 && throw(SystemError("close hidraw", Libc.errno()))
@@ -297,6 +325,9 @@ function link_send(link::HidLink, payload::Vector{UInt8})
     return nothing
 end
 
+link_pause(link::HidLink, seconds::Real) = hid_pause(link.sys, seconds)
+link_clock_ns(link::HidLink) = hid_clock_ns(link.sys)
+
 # One input report's text: `nothing` when no report waits, an empty vector for an idle report (count 0), else the
 # text. The status byte is not interpreted.
 function link_receive(link::HidLink)
@@ -313,7 +344,7 @@ end
 # node that never stops talking is an error and not a hang.
 function link_discard!(link::PriorLink, deadline::Int)
     while link_receive(link) !== nothing
-        Int(time_ns()) < deadline || error("the controller never stopped sending before the command went out")
+        link_clock_ns(link) < deadline || error("the controller never stopped sending before the command went out")
     end
     return nothing
 end
@@ -330,7 +361,9 @@ end
 Send `command` to the controller and return its answer: a `String` for `lines = 1`, a `Vector{String}` of that many
 lines for a larger number, or every line through the one that says `END` for `lines = :end` (as `?` answers). A line
 ends at a carriage return; line feeds are dropped. The whole exchange runs under the link's lock: input already waiting
-is discarded, the command goes out with its carriage return, and the link is read until the lines are complete. An
+is discarded (essential: a controller streams idle reports and Linux drops new ones while its queue is full), the
+command goes out with its carriage return, and the link is read until the lines are complete, every waiting report
+back to back and a pause only when a read finds nothing. An
 answer `E,n` throws [`PriorError`](@ref). The wait is `timeout_s` from the send; past it, `ask` throws an error that names
 the command and says what had arrived. A command whose text with its carriage return does not fit one 30-byte report
 throws `ArgumentError` before anything is sent.
@@ -343,19 +376,21 @@ function ask(link::PriorLink, command::AbstractString; lines::Union{Int,Symbol} 
     lock(link.lock) do
         isopen(link) || error("the Prior link is closed; ask $(repr(command)) needs an open link")
         limit_ns = round(Int, link.timeout_s * 1e9)
-        link_discard!(link, Int(time_ns()) + limit_ns)
+        link_discard!(link, link_clock_ns(link) + limit_ns)
         link_send(link, payload)
-        deadline = Int(time_ns()) + limit_ns
+        deadline = link_clock_ns(link) + limit_ns
         done = String[]
         partial = UInt8[]
         received = 0
         while true
             chunk = link_receive(link)
             if chunk === nothing || isempty(chunk)
-                Int(time_ns()) >= deadline &&
+                link_clock_ns(link) >= deadline &&
                     error("Prior controller gave no complete answer to $(repr(command)) within $(link.timeout_s) s; " *
                           "received " * describe_arrival(done, partial))
-                sleep(EMPTY_READ_SLEEP_S)
+                # Pause only when nothing is waiting. After an idle report read the next at once: a pause there lets
+                # the queue fill with idle reports, and the answer behind them is dropped.
+                chunk === nothing && link_pause(link, EMPTY_READ_PAUSE_S)
                 continue
             end
             received += length(chunk)

@@ -125,6 +125,82 @@ OUTPUT_PAD(n) = zeros(UInt8, PS.OUTPUT_BYTES - n)
         PS.close!(link)
     end
 
+    @testset "an answer survives the idle stream and a full queue" begin
+        # A controller sends an idle report every millisecond; the 63-report queue is full of them within 63 ms, and a
+        # report that arrives while it is full is dropped. The fake models both (see its header).
+        link, fake = opened(proscan_node("/dev/hidraw0"; chunk = 5, idle_between = 2))
+        node = fake.nodes[1]
+        for _ in 1:3
+            advance!(fake, 200_000_000)
+            @test PS.ask(link, "?"; lines = :end) == Main.PriorFake.PROSCAN_INFO     # about 200 report slots long
+            advance!(fake, 200_000_000)
+            @test PS.ask(link, "VERSION") == "100"
+        end
+        @test node.dropped_text == 0
+        @test fake.pauses > 0 && fake.pauses_after_idle == 0     # never a pause straight after an idle report
+        @test quiet(fake)
+        PS.close!(link)
+
+        # a controller that answers a ?-sized text in one-byte reports through the same stream
+        link, fake = opened(proscan_node("/dev/hidraw0"; chunk = 1, latency_ns = 30_000_000))
+        advance!(fake, 100_000_000)
+        @test PS.ask(link, "?"; lines = :end) == Main.PriorFake.PROSCAN_INFO
+        @test fake.nodes[1].dropped_text == 0 && fake.pauses_after_idle == 0
+        @test quiet(fake)
+        PS.close!(link)
+    end
+
+    @testset "the fake's queue holds 63 reports and drops new ones" begin
+        fake = FakeHidraw(proscan_node("/dev/hidraw0"))
+        h = PS.hid_open(fake, "/dev/hidraw0")
+        advance!(fake, 50_000_000)
+        @test PS.hid_read(fake, h) === nothing                   # no idle reports before the feature report
+        PS.hid_set_feature(fake, h, copy(PS.FEATURE_9600_8N1))
+        advance!(fake, 5_500_000)
+        n = 0
+        while PS.hid_read(fake, h) !== nothing
+            n += 1
+        end
+        @test n == 5                                             # one report per millisecond afterwards
+        advance!(fake, 100_000_000)
+        PS.hid_write(fake, h, UInt8[0, 0x30, 8, codeunits("VERSION\r")..., zeros(UInt8, 22)...])
+        advance!(fake, 20_000_000)
+        n = 0
+        while PS.hid_read(fake, h) !== nothing
+            n += 1
+        end
+        @test 63 <= n <= 64
+        @test fake.nodes[1].dropped_text > 0                     # the answer found the queue full
+        @test quiet(fake)
+    end
+
+    @testset "silence runs out the deadline, counted from the send, in the seam's time" begin
+        link, fake = opened(proscan_node("/dev/hidraw0"))        # timeout_s = 2.0
+        fake.nodes[1].model.silent = true
+        t0 = fake_time(fake)
+        err = try PS.ask(link, "VERSION"); nothing catch e; e end
+        elapsed = fake_time(fake) - t0
+        @test err isa ErrorException && occursin("within 2.0 s", err.msg)
+        @test 2_000_000_000 <= elapsed <= 2_020_000_000
+        @test quiet(fake)
+        PS.close!(link)
+    end
+
+    @testset "the NanoScanZ model answers as the controller was seen to" begin
+        link, fake = opened(:nanoscanz, nanoscanz_node("/dev/hidraw0"))
+        for command in ("COMP", "P", "VERSION", "RES,Z")
+            err = try PS.ask(link, command); nothing catch e; e end
+            @test err isa PS.PriorError && err.code == 5
+        end
+        @test PS.ask(link, "\$") == "0"
+        @test PS.ask(link, "PZ") == "0"
+        focus = PS.ask(link, "FOCUS"; lines = :end)
+        @test length(focus) == 4 && focus[end] == "END"
+        @test PS.ask(link, "?"; lines = :end)[1] == "PIEZO INFORMATION"
+        @test quiet(fake)
+        PS.close!(link)
+    end
+
     @testset "E,n throws PriorError named from the manual's table" begin
         link, fake = opened(proscan_node("/dev/hidraw0"))
         err = try PS.ask(link, "BOGUS"); nothing catch e; e end
@@ -163,18 +239,19 @@ OUTPUT_PAD(n) = zeros(UInt8, PS.OUTPUT_BYTES - n)
     end
 
     @testset "a wait for an answer yields to other tasks" begin
-        link, fake = opened(proscan_node("/dev/hidraw0"; delay_reads = 4))
+        link, fake = opened(proscan_node("/dev/hidraw0"; latency_ns = 4_000_000))
         ran = Ref(false)
         t = @async (ran[] = true)
         @test PS.ask(link, "VERSION") == "100"
         @test ran[]
+        @test fake.pauses >= 1                      # the wait went through the seam
         wait(t)
         @test quiet(fake)
         PS.close!(link)
     end
 
     @testset "an exchange holds the link's lock from the send to the last line" begin
-        link, fake = opened(proscan_node("/dev/hidraw0"; delay_reads = 3))
+        link, fake = opened(proscan_node("/dev/hidraw0"; latency_ns = 3_000_000))
         tasks = [@async(try
                             c == "DATE" ? PS.ask(link, "DATE"; lines = 2) : PS.ask(link, c)
                         catch e

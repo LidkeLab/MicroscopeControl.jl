@@ -6,12 +6,23 @@
 #
 # It models hidraw nodes, each with a controller model: it decodes every output report byte by byte, answers the
 # commands `?`, `DATE` and `VERSION` from texts of the shape in the ProScan II manual (section 6.2) and `E,5` to
-# anything else, and puts the answer in the node's input queue as 32-byte reports. Nothing runs on a clock: the
-# answer is there when the command has been written, or, with `delay_reads`, after that many empty reads. A model can
-# be silent, answer in reports of chosen size with idle reports (count 0) between, end lines with CR or CR LF, answer
-# a command with `E,n` (`errors`), with a fixed text (`replies`) or with fixed reports (`raw_reports`), refuse to be
-# opened (`open_errno`), read back a feature report that differs (`readback`), and start a session with idle reports
-# already in its input queue (`idle_backlog`). `push_input!` leaves text waiting, as a late answer would.
+# anything else (a NanoScanZ model answers `E,5` to `COMP`, `P`, `VERSION` and `RES,Z`, `0` to `$` and `PZ`, and four
+# lines through `END` to `FOCUS`), and sends the answer as 32-byte input reports.
+#
+# Time is fake: `time` advances by the pauses the link asks for (`hid_pause`), by a fixed cost per read (10 us) and per
+# write (2 ms), and by `advance!`. No test reads a real clock. The wire is modeled as the controllers behave: once its
+# feature report is written a node emits one report per millisecond of fake time, continuously, an idle report (count
+# 0) unless an answer is due, and none before; an answer starts `latency_ns` after the command was written, one report
+# per slot. Each open node's input queue holds 63 reports (Linux's 64-report queue keeps one slot empty) and DROPS NEW
+# reports when it is full, answer text included (`dropped_text` counts those). A link that does not drain the queue
+# before it sends, or that pauses after reading an idle report, therefore loses answer text, as it would on Linux.
+#
+# A model can also be silent, answer in reports of chosen size with idle reports between, end lines with CR or CR LF,
+# answer a command with `E,n` (`errors`), with a fixed text (`replies`) or with fixed reports (`raw_reports`), refuse to
+# be opened (`open_errno`), read back a feature report that differs (`readback`), turn the idle stream off
+# (`idle_stream`), and start a session with idle reports already in its input queue (`idle_backlog`). `push_input!`
+# leaves text waiting, as a late answer would. `pauses` counts the link's pauses and `pauses_after_idle` those that
+# directly followed a read of an idle report.
 #
 # It records every command (`commands`) and every report in order (`reports`: kind, node path, bytes), and lists as
 # `violations` the things a correct driver never does: an output report before the feature report was written, a
@@ -26,7 +37,7 @@ using MicroscopeControl
 const PS = MicroscopeControl.HardwareImplementations.PriorScientific
 
 export FakeHidraw, FakeNode, Model, proscan_node, nanoscanz_node, silent_node, violations, commands, reports,
-       open_paths, push_input!
+       open_paths, push_input!, advance!, fake_time, SLOT_NS, QUEUE_CAP
 
 const PROSCAN_INFO = [
     "PROSCAN INFORMATION", "DSP_1 IS 4-AXIS STEPPER VERSION 2.7", "DSP_2 IS 2-AXIS STEPPER VERSION 2.7",
@@ -41,6 +52,12 @@ const DATE_LINES = Dict(:proscan => ["Prior Scientific Instruments ProScan test 
                         :nanoscanz => ["Prior Scientific Instruments Piezo test controller",
                                        "Version 0.0 compiled Jan  1 2000 00:00:00"])
 const VERSION_LINE = "100"
+const FOCUS_LINES = ["PIEZO FOCUS", "TEST LINE ONE", "TEST LINE TWO", "END"]
+
+const SLOT_NS = 1_000_000                         # one report per millisecond from a controller
+const QUEUE_CAP = 63                              # reports a hidraw queue holds before it drops new ones
+const READ_COST_NS = 10_000
+const WRITE_COST_NS = 2_000_000
 const FEATURE_OK = UInt8[0x00, 0x80, 0x25, 0x00, 0x00, 0x03]
 
 mutable struct Model
@@ -56,14 +73,15 @@ mutable struct Model
     readback::Union{Nothing,Vector{UInt8}}        # the feature report read back, if not what was written
     idle_backlog::Int                             # idle reports in the queue when a session starts
     open_errno::Int                               # nonzero: opening the node fails with this errno
-    delay_reads::Int                              # empty reads before an answer shows
+    latency_ns::Int                               # from the command written to the first answer report
+    idle_stream::Bool                             # idle reports every slot once configured
 end
 
 Model(kind::Symbol; silent = false, chunk = PS.MAX_TEXT, idle_between = 0, eol = "\r", status = 0xf0,
       errors = Dict{String,Int}(), replies = Dict{String,String}(), raw_reports = nothing, readback = nothing,
-      idle_backlog = 0, open_errno = 0, delay_reads = 0) =
+      idle_backlog = 0, open_errno = 0, latency_ns = SLOT_NS, idle_stream = true) =
     Model(kind, silent, chunk, idle_between, eol, UInt8(status), errors, replies, raw_reports, readback,
-          idle_backlog, open_errno, delay_reads)
+          idle_backlog, open_errno, latency_ns, idle_stream)
 
 mutable struct FakeNode
     path::String
@@ -72,12 +90,16 @@ mutable struct FakeNode
     handle::Int                                   # the open session's handle, 0 when closed
     configured::Bool                              # the feature report was written in this session
     feature::Vector{UInt8}
-    queue::Vector{Vector{UInt8}}                  # input reports waiting
-    pending::Vector{Vector{UInt8}}                # an answer held back by `delay_reads`
-    wait_left::Int
+    queue::Vector{Vector{UInt8}}                  # input reports waiting (at most QUEUE_CAP)
+    epoch::Int                                    # fake time the feature report was written, -1 before
+    slots::Int                                    # report slots elapsed since the epoch
+    answer::Vector{Vector{UInt8}}                 # answer reports still to be sent, one per slot
+    answer_ready::Int                             # fake time the first of them may go
+    dropped_text::Int                             # non-idle reports dropped because the queue was full
 end
 
-FakeNode(path, usb_port, model) = FakeNode(path, usb_port, model, 0, false, UInt8[], Vector{UInt8}[], Vector{UInt8}[], 0)
+FakeNode(path, usb_port, model) =
+    FakeNode(path, usb_port, model, 0, false, UInt8[], Vector{UInt8}[], -1, 0, Vector{UInt8}[], 0, 0)
 
 proscan_node(path; usb_port = "port-a", kwargs...) = FakeNode(path, usb_port, Model(:proscan; kwargs...))
 nanoscanz_node(path; usb_port = "port-b", kwargs...) = FakeNode(path, usb_port, Model(:nanoscanz; kwargs...))
@@ -93,16 +115,24 @@ mutable struct FakeHidraw <: PS.HidSys
     log::Vector{LogEntry}
     violations::Vector{String}
     max_open::Int                                 # the most nodes open at once
+    time::Int                                     # fake time, ns
+    pauses::Int
+    pauses_after_idle::Int
+    last_read::Symbol                             # :none, :nothing, :idle or :text
 end
 
 FakeHidraw(nodes::Vector{FakeNode}) =
-    FakeHidraw(nodes, Dict{Int,FakeNode}(), 100, Tuple{String,String}[], LogEntry[], String[], 0)
+    FakeHidraw(nodes, Dict{Int,FakeNode}(), 100, Tuple{String,String}[], LogEntry[], String[], 0, 0, 0, 0, :none)
 FakeHidraw(nodes::FakeNode...) = FakeHidraw(collect(nodes))
 
 violations(f::FakeHidraw) = copy(f.violations)
 commands(f::FakeHidraw) = copy(f.commands)
 reports(f::FakeHidraw) = copy(f.log)
 open_paths(f::FakeHidraw) = sort!([n.path for n in f.nodes if n.handle != 0])
+
+"Let `ns` nanoseconds of fake time pass."
+advance!(f::FakeHidraw, ns::Integer) = (f.time += ns; nothing)
+fake_time(f::FakeHidraw) = f.time
 
 record!(f, kind, node, bytes) = push!(f.log, (kind = kind, path = node.path, bytes = copy(bytes)))
 
@@ -130,18 +160,54 @@ function answer_text(m::Model, command::String)
     haskey(m.errors, command) && return "E,$(m.errors[command])" * m.eol
     command == "?" && return lines_text(m.kind === :proscan ? PROSCAN_INFO : NANOSCANZ_INFO, m.eol)
     command == "DATE" && return lines_text(DATE_LINES[m.kind], m.eol)
-    command == "VERSION" && return VERSION_LINE * m.eol
+    if m.kind === :nanoscanz
+        command in ("COMP", "P", "VERSION", "RES,Z") && return "E,5" * m.eol
+        command in ("\$", "PZ") && return "0" * m.eol
+        command == "FOCUS" && return lines_text(FOCUS_LINES, m.eol)
+    else
+        command == "VERSION" && return VERSION_LINE * m.eol
+    end
     return "E,5" * m.eol
+end
+
+# Emit the report slots that have elapsed on this node, in order: the next answer report if one is due, else an idle
+# report; a report that finds the queue full is dropped.
+function tick!(f::FakeHidraw, node::FakeNode)
+    node.epoch < 0 && return nothing
+    while true
+        ts = node.epoch + (node.slots + 1) * SLOT_NS
+        ts > f.time && break
+        node.slots += 1
+        due = !isempty(node.answer) && ts >= node.answer_ready
+        report = if due
+            popfirst!(node.answer)
+        elseif node.model.idle_stream
+            input_report(node.model.status, UInt8[])
+        elseif isempty(node.answer)
+            break
+        else
+            continue
+        end
+        if length(node.queue) < QUEUE_CAP
+            push!(node.queue, report)
+        elseif report[2] != 0
+            node.dropped_text += 1
+        end
+    end
+    return nothing
 end
 
 """
     push_input!(fake, path, text; chunk = 30, idle_between = 0)
 
-Leave `text` waiting in the input queue of the node at `path`, as reports of at most `chunk` bytes.
+Leave `text` waiting in the input queue of the node at `path`, as reports of at most `chunk` bytes (at most the
+queue's capacity is kept).
 """
 function push_input!(f::FakeHidraw, path::AbstractString, text::AbstractString; chunk = PS.MAX_TEXT, idle_between = 0)
     node = only(n for n in f.nodes if n.path == path)
-    append!(node.queue, text_reports(text, chunk, idle_between, node.model.status))
+    for report in text_reports(text, chunk, idle_between, node.model.status)
+        length(node.queue) < QUEUE_CAP && push!(node.queue, report)
+    end
     return nothing
 end
 
@@ -166,9 +232,10 @@ function PS.hid_open(f::FakeHidraw, path::AbstractString)
     node.handle = handle
     node.configured = false
     node.feature = UInt8[]
-    node.queue = [input_report(node.model.status, UInt8[]) for _ in 1:node.model.idle_backlog]
-    node.pending = Vector{UInt8}[]
-    node.wait_left = 0
+    node.queue = [input_report(node.model.status, UInt8[]) for _ in 1:min(node.model.idle_backlog, QUEUE_CAP)]
+    node.epoch = -1
+    node.slots = 0
+    node.answer = Vector{UInt8}[]
     f.sessions[handle] = node
     f.max_open = max(f.max_open, length(f.sessions))
     return handle
@@ -181,6 +248,8 @@ function PS.hid_set_feature(f::FakeHidraw, handle, report::Vector{UInt8})
         push!(f.violations, "feature report $(bytes2hex(report)) written to $(node.path); expected 9600 baud 8N1")
     else
         node.configured = true
+        node.epoch = f.time
+        node.slots = 0
     end
     node.feature = copy(report)
     return nothing
@@ -214,6 +283,7 @@ function PS.hid_write(f::FakeHidraw, handle, report::Vector{UInt8})
         push!(f.violations, "output report written to $(node.path) before the feature report")
         throw(SystemError("write to hidraw", Libc.ETIMEDOUT))
     end
+    tick!(f, node)
     command, problem = decode_output(report)
     if command === nothing
         push!(f.violations, "malformed output report to $(node.path): $problem")
@@ -222,33 +292,39 @@ function PS.hid_write(f::FakeHidraw, handle, report::Vector{UInt8})
     push!(f.commands, (node.path, command))
     startswith(command, "SERIAL") && push!(f.violations, "SERIAL sent to $(node.path)")
     m = node.model
-    m.silent && return nothing
-    answer = m.raw_reports === nothing ? text_reports(answer_text(m, command), m.chunk, m.idle_between, m.status) :
-             copy(m.raw_reports)
-    if m.delay_reads == 0
-        append!(node.queue, answer)
-    else
-        node.pending = answer
-        node.wait_left = m.delay_reads
+    if !m.silent
+        node.answer = m.raw_reports === nothing ?
+                      text_reports(answer_text(m, command), m.chunk, m.idle_between, m.status) : copy(m.raw_reports)
+        node.answer_ready = f.time + m.latency_ns
     end
+    f.time += WRITE_COST_NS                       # the write takes time, and the node keeps sending meanwhile
+    tick!(f, node)
     return nothing
 end
 
 function PS.hid_read(f::FakeHidraw, handle)
     node = session(f, handle, "read")
-    if isempty(node.queue) && !isempty(node.pending)
-        if node.wait_left > 0
-            node.wait_left -= 1
-        else
-            append!(node.queue, node.pending)
-            node.pending = Vector{UInt8}[]
-        end
+    tick!(f, node)
+    f.time += READ_COST_NS
+    if isempty(node.queue)
+        f.last_read = :nothing
+        return nothing
     end
-    isempty(node.queue) && return nothing
     report = popfirst!(node.queue)
+    f.last_read = report[2] == 0 ? :idle : :text
     record!(f, :input, node, report)
     return report
 end
+
+function PS.hid_pause(f::FakeHidraw, seconds::Real)
+    f.pauses += 1
+    f.last_read === :idle && (f.pauses_after_idle += 1)
+    f.time += round(Int, seconds * 1e9)
+    yield()                                       # another task may run while this one waits
+    return nothing
+end
+
+PS.hid_clock_ns(f::FakeHidraw) = f.time
 
 function PS.hid_close(f::FakeHidraw, handle)
     if !haskey(f.sessions, handle)

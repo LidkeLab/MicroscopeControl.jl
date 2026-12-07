@@ -31,7 +31,10 @@ source, not observed. Hardware checks are owed at each instrument's repin.
   protocol into the controllers' 32-byte HID reports over Linux `hidraw` (`HidLink`, `ask`), finds each controller by the
   first line of its answer to `?` (`open!`, `close!`; both controllers share USB ID 10db:1234 and have no serial-number
   string), reports `E,n` answers as `PriorError`, and lists what is attached (`list_controllers`). The operating system
-  is a value the link holds (`HidSys`; `LinuxHidraw` is the only code that calls libc), so tests use a recording fake.
+  is a value the link holds (`HidSys`, including the pause and clock the link waits by; `LinuxHidraw` is the only code
+  that calls libc), so tests use a recording fake. Each controller streams idle reports about every millisecond and
+  Linux drops new reports while its 63-report queue is full, so `ask` drains the queue before it sends and reads every
+  waiting report back to back; the fake models the stream, the queue and the drops in its own (fake) time.
   No stage type is added yet. The link has not run on a controller: it has run only against that recording fake, and its
   libc calls only on files and pipes. Hardware checks are owed at the instrument's repin.
 - **`AndorSDK3Camera`**: a driver for Andor cameras through the SDK3 library (the Zyla 4.2 PLUS and its family), opened
