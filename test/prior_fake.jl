@@ -52,7 +52,7 @@ const DATE_LINES = Dict(:proscan => ["Prior Scientific Instruments ProScan test 
                         :nanoscanz => ["Prior Scientific Instruments Piezo test controller",
                                        "Version 0.0 compiled Jan  1 2000 00:00:00"])
 const VERSION_LINE = "100"
-const FOCUS_LINES = ["PIEZO FOCUS", "TEST LINE ONE", "TEST LINE TWO", "END"]
+const FOCUS_LINES = ["FOCUS = PIEZO", "TYPE = 10", "MICRONS/REV = 100", "END"]   # the NanoScanZ's FOCUS answer
 
 const SLOT_NS = 1_000_000                         # one report per millisecond from a controller
 const QUEUE_CAP = 63                              # reports a hidraw queue holds before it drops new ones
