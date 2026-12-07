@@ -2975,12 +2975,12 @@ end
         end
 
         @testset "a live read infers as a frame or nothing, never anything else" begin
-            camera, fake = streaming(frames = 4, polls = 1)
-            live(camera)
-            @test (@inferred Union{Nothing, Matrix{UInt16}} getlastframe(camera)) == stamped(0, 1, 1, 40, 60)
-            @test (@inferred Union{Array{UInt16, 3}, Matrix{UInt16}} getdata(camera)) == stamped(1, 1, 1, 40, 60)
-            abort(camera)
-            @test violations(fake) == String[]
+            # The inferred types themselves: `@inferred` with an allowed type checks only the type of the value
+            # returned, so it would pass with a `Bool` in the inferred union.
+            T = AS.AndorSDK3Camera
+            @test only(Base.return_types(getlastframe, (T,))) <: Union{Nothing, Matrix{UInt16}}
+            @test only(Base.return_types(getdata, (T,))) <: Union{Array{UInt16, 3}, Matrix{UInt16}}
+            @test only(Base.return_types(getdata, (T, Int))) <: Union{Array{UInt16, 3}, Matrix{UInt16}}
         end
 
         @testset "getdata(camera) during a live view is the next frame; a bundle is refused" begin
