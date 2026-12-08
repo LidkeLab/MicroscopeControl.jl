@@ -40,30 +40,31 @@ source, not observed. Hardware checks are owed at each instrument's repin.
     accepted, accepts and silently skips a move toward an active limit, ends a move at a limit by itself, short of its
     target and without an error line, and once ended a move far from its target at full speed. The ProScan's position
     is the controller's step count, not a measurement (no encoders). A position answer that is not a finite number is
-    an error and is never stored. `wait = false` returns after `R`; the unexported `PriorScientific.wait_idle(stage)` does the
-    waiting and checking later. The link's lock is held per exchange, so `stopmotion` from another task runs between
-    polls and the waiting move then throws. `[limitation]` The shared panel calls `move` without a keyword, so it does
-    not respond while a move runs.
+    an error and is never stored. `wait = false` returns after `R`; the unexported
+    `PriorScientific.wait_idle(stage)` does the waiting and checking later. The link's lock is held per exchange, so
+    `stopmotion` from another task runs between polls and the waiting move then throws. `[limitation]` The shared panel
+    calls `move` without a keyword, so it does not respond while a move runs.
   - `ProScanStage.initialize` reads `DATE`, `VERSION`, `?` and `STAGE` into `info`, reads `COMP` and records the value
     found, sends `COMP,0` (standard mode) and `ERROR,0` (numeric errors) and reads `COMP` back, reads `SMS`, `SAS` and
     `BLSH`, and sends `SMS,<speed>` and `SAS,<acceleration>` only when the stage was given `speed` or `acceleration`
     (1 to 100, else `ArgumentError` before anything is sent), after all three are read. It logs each setting it changes
-    and `shutdown` restores nothing; `shutdown` closes the link only when that stage opened it. Targets are rounded to the
-    nearest whole number, ties to even; a value that does not round to an `Int` is an `ArgumentError`. The new
+    and `shutdown` restores nothing; `shutdown` closes the link only when that stage opened it. Targets are rounded to
+    the nearest whole number, ties to even; a value that does not round to an `Int` is an `ArgumentError`. The new
     unexported `StageInterface.panel_step(stage)` (default 0.1) sets the step the shared panels start with and show in
-    their step boxes; the ProScan's is 1.0, so its panel's first arrow click moves the stage. Never sent: `SS`, `RES`, `BAUD`, `K`, `M`, `Z`, `SIS`, `RIS`, `GR`, `P,x,y,z`, `PS,x,y`, `BLSH,...`,
-    `SERIAL`. `stopmotion` sends `I` and requires `R`. `home`, `servo` and `driftcorrection` throw.
+    their step boxes; the ProScan's is 1.0, so its panel's first arrow click moves the stage. Never sent: `SS`, `RES`,
+    `BAUD`, `K`, `M`, `Z`, `SIS`, `RIS`, `GR`, `P,x,y,z`, `PS,x,y`, `BLSH,...`, `SERIAL`. `stopmotion` sends `I` and
+    requires `R`. `home`, `servo` and `driftcorrection` throw.
   - `NanoScanZStage.initialize` reads `DATE`, `?`, `FOCUS`, `VER` and `PIEZORANGE` (which must be a positive number; it
     is `range_x` unless one was given) and `PZ`. **`PZ` is the position the controller was told, not a measurement**, so
     `getposition` and `real_x` report the commanded position and the move check catches a number the controller took
     differently, not a piezo that did not arrive. `V` is absolute and `PZ` is on that scale only while the controller is
     in its power-up absolute mode: a `PZ,n` or `Z` sent by another program switches `PZ` to a relative reading until
     the power is cycled, and every move check then fails (the error says so). A target of `abs(z) >= 1e6` is an
-    `ArgumentError`, because it would be sent in exponent form. Never sent: `PZ,n`, `Z`, `PIEZORANGE,n`, `BAUD`, `SERIAL`, `M`, `VALUEDIS`. The controller has no stop
-    command, so `stopmotion` throws `ArgumentError` saying so.
-  - Both run against a recording fake of the operating system with a stateful model of each controller (`test/prior_fake.jl`).
-    Both controllers have been exercised by hand through the link, and the ProScan was moved with its stage attached;
-    the drivers themselves have not run on the real controllers.
+    `ArgumentError`, because it would be sent in exponent form. Never sent: `PZ,n`, `Z`, `PIEZORANGE,n`, `BAUD`,
+    `SERIAL`, `M`, `VALUEDIS`. The controller has no stop command, so `stopmotion` throws `ArgumentError` saying so.
+  - Both run against a recording fake of the operating system with a stateful model of each controller
+    (`test/prior_fake.jl`). Both controllers have been exercised by hand through the link, and the ProScan was moved
+    with its stage attached; the drivers themselves have not run on the real controllers.
 - **`PriorScientific` link** (not exported; reached as `MicroscopeControl.PriorScientific.<name>`): the first part
   of support for Prior Scientific's ProScan II x-y stage controller and NanoScanZ piezo focus controller. It frames the
   text protocol into the controllers' 32-byte HID reports over Linux `hidraw` (`HidLink`, `ask`), finds each controller
