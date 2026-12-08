@@ -159,17 +159,6 @@ end
     HardwareTimedSinglePoint = DAQmx_Val_HWTimedSinglePoint
 end
 
-"Sample timing type."
-@enum SampleTimingType::Int32 begin
-    SampleClock = DAQmx_Val_SampClk
-    BurstHandshake = DAQmx_Val_BurstHandshake
-    Handshake = DAQmx_Val_Handshake
-    Implicit = DAQmx_Val_Implicit
-    OnDemand = DAQmx_Val_OnDemand
-    ChangeDetection = DAQmx_Val_ChangeDetection
-    PipelinedSampleClock = DAQmx_Val_PipelinedSampClk
-end
-
 """
 Layout of a multi-channel array read or written: `GroupByChannel` holds each channel's samples together
 (non-interleaved), `GroupByScanNumber` holds each sample's channels together (interleaved).
@@ -221,10 +210,16 @@ end
     ALowBLow = DAQmx_Val_ALowBLow
 end
 
-"Excitation source of a sensor channel."
+"""
+Excitation source of a sensor channel (`currentExcitSource` of `DAQmxCreateAIRTDChan`, `DAQmxCreateAIResistanceChan`
+and `DAQmxCreateAIAccelChan`). `ExcitationInternal`, `ExcitationExternal` and `ExcitationNone` are NI's value set for
+it (10200, 10167, 10230). `ExcitationDefault` sends NI's general default value, -1 (`DAQmx_Val_Default`), which is not
+in that set: whether NI-DAQmx accepts it for a given device and channel is not checked here.
+"""
 @enum ExcitationSource::Int32 begin
     ExcitationInternal = DAQmx_Val_Internal
     ExcitationExternal = DAQmx_Val_External
+    ExcitationNone = DAQmx_Val_None
     ExcitationDefault = DAQmx_Val_Default
 end
 
@@ -233,15 +228,6 @@ end
     TwoWire = DAQmx_Val_2Wire
     ThreeWire = DAQmx_Val_3Wire
     FourWire = DAQmx_Val_4Wire
-end
-
-"Trigger type."
-@enum TriggerType::Int32 begin
-    TriggerNone = DAQmx_Val_None
-    TriggerDigitalEdge = DAQmx_Val_DigEdge
-    TriggerDigitalPattern = DAQmx_Val_DigPattern
-    TriggerAnalogEdge = DAQmx_Val_AnlgEdge
-    TriggerAnalogWindow = DAQmx_Val_AnlgWin
 end
 
 "Slope of an analog trigger."

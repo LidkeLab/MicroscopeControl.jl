@@ -14,19 +14,6 @@ channelfunctions = Dict{String,Function}(
 )
 
 """
-    taskfunctions
-
-A dictionary defines types of corresponding task types.
-`tasktype`: "AI","AO","DI","DO"
-"""
-taskfunctions = Dict{String,Type}(
-    "AI" => NIDAQmx.AITask,
-    "AO" => NIDAQmx.AOTask,
-    "DI" => NIDAQmx.DITask,
-    "DO" => NIDAQmx.DOTask,
-)
-
-"""
     showdevices(daq::NIdaq)
 
 List available devices.

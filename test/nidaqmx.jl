@@ -512,6 +512,29 @@ task_call_names(t) = first.(task_calls(t))
         @test task_calls(t)[end][2][9] == "Dev1/ai1"
         N.clear!(t)
     end
+
+    @testset "sensor channels send NI's codes; the excitation source includes none" begin
+        FK.reset!()
+        t = N.AITask()
+        N.add_ai_rtd!(t, "Dev1/ai0")
+        @test task_calls(t)[end] == (:DAQmxCreateAIRTDChan,
+            Any["Dev1/ai0", "", 0.0, 100.0, Int32(N.DAQmx_Val_DegC), Int32(N.DAQmx_Val_Pt3851), Int32(N.DAQmx_Val_4Wire),
+                Int32(N.DAQmx_Val_Internal), 0.001, 100.0])
+        N.add_ai_resistance!(t, "Dev1/ai1"; resistance_config = N.ThreeWire, current_excit_source = N.ExcitationNone)
+        @test task_calls(t)[end] == (:DAQmxCreateAIResistanceChan,
+            Any["Dev1/ai1", "", 0.0, 1000.0, Int32(N.DAQmx_Val_Ohms), Int32(N.DAQmx_Val_3Wire), Int32(10230), 0.001, C_NULL])
+        N.add_ai_accel!(t, "Dev1/ai2"; current_excit_source = N.ExcitationExternal, sensitivity_units = :VoltsPerG)
+        @test task_calls(t)[end] == (:DAQmxCreateAIAccelChan,
+            Any["Dev1/ai2", "", Int32(N.DAQmx_Val_Diff), -5.0, 5.0, Int32(N.DAQmx_Val_g), 100.0,
+                Int32(N.DAQmx_Val_VoltsPerG), Int32(N.DAQmx_Val_External), 0.002, C_NULL])
+        N.add_ai_rtd!(t, "Dev1/ai3"; current_excit_source = N.ExcitationDefault)
+        @test task_calls(t)[end][2][8] == Int32(-1)
+        @test Int.(instances(N.ExcitationSource)) == (10200, 10167, 10230, -1)
+        N.clear!(t)
+        # Names that were never used, gone.
+        @test !isdefined(N, :SampleTimingType) && !isdefined(N, :TriggerType) && !isdefined(N, :TriggerDigitalEdge)
+        @test !isdefined(MC.HardwareImplementations.NIDAQcard, :taskfunctions)
+    end
 end
 
 end # module NIDAQmxTests

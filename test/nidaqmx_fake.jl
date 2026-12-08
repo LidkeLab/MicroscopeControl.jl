@@ -290,7 +290,7 @@ answer(::Val{:DAQmxGetPhysicalChanName}, h, channel, buf, size) =
 for f in (:DAQmxCreateAIVoltageChan, :DAQmxCreateAOVoltageChan,
           :DAQmxCreateCICountEdgesChan, :DAQmxCreateCIPulseWidthChan, :DAQmxCreateCOPulseChanFreq,
           :DAQmxCreateCOPulseChanTime, :DAQmxCreateCOPulseChanTicks, :DAQmxCreateAIThrmcplChan,
-          :DAQmxCreateCIPeriodChan)
+          :DAQmxCreateCIPeriodChan, :DAQmxCreateAIRTDChan, :DAQmxCreateAIResistanceChan, :DAQmxCreateAIAccelChan)
     @eval answer(::Val{$(QuoteNode(f))}, h, physical, assigned, rest...) = (new_channel!(h, physical, assigned); nothing)
 end
 
@@ -410,6 +410,7 @@ const WRAPPED = [
     :DAQmxCreateAIVoltageChan, :DAQmxCreateAOVoltageChan, :DAQmxCreateDIChan, :DAQmxCreateDOChan,
     :DAQmxCreateCICountEdgesChan, :DAQmxCreateCIPulseWidthChan,
     :DAQmxCreateCOPulseChanFreq, :DAQmxCreateCOPulseChanTime, :DAQmxCreateCOPulseChanTicks,
+    :DAQmxCreateAIRTDChan, :DAQmxCreateAIResistanceChan, :DAQmxCreateAIAccelChan,
     :DAQmxCreateAIThrmcplChan, :DAQmxCreateCIPeriodChan, :DAQmxSetCICountEdgesTerm, :DAQmxSetCIPulseWidthTerm,
     :DAQmxSetCIPeriodTerm, :DAQmxGetCICountEdgesTerm, :DAQmxGetCIPulseWidthTerm, :DAQmxGetCIPeriodTerm,
     :DAQmxSetDOTristate, :DAQmxResetDevice, :DAQmxSetCOPulseTerm,

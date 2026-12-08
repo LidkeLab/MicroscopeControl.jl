@@ -114,9 +114,9 @@ export Level, Low, High
 export Coupling, CouplingAC, CouplingDC, CouplingGND
 export EncoderType, EncoderX1, EncoderX2, EncoderX4, TwoPulseCounting
 export ZIndexPhase, AHighBHigh, AHighBLow, ALowBHigh, ALowBLow
-export ExcitationSource, ExcitationInternal, ExcitationExternal, ExcitationDefault
+export ExcitationSource, ExcitationInternal, ExcitationExternal, ExcitationNone, ExcitationDefault
 export ResistanceConfig, TwoWire, ThreeWire, FourWire
-export TriggerType, Slope, RisingSlope, FallingSlope
+export Slope, RisingSlope, FallingSlope
 
 # Devices
 export Device, devices
