@@ -338,6 +338,18 @@ source, not observed. Hardware checks are owed at each instrument's repin.
 
 ### Fixed
 
+- **`AndorSDK3Camera`: a full camera memory on a USB 3 Zyla.** The driver's documentation said that when frames are
+  not read or not transferred fast enough the camera overflows its own memory, the library answers
+  `AT_ERR_HARDWARE_OVERFLOW` and the next read throws, saying how many frames it had read. A USB 3 Zyla (SDK3
+  3.15.30175) does not: it keeps exposing (its FIRE output keeps pulsing), delivers the frames its memory holds, and
+  then sends no more, even into buffers queued again, while `AT_WaitBuffer` answers only that it timed out. The read
+  then waits out its frame deadline. In a sequence that error now also says how many of the sequence's frames had come
+  from the camera, the count the overflow error gives, and that frames after them were most likely lost in the camera
+  if reading fell behind; a single frame or a live view that misses its deadline says only that, as before. The
+  stop that follows is answered 5 (`AT_ERR_NOTWRITABLE`) and the camera then reads as stopped, which the driver
+  already counted as stopped. The documentation of `sequence` and of the type says both ways. The test stand-in's
+  Zyla profile now loses frames this way (`overflow_silent`); the reported overflow stays tested on a camera that
+  reports it.
 - `DCAM4Camera` checks exposure and ROI read-back failures and throws before accepting failed-read zeros.
 - CSC `getlastframe` returns `nothing` on timeout; capture/sequences throw. Default timeouts follow exposure;
   explicit timeouts are kept, and refused timeout writes preserve the cache.

@@ -429,8 +429,9 @@ decode_frame(layout::FrameLayout, buffer::Vector{UInt8}, unique_id::AbstractStri
 # --- The stop --------------------------------------------------------------------------------------------------
 # `AcquisitionStop`, with one rule for a camera that has already stopped: an answer of AT_ERR_NOTWRITABLE (5) followed
 # by `CameraAcquiring` reading false counts as stopped. The Zyla answers 5 to a stop when it is idle (USB 3 Zyla, SDK3
-# 3.15.30175), and what it answers after an overflow is not known. Any other failure, a `CameraAcquiring` that reads
-# true or cannot be read included, throws the stop's own error.
+# 3.15.30175), and it answered 5, then read false, to the stop of a sequence whose frames had stopped coming after its
+# own memory filled. Any other failure, a `CameraAcquiring` that reads true or cannot be read included, throws the
+# stop's own error.
 function send_stop(camera::AndorSDK3Camera)
     sdk, handle = camera.sdk, camera.handle
     refused = try

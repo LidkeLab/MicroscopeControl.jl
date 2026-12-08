@@ -515,8 +515,10 @@ function start_acquisition!(camera::AndorSDK3Camera, mode::CaptureMode, what::Ab
 end
 
 # --- Reading frames --------------------------------------------------------------------------------------------
-# What the library answers when frames were not read or not transferred fast enough: the camera's own memory is full
-# and, on a Zyla, its acquisition has ended (H3:`AT_ERR_HARDWARE_OVERFLOW`; ZF p.1). The caller holds the lock.
+# What the library answers, by the manual and the header, when frames were not read or not transferred fast enough
+# and the camera's own memory is full (H3:`AT_ERR_HARDWARE_OVERFLOW`; ZF p.1). A USB 3 Zyla (SDK3 3.15.30175) was seen
+# never to answer it: it keeps exposing and sends no more frames, which a read meets as a missed deadline (`missed`).
+# The caller holds the lock.
 function poll_or_overflow(camera::AndorSDK3Camera)
     try
         return poll_buffer(camera.sdk, camera.handle)
@@ -549,8 +551,18 @@ in_time(d::FrameDeadline, at::UInt64) =
 # How long a wait sleeps before it asks again: `POLL_INTERVAL_S`, clipped to the time left (none once it is up).
 nap_s(camera::AndorSDK3Camera, d::FrameDeadline) =
     (waited = waited_ns(camera, d); waited >= d.timeout_ns ? 0.0 : min(POLL_INTERVAL_S, (d.timeout_ns - waited) * 1e-9))
-missed(camera::AndorSDK3Camera, d::FrameDeadline) =
+# A frame that did not come by its deadline. In a sequence the error also says how many of its frames had come from the
+# camera, the count an overflow error gives: a camera whose own memory has filled may report nothing and only stop
+# sending frames (a USB 3 Zyla, SDK3 3.15.30175, does), so in a sequence whose reading fell behind the camera this error
+# is most likely that. The caller holds the lock.
+function missed(camera::AndorSDK3Camera, d::FrameDeadline)
+    camera.acquiring_mode === SEQUENCE &&
+        error("AndorSDK3Camera $(camera.unique_id): no frame within $(d.timeout_s) s, after $(camera.frames_read) of " *
+              "the sequence's $(camera.sequence_frames) frames had come from the camera. A camera whose own memory has " *
+              "filled may report nothing and only stop sending frames (a USB 3 Zyla does): if reading fell behind the " *
+              "camera, the frames after these were most likely lost there")
     error("AndorSDK3Camera $(camera.unique_id): no frame within $(d.timeout_s) s")
+end
 
 # The next finished frame, decoded into `dest` (a new matrix when it is `nothing`), or `nothing` when none is ready and
 # the deadline has not been reached. The caller holds the lock and has checked that its acquisition is current. The
@@ -698,9 +710,12 @@ camera reports is read into `frame_rate_actual`. The driver queues a ring of
 `min(N, max(8, ceil(frame_rate_actual / 2)))` buffers, about half a second of frames, and queues each buffer again as
 it is read while frames remain to come, so a sequence of any length uses the ring's memory and arrives in order. Frames
 the camera finishes while no buffer is queued wait in the camera's own memory; if frames are not read or not
-transferred fast enough, that memory fills, the acquisition ends, and the next read stops the acquisition and throws,
-saying how many frames it had read. With an external trigger `frame_timeout_s` is required, as for `capture`. Each
-frame is given its deadline from the last one, not from the start.
+transferred fast enough, that memory fills. A camera that reports it (`AT_ERR_HARDWARE_OVERFLOW`) makes the next read
+stop the acquisition and throw, saying how many frames it had read. A USB 3 Zyla reports nothing: it keeps exposing
+(its FIRE output keeps pulsing) and sends no more frames, so the next read waits out its deadline, stops the
+acquisition and throws, saying how many of the sequence's frames had come from the camera; read as soon as the
+sequence starts. With an external trigger `frame_timeout_s` is required, as for `capture`. Each frame is given its
+deadline from the last one, not from the start.
 
 When the driver takes the last frame from the library, by `getdata` or `getlastframe`, it stops the acquisition
 (`AcquisitionStop`, `AT_Flush`) and `is_running` becomes false; the frames not yet delivered stay, and `getdata`

@@ -12,11 +12,16 @@
 # `AT_WaitBuffer` since the start, by the poll itself: never on a clock, so no test depends on timing. An exposed frame
 # is written into the oldest queued buffer; when none is queued it waits in the camera's memory, a first-in, first-out
 # store of `memory_frames` frames, and is written into a buffer the moment `AT_QueueBuffer` hands one over. An exposure
-# that finds no buffer queued and the memory full overflows the camera: the acquisition ends, the frames in its memory
-# are lost, frames already written into buffers are still returned, and then `AT_WaitBuffer` answers 100
-# (`AT_ERR_HARDWARE_OVERFLOW`). What an overflow leaves behind is not known for a real Zyla, so it is a knob
-# (`overflow_leaves_armed`): `CameraAcquiring` still true and `AcquisitionStop` accepted (the default), or
-# `CameraAcquiring` false and the stop answered as on an idle camera. In the `"Software"` trigger mode an exposure needs
+# that finds no buffer queued and the memory full is one of two things (`overflow_silent`). Silent, as a USB 3 Zyla was
+# seen to do (SDK3 3.15.30175), the Zyla profile's default: the frame is lost and counted (`dropped`), and so is every
+# frame after it, even with buffers queued again; the camera exposes on and `CameraAcquiring` reads true, the frames in
+# its memory are still delivered, nothing reports the loss (`AT_WaitBuffer` answers 13 when it has nothing), and the
+# stop then answers 5 and stops the camera. Reported, as the
+# manual and the header describe, the Simcam profile's default: the camera overflows, the acquisition ends, the frames
+# in its memory are lost, frames already written into buffers are still returned, and then `AT_WaitBuffer` answers 100
+# (`AT_ERR_HARDWARE_OVERFLOW`). What a reported overflow leaves behind is a knob (`overflow_leaves_armed`):
+# `CameraAcquiring` still true and `AcquisitionStop` accepted (the default), or `CameraAcquiring` false and the stop
+# answered as on an idle camera. In the `"Software"` trigger mode an exposure needs
 # one `SoftwareTrigger` command. A frame's pixels are the sensor's (`pixel_value`) plus the frame's index since the
 # start, so the order of frames shows. Two profiles: `zyla_camera`, with the features of Andor's Zyla Feature Reference,
 # origin 1 and a stride larger than the row; and `simcam_camera`, with only the features of the Simcam Feature
@@ -111,13 +116,15 @@ mutable struct FakeCamera
     returned::Int                             # buffers AT_WaitBuffer has returned since the start
     last_returned::Tuple{Ptr{UInt8},Int}      # the last of them
     unreadable::Vector{String}                # features implemented and not readable now
+    overflow_silent::Bool                     # a full memory loses frames without a word (the USB 3 Zyla's way)
+    dropped::Int                              # frames lost that way since the last AcquisitionStart
 end
 
 # A camera with the fake's defaults for everything a test sets afterwards.
-new_camera(profile, features; granularity, idle_stop_code, needs_stop) =
+new_camera(profile, features; granularity, idle_stop_code, needs_stop, overflow_silent) =
     FakeCamera(profile, features, false, 0, false, [], [], 0, 0, granularity, 0, false, false, UInt8[],
                idle_stop_code, needs_stop, false, 0, 0, 0, Int[], 32, true, false, 0, 0, 0, (Ptr{UInt8}(0), 0),
-               String[])
+               String[], overflow_silent, 0)
 
 struct Call
     n::Int
@@ -257,8 +264,9 @@ function zyla_camera(; serial = "TEST-0001", width = 60, height = 40, granularit
         "SoftwareTrigger" => feature_command(),
     )
     # as the real camera answers (found with a USB 3 Zyla, SDK3 3.15.30175): AcquisitionStop on an idle camera is
-    # refused (5), and a finished fixed cycle leaves CameraAcquiring true and AcquisitionStart refused until the stop
-    return new_camera(:zyla, features; granularity, idle_stop_code = 5, needs_stop = true)
+    # refused (5), a finished fixed cycle leaves CameraAcquiring true and AcquisitionStart refused until the stop, and
+    # a full memory loses frames without reporting it
+    return new_camera(:zyla, features; granularity, idle_stop_code = 5, needs_stop = true, overflow_silent = true)
 end
 
 # A camera of the Simcam profile: only the features of Andor's Simcam Feature Reference, no row padding.
@@ -291,7 +299,8 @@ function simcam_camera(; serial = "SIM-0001", width = 48, height = 36)
         "AcquisitionStart" => feature_command(),
         "AcquisitionStop" => feature_command(),
     )
-    return new_camera(:simcam, features; granularity = 1, idle_stop_code = 0, needs_stop = false)
+    return new_camera(:simcam, features; granularity = 1, idle_stop_code = 0, needs_stop = false,
+                      overflow_silent = false)
 end
 
 # --- derived values and the frame source -------------------------------------------------------------------------
@@ -371,7 +380,8 @@ function fill_buffer!(c::FakeCamera, index::Int)
     return nothing
 end
 
-# The camera's memory is full and a frame has nowhere to go: the acquisition ends and the frames in memory are lost.
+# The camera's memory is full, a frame has nowhere to go, and the camera reports it: the acquisition ends and the frames
+# in memory are lost.
 function overflow!(c::FakeCamera)
     c.overflowed = true
     c.acquiring = false
@@ -380,9 +390,9 @@ function overflow!(c::FakeCamera)
     return nothing
 end
 
-# Expose one frame: into the oldest queued buffer, else into the camera's memory, else an overflow. The camera stops by
-# itself when a fixed cycle has exposed its frame count. In the software trigger mode a frame uses up a trigger. Returns
-# whether a frame was exposed.
+# Expose one frame: into the oldest queued buffer, else into the camera's memory, else lost without a word
+# (`overflow_silent`) or an overflow. The camera stops by itself when a fixed cycle has exposed its frame count. In the
+# software trigger mode a frame uses up a trigger. Returns whether a frame was exposed.
 function expose!(c::FakeCamera)
     (c.acquiring && !c.overflowed) || return false
     software = fval(c, "TriggerMode") == "Software"
@@ -390,10 +400,14 @@ function expose!(c::FakeCamera)
     index = c.frames_done
     c.frames_done += 1
     software && (c.triggers -= 1)
-    if !isempty(c.input)
+    if c.dropped > 0
+        c.dropped += 1                         # after a silent loss no frame reaches a buffer again, queued or not
+    elseif !isempty(c.input)
         fill_buffer!(c, index)
     elseif length(c.memory) < c.memory_frames
         push!(c.memory, index)
+    elseif c.overflow_silent
+        c.dropped += 1
     else
         overflow!(c)
         return true
@@ -731,6 +745,7 @@ function AS.AT_Command(f::FakeAtCore, h::Integer, feature::AbstractString)
         who.polls = 0
         who.triggers = 0
         who.overflowed = false
+        who.dropped = 0
         who.returned = 0
         empty!(who.memory)
     elseif feature == "SoftwareTrigger"
@@ -745,9 +760,13 @@ function AS.AT_Command(f::FakeAtCore, h::Integer, feature::AbstractString)
     elseif feature == "AcquisitionStop"
         was_acquiring = who.acquiring
         was_armed = who.armed
+        lost = who.dropped > 0
         who.acquiring = false
         who.armed = false
+        who.dropped = 0
         empty!(who.memory)
+        # as a USB 3 Zyla answered the stop of a sequence whose full memory had lost frames: 5, and stopped
+        lost && return Cint(5)
         was_acquiring || (who.needs_stop && was_armed) || return Cint(who.idle_stop_code)
     end
     return Cint(0)
