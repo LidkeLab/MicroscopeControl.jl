@@ -72,17 +72,19 @@ source, not observed. Hardware checks are owed at each instrument's repin.
   `IncompleteAnswer`, and lists what is attached (`list_controllers`). The operating system is a value the link holds
   (`HidSys`, including the lock, pause and clock the link uses; `LinuxHidraw` is the only code that calls libc), so
   tests use a recording fake. What `ask` does about the wire:
-  - A controller streams idle reports about every millisecond and sends text at the serial line's rate, about one byte
-    per report. Linux keeps 64 reports per open file, drops new ones while 63 wait, and so loses answer text when the
-    reader falls behind. Before it sends, `ask` settles the wire: it reads what is waiting until a read finds nothing
-    that started at least 5 ms after the last text the previous exchange read (a controller sends an answer's bytes
-    back to back, so the rest of an answer read short shows within a few milliseconds). That is a minimum: about 5 to
-    8 ms on an exchange that follows another at once, nothing when the caller has already waited that long. Then it
-    reads every waiting report back to back and pauses only when a read finds nothing. A report can be dropped only
-    while 63 wait unread, so if the answer is still incomplete after 63 reads with no empty read between, the queue
-    may have been full and `ask` throws `IncompleteAnswer` (`:overflow`) instead of returning damaged text. A reader
-    away less than about 60 ms in the middle of an answer loses nothing and is not an error; a longer absence throws
-    even when nothing was dropped. The deadline counts from the send and nothing that arrives after it is accepted.
+  - A controller streams idle reports about every millisecond and sends text in bursts, reports of up to 30 bytes about
+    every 2 ms, the first about 4 ms after the command is written. Linux keeps 64 reports per open file, drops new ones
+    while 63 wait, and so loses answer text when the reader falls behind. Before it sends, `ask` settles the wire: it
+    reads what is waiting until a read finds nothing that started at least 5 ms after the last text the previous
+    exchange read (no two text reports of one answer were seen more than 2.1 ms apart, so the rest of an answer read
+    short shows within a few milliseconds). That is a minimum: an exchange that follows another at once took 10 ms on
+    both controllers, against 5.3 ms with 20 ms between exchanges, and nothing is added when the caller has already
+    waited that long. Then it reads every waiting report back to back and pauses only when a read finds nothing. A
+    report can be dropped only while 63 wait unread, so if the answer is still incomplete after 63 reads with no empty
+    read between, the queue may have been full and `ask` throws `IncompleteAnswer` (`:overflow`) instead of returning
+    damaged text. A reader away less than about 60 ms in the middle of an answer loses nothing and is not an error; a
+    longer absence throws even when nothing was dropped. The deadline counts from the send and nothing that arrives
+    after it is accepted.
   - An answer is a serial line, so a command sent while an earlier answer is still on its way is answered after it.
     After an exchange that did not end cleanly, at the first exchange after `open!`, and from the moment the settle
     reads text it did not expect, `ask` waits until the controller has sent no text for 50 ms, and always ends the
@@ -102,17 +104,18 @@ source, not observed. Hardware checks are owed at each instrument's repin.
     space, tab, `=`, `;` or `:`, after any leading separators. `VALUEDIS` answers with lines that do not end, and the
     controller was seen to give no answer to the command sent right after it, with the commanded position unchanged,
     until one throwaway query put it back in step. A command starting with `<` (forwarding to a daisy-chained
-    controller, whose `<`-prefixed replies are not parsed) is refused, and so is a command holding a control character
-    other than a tab.
+    controller, whose `<`-prefixed replies are not parsed) is refused, and so is one starting with a comma, `;` or `:`
+    (a controller takes a leading separator as some other command: the NanoScanZ answered `,VER` with `R`) and one
+    holding a control character other than a tab.
   - The commands known to answer several lines (`?`, `STAGE`, `FOCUS`, `FILTER,w`, `SHUTTER,s` through `END`; `DATE`,
     two lines), found by the command word, asked for any other count are refused before they are sent: read short,
     their other lines would arrive after the next command and every later answer would be one command late.
   - `open!` asks `?` with at least 2 s whatever the link's `timeout_s`, and keeps a node that gave the requested first
     line however the rest of its answer failed, so a complete match beside it is an ambiguity.
 
-  The link has run on both real controllers with a stage attached, including moves. The
-  checks added after the first review (transfer counts, the lock, the quiet wait) have run on both without motion; the
-  settle before each command (with its tail wait) and the overflow rule have not run on a controller yet.
+  The link has run on both real controllers with a stage attached, including moves. The link as merged, with the
+  settle before each command and its tail wait, has run on both without motion: listing, opening, single-line and
+  multi-line answers, and 20 back-to-back exchanges. The overflow rule has not fired on a controller.
 - **`AndorSDK3Camera`**: a driver for Andor cameras through the SDK3 library (the Zyla 4.2 PLUS and its family), opened
   by serial number in `initialize` (the constructor is pure), with `capture`, `abort`, `setexposuretime!`, `setroi!`,
   `settriggermode!`, `export_state`, the shared control panel, and the module functions `AndorSDK3.list_cameras`,

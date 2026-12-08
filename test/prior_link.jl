@@ -192,7 +192,7 @@ OUTPUT_PAD(n) = zeros(UInt8, PS.OUTPUT_BYTES - n)
         err = caught(() -> PS.ask(link, "VERSION"))
         @test err isa PS.IncompleteAnswer && err.reason === :timeout
         model.latency_ns = 1_000_000
-        link.timeout_s = 2.0                                     # a DATE at one byte per millisecond takes 0.1 s
+        link.timeout_s = 2.0                                     # a DATE at the fake's one byte a report takes 0.1 s
         @test PS.ask(link, "DATE"; lines = 2) == [DATE_FIRST, DATE_SECOND]
         @test PS.ask(link, "VERSION") == "100"
         @test quiet(fake)
@@ -607,6 +607,20 @@ OUTPUT_PAD(n) = zeros(UInt8, PS.OUTPUT_BYTES - n)
         @test PS.ask(link, "?"; lines = :end)[end] == "END"            # the right count still asks
         # the right count passes the guard (the model answers E,5)
         @test_throws PS.PriorError PS.ask(link, "FILTER,1"; lines = :end)
+        PS.close!(link)
+    end
+
+    @testset "a command that starts with a separator is refused before anything is written" begin
+        # a controller takes a leading separator as some other command (the NanoScanZ answered `,VER` with `R`)
+        link, fake = opened(:nanoscanz, nanoscanz_node("/dev/hidraw0"))
+        before = (length(outputs(fake)), length(commands(fake)))
+        for (command, lines) in ((",VER", 1), (" ,VER", 1), (";PZ", 1), (":PZ", 1), ("\t,V,10", 1), (",STAGE", :end),
+                                 (";DATE", 2))
+            err = caught(() -> PS.ask(link, command; lines))
+            @test err isa ArgumentError && occursin("starts with its word", err.msg)
+        end
+        @test (length(outputs(fake)), length(commands(fake))) == before && quiet(fake)
+        @test PS.ask(link, "PZ") == "0"                    # a separator after the word is an argument separator
         PS.close!(link)
     end
 
