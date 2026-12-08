@@ -112,6 +112,18 @@ const input_buffer = Ref{UInt32}(4096)
 const extended = Ref{String}("")
 "Whether a failure leaves extended error information (NI's driver does; `false` exercises the short-message fallback)."
 const give_extended = Ref(true)
+"Calls that do their work and then fail: wrapper => NI status returned after the answer, so a read or write reports the samples it moved together with the error. Each entry is used once."
+const fail_after = Dict{Symbol,Int32}()
+"Timing per task handle, as the timing calls set it: (timing type, sample mode, samples per channel). A task with none is on demand."
+const timing = Dict{Ptr{Cvoid},Tuple{Int32,Int32,UInt64}}()
+"The channels a read covers, per task handle, where `DAQmxSetReadChannelsToRead` selected some."
+const read_channels = Dict{Ptr{Cvoid},Vector{String}}()
+"Task handles started and not stopped."
+const started = Set{Ptr{Cvoid}}()
+"Samples per channel written to each task handle by array writes."
+const written = Dict{Ptr{Cvoid},Int}()
+"The most samples per channel one array write moves (fewer than asked models a write NI cut short)."
+const write_limit = Ref{Int}(typemax(Int))
 
 function reset!()
     empty!(calls)
@@ -119,6 +131,12 @@ function reset!()
     empty!(channels)
     empty!(terminals)
     empty!(collect_during)
+    empty!(fail_after)
+    empty!(timing)
+    empty!(read_channels)
+    empty!(started)
+    empty!(written)
+    write_limit[] = typemax(Int)
     empty!(fail_once)
     empty!(strings)
     empty!(ranges)
@@ -201,8 +219,23 @@ function answer(::Val{:DAQmxCreateTask}, name, ref)
     ref[] = h
     return nothing
 end
-answer(::Val{:DAQmxClearTask}, h) = (delete!(live, h); nothing)
+answer(::Val{:DAQmxClearTask}, h) = (delete!(live, h); delete!(started, h); nothing)
+answer(::Val{:DAQmxStartTask}, h) = (push!(started, h); nothing)
+answer(::Val{:DAQmxStopTask}, h) = (delete!(started, h); nothing)
 answer(::Val{:DAQmxGetTaskNumChans}, h, ref) = (ref[] = length(get(channels, h, String[])); nothing)
+
+# Timing: what the timing calls set, and what the timing getters answer from it.
+answer(::Val{:DAQmxCfgSampClkTiming}, h, source, rate, edge, mode, n) =
+    (timing[h] = (Int32(N.DAQmx_Val_SampClk), Int32(mode), UInt64(n)); nothing)
+answer(::Val{:DAQmxCfgImplicitTiming}, h, mode, n) = (timing[h] = (Int32(N.DAQmx_Val_Implicit), Int32(mode), UInt64(n)); nothing)
+answer(::Val{:DAQmxGetSampTimingType}, h, ref) = (ref[] = haskey(timing, h) ? timing[h][1] : N.DAQmx_Val_OnDemand; nothing)
+answer(::Val{:DAQmxGetSampQuantSampMode}, h, ref) = (ref[] = haskey(timing, h) ? timing[h][2] : N.DAQmx_Val_FiniteSamps; nothing)
+answer(::Val{:DAQmxGetSampQuantSampPerChan}, h, ref) = (ref[] = haskey(timing, h) ? timing[h][3] : 1000; nothing)
+
+# The channels a read covers: those selected, else the task's.
+read_channel_count(h) = length(get(read_channels, h, get(channels, h, String[])))
+answer(::Val{:DAQmxSetReadChannelsToRead}, h, list) = (read_channels[h] = String.(strip.(split(list, ","))); nothing)
+answer(::Val{:DAQmxGetReadNumChans}, h, ref) = (ref[] = read_channel_count(h); nothing)
 answer(::Val{:DAQmxGetTaskChannels}, h, buf, size) = answer_string(join(get(channels, h, String[]), ", "), buf, size)
 
 for f in (:DAQmxCreateAIVoltageChan, :DAQmxCreateAOVoltageChan, :DAQmxCreateDIChan, :DAQmxCreateDOChan,
@@ -244,25 +277,31 @@ answer(::Val{:DAQmxReadAnalogScalarF64}, h, timeout, ref, reserved) = (ref[] = g
 answer(::Val{:DAQmxReadDigitalScalarU32}, h, timeout, ref, reserved) = (ref[] = get(scalar, :di, 0x0); nothing)
 answer(::Val{:DAQmxReadCounterScalarU32}, h, timeout, ref, reserved) = (ref[] = get(scalar, :ci, 0x0); nothing)
 answer(::Val{:DAQmxGetBufInputBufSize}, h, ref) = (ref[] = input_buffer[]; nothing)
-answer(::Val{:DAQmxIsTaskDone}, h, ref) = (ref[] = get(scalar, :done, 0x0); nothing)
 answer(::Val{:DAQmxGetReadAvailSampPerChan}, h, ref) = (ref[] = get(scalar, :available, 0x0); nothing)
-answer(::Val{:DAQmxGetWriteTotalSampPerChanGenerated}, h, ref) = (ref[] = get(scalar, :generated, 0x0); nothing)
+# A started finite task has generated all it was written, and is done; a continuous one is never done.
+answer(::Val{:DAQmxGetWriteTotalSampPerChanGenerated}, h, ref) = (ref[] = h in started ? get(written, h, 0) : 0; nothing)
+answer(::Val{:DAQmxIsTaskDone}, h, ref) =
+    (ref[] = (h in started && get(timing, h, (0, Int32(N.DAQmx_Val_FiniteSamps), 0))[2] == N.DAQmx_Val_FiniteSamps); nothing)
 
-# Array readers: the next queued block (rows are samples, columns channels), written in the layout asked for.
+# Array readers: the next queued block, rows the samples and columns the channels the read covers, written as NI
+# writes it: the first rows x channels elements, scan by scan, or channel by channel with each channel's samples
+# together (spaced by the samples read). The rest of the array holds `unwritten`, which no correct read returns.
+unwritten(::Type{T}) where {T<:AbstractFloat} = T(-999)
+unwritten(::Type{T}) where {T<:Integer} = typemax(T)
 function read_block!(name, h, nsamps, buf, bufsize, nread; fill_mode = nothing)
+    length(buf) >= bufsize || error("FakeNIDAQmx: $name was told its array holds $bufsize samples; it holds $(length(buf))")
+    nchan = read_channel_count(h)
     queue = get(samples, name, Any[])
-    block = isempty(queue) ? zeros(0, max(1, length(get(channels, h, String[])))) : popfirst!(queue)
+    block = isempty(queue) ? zeros(eltype(buf), 0, nchan) : popfirst!(queue)
     block = block isa AbstractVector ? reshape(block, :, 1) : block
-    n, nchan = size(block)
-    room = Int(bufsize) ÷ nchan
-    n <= room || return Int32(-200229)   # NI: the read array is too small for the data
-    if fill_mode === nothing || fill_mode == 1   # by scan: one sample's channels together
-        buf[1:(n * nchan)] .= vec(permutedims(block))
-    else                                         # by channel: one block of `room` samples per channel
-        for c in 1:nchan
-            buf[((c - 1) * room + 1):((c - 1) * room + n)] .= block[:, c]
-        end
-    end
+    n = size(block, 1)
+    size(block, 2) == nchan ||
+        error("FakeNIDAQmx: the block queued for $name has $(size(block, 2)) channels; the read covers $nchan")
+    nsamps == -1 || n <= nsamps || error("FakeNIDAQmx: the block queued for $name has $n samples; $nsamps were asked for")
+    bufsize >= (nsamps == -1 ? n : nsamps) * nchan || return Int32(-200229)   # NI: the array is too small
+    fill!(buf, unwritten(eltype(buf)))
+    by_scan = fill_mode === nothing || fill_mode == N.DAQmx_Val_GroupByScanNumber
+    buf[1:(n * nchan)] .= by_scan ? vec(permutedims(block)) : vec(block)
     nread[] = n
     return nothing
 end
@@ -274,10 +313,22 @@ for f in (:DAQmxReadCounterU32, :DAQmxReadCounterF64)
     @eval answer(::Val{$(QuoteNode(f))}, h, nsamps, timeout, buf, size, nread, reserved) =
         read_block!($(QuoteNode(f)), h, nsamps, buf, size, nread)
 end
-for f in (:DAQmxWriteAnalogF64, :DAQmxWriteDigitalU8, :DAQmxWriteDigitalU32)
-    @eval answer(::Val{$(QuoteNode(f))}, h, nsamps, autostart, timeout, layout, buf, written, reserved) =
-        (written[] = nsamps; nothing)
+# Array writers: NI reads samples x channels elements from the array, so a shorter one is a layer bug.
+function write_block!(name, h, nsamps, autostart, buf, nwritten)
+    need = Int(nsamps) * length(get(channels, h, String[]))
+    length(buf) >= need || error("FakeNIDAQmx: $name would read $need samples from an array of $(length(buf))")
+    n = min(Int(nsamps), write_limit[])
+    written[h] = get(written, h, 0) + n
+    nwritten[] = n
+    autostart != 0 && push!(started, h)
+    return nothing
 end
+for f in (:DAQmxWriteAnalogF64, :DAQmxWriteDigitalU8, :DAQmxWriteDigitalU32)
+    @eval answer(::Val{$(QuoteNode(f))}, h, nsamps, autostart, timeout, layout, buf, nwritten, reserved) =
+        write_block!($(QuoteNode(f)), h, nsamps, autostart, buf, nwritten)
+end
+
+failed!(name, code) = (extended[] = give_extended[] ? "Fake NI-DAQmx: $name failed with status $code." : ""; code)
 
 "Run a replaced wrapper: convert, log, answer, return its status."
 function call!(name::Symbol, args...)
@@ -287,11 +338,14 @@ function call!(name::Symbol, args...)
         # A finalizer that clears a task NI is still using shows here as a handle that is no longer live.
         GC.gc(true); GC.gc(true)
         h = seen[1]
-        h in live || return Int32(-200088)   # NI: the task handle is not valid
+        h in live || return failed!(name, Int32(-200088))   # NI: the task handle is not valid
     end
     code = status!(name)
     code < 0 && return code
     a = answer(Val(name), seen...)
+    after = pop!(fail_after, name, Int32(0))
+    after < 0 && return failed!(name, after)
+    a isa Integer && a < 0 && return failed!(name, Int32(a))
     return a isa Integer ? Int32(a) : code
 end
 
@@ -307,6 +361,8 @@ const WRAPPED = [
     :DAQmxSetDOTristate, :DAQmxResetDevice, :DAQmxSetCOPulseTerm,
     :DAQmxGetReadAvailSampPerChan, :DAQmxGetWriteTotalSampPerChanGenerated,
     :DAQmxCfgSampClkTiming, :DAQmxCfgImplicitTiming, :DAQmxCfgDigEdgeStartTrig,
+    :DAQmxGetSampTimingType, :DAQmxGetSampQuantSampMode, :DAQmxGetSampQuantSampPerChan,
+    :DAQmxSetReadChannelsToRead, :DAQmxGetReadNumChans,
     :DAQmxGetBufInputBufSize,
     :DAQmxReadAnalogScalarF64, :DAQmxReadDigitalScalarU32, :DAQmxReadCounterScalarU32,
     :DAQmxReadAnalogF64, :DAQmxReadDigitalU32, :DAQmxReadBinaryI16, :DAQmxReadCounterU32, :DAQmxReadCounterF64,

@@ -16,34 +16,62 @@ _do_writer(::Type{UInt8}) = DAQmxWriteDigitalU8
 _do_writer(::Type{UInt16}) = DAQmxWriteDigitalU16
 _do_writer(::Type{UInt32}) = DAQmxWriteDigitalU32
 
-# How many samples per channel to make room for. A count is taken as given. `-1` asks NI for every sample it has (a
-# finite task: all that remain of the acquisition; a continuous one: all in the buffer now), and no read can return
-# more than the task's input buffer holds per channel, so the buffer size is the room needed (at least one sample: an
-# untimed task reads one).
-function _read_room(task::DAQTask, samples_per_channel::Integer)
-    samples_per_channel == -1 || return Int(samples_per_channel)
-    return max(input_buffer_size(task), 1)
+# How many samples per channel a read asks NI for. A count is taken as given. `-1` (NI's `DAQmx_Val_Auto`) is resolved
+# here to an explicit count, as NI's Python API resolves it, so the array is exactly what NI is asked for: an on-demand
+# (untimed) task, or a hardware-timed single-point one, reads 1; a finite task its samples per channel
+# (`DAQmx_SampQuant_SampPerChan`); a continuous task the samples per channel waiting now (`DAQmx_Read_AvailSampPerChan`).
+function _read_count(task::DAQTask, count::Integer)
+    count == -1 || return Int(count)
+    timing = Ref{int32}(0)
+    @check DAQmxGetSampTimingType(task, timing)
+    timing[] == DAQmx_Val_OnDemand && return 1
+    mode = Ref{int32}(0)
+    @check DAQmxGetSampQuantSampMode(task, mode)
+    mode[] == DAQmx_Val_HWTimedSinglePoint && return 1
+    mode[] == DAQmx_Val_FiniteSamps && return samples_per_channel(task)
+    return available_samples(task)
 end
 
-# NI's buffer, `n` samples per channel read, as a vector (one channel) or a samples x channels matrix. Interleaved
-# data is packed scan by scan; channel-grouped data is taken as one block of `room` samples per channel.
-function _shape(data::Vector, n::Integer, nchan::Integer, room::Integer, fill_mode::FillMode)
-    nchan == 1 && return data[1:n]
-    if fill_mode == GroupByScanNumber
-        return permutedims(reshape(data[1:(n * nchan)], nchan, n))
+# The number of channels a read covers (`DAQmx_Read_NumChans`): the task's, or those `DAQmx_Read_ChannelsToRead`
+# selects.
+function _read_channels(task::DAQTask)
+    n = Ref{uInt32}(0)
+    @check DAQmxGetReadNumChans(task, n)
+    return Int(n[])
+end
+
+# A read's or a write's status, acted on as `check_error` does. When NI reports an error together with samples it had
+# already read or written, the error says how many; read samples are not returned.
+function _check_progress(status::Integer, did::AbstractString, count::Integer)
+    try
+        check_error(status)
+    catch e
+        (e isa DAQmxError && count > 0) || rethrow()
+        throw(DAQmxError(e.code, string(e.message, " (NI-DAQmx had ", did, " ", count,
+                                        count == 1 ? " sample" : " samples", " per channel before this error)")))
     end
-    return reduce(hcat, [data[((c - 1) * room + 1):((c - 1) * room + n)] for c in 1:nchan])
+    return nothing
+end
+
+# NI's buffer holding `n` samples per channel of `nchan` channels, as a vector (one channel) or a samples x channels
+# matrix. NI packs the first `n * nchan` elements: scan by scan (`GroupByScanNumber`), or channel by channel with each
+# channel's `n` samples together (`GroupByChannel`), spaced by the count read, not by the array's size.
+function _shape(data::Vector, n::Integer, nchan::Integer, fill_mode::FillMode)
+    nchan == 1 && return data[1:n]
+    block = data[1:(n * nchan)]
+    fill_mode == GroupByScanNumber && return permutedims(reshape(block, nchan, n))
+    return reshape(block, n, nchan)
 end
 
 function _read_array(reader, task::DAQTask, ::Type{T}, samples_per_channel::Integer, timeout::Real,
                      fill_mode::FillMode) where {T}
-    nchan = num_channels(task)
-    room = _read_room(task, samples_per_channel)
-    data = Vector{T}(undef, room * nchan)
+    count = _read_count(task, samples_per_channel)
+    nchan = _read_channels(task)
+    data = Vector{T}(undef, count * nchan)
     nread = Ref{int32}(0)
-    @check reader(task, Int32(samples_per_channel), Float64(timeout), _val(fill_mode), data,
-                  UInt32(length(data)), nread, C_NULL)
-    return _shape(data, Int(nread[]), nchan, room, fill_mode)
+    status = reader(task, Int32(count), Float64(timeout), _val(fill_mode), data, UInt32(length(data)), nread, C_NULL)
+    _check_progress(status, "read", nread[])
+    return _shape(data, Int(nread[]), nchan, fill_mode)
 end
 
 """
@@ -51,8 +79,16 @@ end
 
 Read analog input samples: `Float64` in the channels' units by default (`DAQmxReadAnalogF64`), or raw ADC codes as
 `T` = `Int16`, `UInt16`, `Int32` or `UInt32` (`DAQmxReadBinary...`). Returns a vector for one channel, else a
-samples x channels matrix. `samples_per_channel = -1` reads every sample NI has (see NI's `DAQmx_Val_Auto`);
-`timeout` in seconds. `fill_mode` is the layout NI writes the buffer in; the result has the same shape either way.
+samples x channels matrix, over the channels the read covers (all the task's, or those NI's
+`DAQmx_Read_ChannelsToRead` selects). `timeout` in seconds. `fill_mode` is the layout NI writes the buffer in; the
+result has the same shape either way.
+
+`samples_per_channel = -1` (NI's `DAQmx_Val_Auto`) is resolved before NI is called: 1 for an untimed (on-demand) task;
+the task's samples per channel for a finite task, which is its whole acquisition (after part of it has been read,
+pass the count that remains); the samples waiting now for a continuous task.
+
+NI's error is thrown as a [`DAQmxError`](@ref); if NI had read samples before it, the message says how many, and
+they are not returned.
 """
 Base.read(task::AITask; kwargs...) = read(task, Float64; kwargs...)
 function Base.read(task::AITask, ::Type{T}; samples_per_channel::Integer = -1, timeout::Real = 10.0,
@@ -76,17 +112,23 @@ end
     read(task::CITask[, Float64]; samples_per_channel = -1, timeout = 10.0) -> Vector
 
 Read a counter input task's samples: counts as `UInt32` (`DAQmxReadCounterU32`), or the measurement in its units as
-`Float64` (`DAQmxReadCounterF64`). One channel per counter task.
+`Float64` (`DAQmxReadCounterF64`). `samples_per_channel = -1` is resolved as for analog input; NI's error is thrown as
+for analog input.
+
+This reads a task with one counter channel, which is what most devices allow. Where a device takes several counters in
+one task (some C Series counter modules require it), NI's `DAQmxReadCounterU32` and `DAQmxReadCounterF64` refuse
+an array this sized; read such a task with the raw `NIDAQmx.DAQmxReadCounterU32Ex` or `DAQmxReadCounterF64Ex`, which
+take a fill mode and an array of samples times channels, as `read` on an analog task does.
 """
 Base.read(task::CITask; kwargs...) = read(task, UInt32; kwargs...)
 function Base.read(task::CITask, ::Type{T}; samples_per_channel::Integer = -1,
                    timeout::Real = 10.0) where {T<:Union{UInt32,Float64}}
     reader = T === UInt32 ? DAQmxReadCounterU32 : DAQmxReadCounterF64
-    room = _read_room(task, samples_per_channel)
-    data = Vector{T}(undef, room)
+    count = _read_count(task, samples_per_channel)
+    data = Vector{T}(undef, count)
     nread = Ref{int32}(0)
-    @check reader(task, Int32(samples_per_channel), Float64(timeout), data, UInt32(length(data)), nread,
-                  C_NULL)
+    status = reader(task, Int32(count), Float64(timeout), data, UInt32(length(data)), nread, C_NULL)
+    _check_progress(status, "read", nread[])
     return data[1:nread[]]
 end
 
@@ -148,8 +190,8 @@ function _write_array(writer, task::DAQTask, data::AbstractArray, ::Type{T}, aut
                       data_layout::FillMode) where {T}
     n, buf = _write_buffer(task, data, T, data_layout)
     written = Ref{int32}(0)
-    @check writer(task, Int32(n), _bool32(auto_start), Float64(timeout), _val(data_layout), buf, written,
-                  C_NULL)
+    status = writer(task, Int32(n), _bool32(auto_start), Float64(timeout), _val(data_layout), buf, written, C_NULL)
+    _check_progress(status, "written", written[])
     return Int(written[])
 end
 
@@ -159,7 +201,8 @@ end
 
 Write analog output samples (`DAQmxWriteAnalogF64`): a vector to a one-channel task, or a samples x channels
 matrix. `auto_start` starts the task if it is not running. Returns the samples per channel written.
-`data_layout` is the layout NI is handed the buffer in; the matrix is samples x channels either way.
+`data_layout` is the layout NI is handed the buffer in; the matrix is samples x channels either way. NI's error is
+thrown as a [`DAQmxError`](@ref); if NI had written samples before it, the message says how many.
 """
 function Base.write(task::AOTask, data::AbstractVecOrMat{<:Real}; auto_start::Bool = true, timeout::Real = 10.0,
                     data_layout::FillMode = GroupByChannel)

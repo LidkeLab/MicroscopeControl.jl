@@ -393,10 +393,17 @@ source, not observed. Hardware checks are owed at each instrument's repin.
     similar constant) no longer throws a `MethodError`: an `Int64` constant reached a wrapper typed `int32`.
   - A counter input can be told which terminal to count (the `terminal` keywords above); before, nothing set it.
   - A failed size query of a channel, line or range list throws NI's error instead of answering an empty list.
-  - `read(...; samples_per_channel = -1)` makes room for the task's whole input buffer instead of 1024 samples, and
-    multi-channel reads are samples x channels whichever fill mode NI is asked for (an interleaved read was reshaped as
-    if grouped by channel). Writes take samples x channels in either layout; a vector written to a multi-channel task
-    is refused instead of letting NI read past its end.
+  - Array reads. `samples_per_channel = -1` is resolved to a count before NI is called, as NI's Python API does: 1 for
+    an untimed task, the task's samples per channel for a finite one, the samples waiting now for a continuous one.
+    DAQmx.jl passed -1 with room for 1024 samples. A read is sized and shaped by the channels it covers
+    (`DAQmx_Read_NumChans`, which counts only the channels `DAQmx_Read_ChannelsToRead` selects), not by the task's
+    channel count. Multi-channel reads are samples x channels whichever fill mode NI is asked for: an interleaved
+    read was reshaped as if grouped by channel, and a channel-grouped read shorter than the array is now taken with
+    each channel's samples together, as NI packs them.
+  - An error NI reports after part of a read or write says in its message how many samples per channel had moved.
+    The read samples are not returned.
+  - Writes take samples x channels in either layout. A vector written to a multi-channel task is refused instead of
+    letting NI read past its end.
   - `add_ai_thermocouple!` sends NI's values for `cjc_source = :ConstVal` and `:Chan`.
   - The convenience constructors (`AITask(channel)`, ...) clear the task they made when NI refuses the channel.
 - `NIdaq`: `readvoltage` on a single-line digital input task returns the line's level, 0 or 1, as documented.

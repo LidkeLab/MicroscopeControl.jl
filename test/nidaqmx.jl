@@ -240,7 +240,8 @@ task_call_names(t) = first.(task_calls(t))
 
     @testset "finite and continuous reads" begin
         FK.reset!()
-        # Finite analog input, two channels, an explicit count.
+        # Finite analog input, two channels, configured for four samples: read with an explicit count, then with -1,
+        # which is the task's four (the stand-in fills the array past the samples it read with -999).
         t = N.AITask("Dev1/ai0"; terminal_config = N.RSE, min_val = -1, max_val = 1)
         N.add_ai_voltage!(t, "Dev1/ai1")
         N.configure_timing!(t; rate = 1000, samples_per_channel = 4)
@@ -252,23 +253,53 @@ task_call_names(t) = first.(task_calls(t))
         @test name === :DAQmxReadAnalogF64
         @test args[1:3] == Any[Int32(4), 2.0, Int32(N.DAQmx_Val_GroupByScanNumber)]
         @test length(args[4]) == 8 && args[5] == UInt32(8)
-        # Grouped by channel on request, fewer samples than room: the same matrix.
+        FK.samples[:DAQmxReadAnalogF64] = Any[block]
+        @test N.read(t) == block
+        @test task_calls(t)[end][2][1] == Int32(4) && length(task_calls(t)[end][2][4]) == 8
+        # Grouped by channel, NI reading fewer than asked: NI packs each channel's samples together, spaced by the
+        # count read (2 here), not by the array's room for 4.
         FK.samples[:DAQmxReadAnalogF64] = Any[block[1:2, :]]
         @test N.read(t; samples_per_channel = 4, fill_mode = N.GroupByChannel) == block[1:2, :]
-        # -1: room for the whole input buffer, which a read can never exceed (DAQmx.jl made room for 1024).
-        FK.input_buffer[] = 5000
+        @test task_calls(t)[end][2][4][1:4] == [1.0, 2.0, 10.0, 20.0]
+        N.clear!(t)
+
+        # Continuous analog input: -1 is the samples waiting now, asked for by count. No buffer-sized array.
+        t = N.AITask("Dev1/ai0")
+        N.add_ai_voltage!(t, "Dev1/ai1")
+        N.configure_timing!(t; rate = 1e4, sample_mode = N.ContinuousSamples, samples_per_channel = 100_000)
+        N.start!(t)
         long = hcat(collect(1.0:5000.0), collect(5001.0:10000.0))
+        FK.scalar[:available] = UInt32(5000)
         FK.samples[:DAQmxReadAnalogF64] = Any[long]
         @test N.read(t) == long
-        @test task_calls(t)[end-1][1] === :DAQmxGetBufInputBufSize
-        @test task_calls(t)[end][2][1] == Int32(-1) && task_calls(t)[end][2][5] == UInt32(10000)
-        # One channel: a vector. Raw codes as Int16.
+        @test task_calls(t)[end][1] === :DAQmxReadAnalogF64
+        @test task_calls(t)[end][2][1] == Int32(5000) && length(task_calls(t)[end][2][4]) == 10000
+        @test :DAQmxGetReadAvailSampPerChan in task_call_names(t) && !(:DAQmxGetBufInputBufSize in FK.names_called())
+        FK.samples[:DAQmxReadAnalogF64] = Any[long]
+        @test N.read(t; fill_mode = N.GroupByChannel) == long
+        N.clear!(t)
+
+        # A two-channel task with one channel selected for reading: one channel's samples, in either fill mode.
+        t = N.AITask("Dev1/ai0")
+        N.add_ai_voltage!(t, "Dev1/ai1")
+        @test N.DAQmxSetReadChannelsToRead(t, "Dev1/ai1") == 0
+        for mode in (N.GroupByScanNumber, N.GroupByChannel)
+            FK.samples[:DAQmxReadAnalogF64] = Any[[10.0, 20.0, 30.0]]
+            @test N.read(t; samples_per_channel = 3, fill_mode = mode) == [10.0, 20.0, 30.0]
+            @test length(task_calls(t)[end][2][4]) == 3
+        end
+        N.clear!(t)
+
+        # An untimed task: -1 reads one sample. One channel: a vector. Raw codes as Int16.
         a = N.AITask("Dev1/ai2")
+        FK.samples[:DAQmxReadAnalogF64] = Any[[0.5]]
+        @test N.read(a) == [0.5]
+        @test task_calls(a)[end][2][1] == Int32(1) && length(task_calls(a)[end][2][4]) == 1
         FK.samples[:DAQmxReadBinaryI16] = Any[Int16[3, -2]]
         @test N.read(a, Int16; samples_per_channel = 2) == Int16[3, -2]
         FK.scalar[:ai] = 0.25
         @test N.read_scalar(a) == 0.25
-        N.clear!(t); N.clear!(a)
+        N.clear!(a)
 
         # Continuous counter input: edges counted on a terminal, a sample clock from another signal.
         FK.reset!()
@@ -276,17 +307,51 @@ task_call_names(t) = first.(task_calls(t))
         N.configure_timing!(c; source = "/Dev1/ai/SampleClock", rate = 1000, sample_mode = N.ContinuousSamples,
                             samples_per_channel = 1000)
         N.start!(c)
-        FK.input_buffer[] = 1000
+        FK.scalar[:available] = UInt32(3)
         FK.samples[:DAQmxReadCounterU32] = Any[UInt32[5, 9, 14]]
         @test N.read(c) == UInt32[5, 9, 14]
-        @test task_calls(c)[end][2][1:2] == Any[Int32(-1), 10.0] && length(task_calls(c)[end][2][3]) == 1000
+        @test task_calls(c)[end][2][1:2] == Any[Int32(3), 10.0] && length(task_calls(c)[end][2][3]) == 3
         FK.samples[:DAQmxReadCounterF64] = Any[[0.5, 0.25]]
         @test N.read(c, Float64; samples_per_channel = 2) == [0.5, 0.25]
         FK.scalar[:ci] = UInt32(42)
         @test N.read_scalar(c) == 42
         N.stop!(c)
         N.clear!(c)
+        # An untimed counter: -1 reads one count, with no buffer query (an untimed task has no buffer).
+        u = N.CITask("Dev1/ctr1")
+        FK.samples[:DAQmxReadCounterU32] = Any[UInt32[7]]
+        @test N.read(u) == UInt32[7]
+        @test task_calls(u)[end][2][1] == Int32(1) && length(task_calls(u)[end][2][3]) == 1
+        @test !(:DAQmxGetBufInputBufSize in FK.names_called())
+        N.clear!(u)
         @test isempty(FK.live)
+    end
+
+    @testset "an error after part of a read or write says how much moved" begin
+        FK.reset!()
+        t = N.AITask("Dev1/ai0")
+        N.add_ai_voltage!(t, "Dev1/ai1")
+        N.configure_timing!(t; rate = 1000, samples_per_channel = 4)
+        FK.samples[:DAQmxReadAnalogF64] = Any[[1.0 10.0; 2.0 20.0]]
+        FK.fail_after[:DAQmxReadAnalogF64] = -200284              # NI: a timeout, 2 of 4 read
+        err = try N.read(t; samples_per_channel = 4); nothing catch e; e end
+        @test err isa N.DAQmxError && err.code == -200284
+        @test endswith(err.message, "(NI-DAQmx had read 2 samples per channel before this error)")
+        # No samples, no count in the message.
+        FK.fail_once[:DAQmxReadAnalogF64] = -200284
+        err = try N.read(t; samples_per_channel = 4); nothing catch e; e end
+        @test err.message == "Fake NI-DAQmx: DAQmxReadAnalogF64 failed with status -200284."
+        o = N.AOTask("Dev1/ao0")
+        FK.write_limit[] = 3
+        FK.fail_after[:DAQmxWriteAnalogF64] = -200292              # NI: a write timeout, 3 of 5 written
+        err = try N.write(o, collect(1.0:5.0)); nothing catch e; e end
+        @test err isa N.DAQmxError && endswith(err.message, "(NI-DAQmx had written 3 samples per channel before this error)")
+        FK.samples[:DAQmxReadCounterU32] = Any[UInt32[4]]
+        FK.fail_after[:DAQmxReadCounterU32] = -200284
+        c = N.CITask("Dev1/ctr0")
+        err = try N.read(c; samples_per_channel = 2); nothing catch e; e end
+        @test err isa N.DAQmxError && occursin("had read 1 sample per channel", err.message)
+        foreach(N.clear!, (t, o, c))
     end
 
     @testset "digital and devices" begin
@@ -339,18 +404,30 @@ task_call_names(t) = first.(task_calls(t))
                                            Int32(N.DAQmx_Val_Rising), Int32(N.DAQmx_Val_LowFreq1Ctr), 0.001,
                                            UInt32(4), C_NULL]),
             (:DAQmxSetCIPeriodTerm, Any["Dev1/ctr2", "/Dev1/PFI10"])]
+        # Clocked digital output: a sample clock from a terminal, the waveform written into the buffer without
+        # starting, then started. The stand-in counts what a started finite task has generated from what was written.
         d = N.DOTask("Dev1/port0/line0:7"; line_grouping = N.ChannelForAllLines)
-        N.configure_implicit_timing!(d; sample_mode = N.FiniteSamples, samples_per_channel = 3)
+        N.configure_timing!(d; source = "/Dev1/PFI0", rate = 1e4, active_edge = N.Falling,
+                            sample_mode = N.FiniteSamples, samples_per_channel = 3)
         @test N.write(d, UInt32[1, 0, 1]; auto_start = false) == 3
-        @test task_calls(d)[end][1] === :DAQmxWriteDigitalU32
-        @test task_calls(d)[end][2][[1, 2, 5]] == Any[Int32(3), UInt32(0), UInt32[1, 0, 1]]
-        N.write_scalar(d, UInt32(0x81))
-        @test task_calls(d)[end] == (:DAQmxWriteDigitalScalarU32, Any[UInt32(1), 10.0, UInt32(0x81), C_NULL])
+        @test N.total_samples_generated(d) == 0 && !N.is_done(d)          # written, not started: nothing out yet
         N.start!(ci); N.start!(d)
-        FK.scalar[:available] = UInt32(2); FK.scalar[:generated] = UInt64(3); FK.scalar[:done] = UInt32(1)
+        @test task_call_names(d) == [:DAQmxCreateDOChan, :DAQmxCfgSampClkTiming, :DAQmxGetTaskNumChans,
+                                     :DAQmxWriteDigitalU32, :DAQmxGetWriteTotalSampPerChanGenerated,
+                                     :DAQmxIsTaskDone, :DAQmxStartTask]
+        calls = Dict(task_calls(d))
+        @test calls[:DAQmxCfgSampClkTiming] == Any["/Dev1/PFI0", 1e4, Int32(N.DAQmx_Val_Falling),
+                                                  Int32(N.DAQmx_Val_FiniteSamps), UInt64(3)]
+        @test calls[:DAQmxWriteDigitalU32][[1, 2, 5]] == Any[Int32(3), UInt32(0), UInt32[1, 0, 1]]
+        FK.scalar[:available] = UInt32(2)
         @test N.available_samples(ci) == 2
         @test N.total_samples_generated(d) == 3
         @test N.is_done(d) === true
+        # An untimed line task takes one word at a time.
+        s = N.DOTask("Dev1/port0/line0:7"; line_grouping = N.ChannelForAllLines)
+        N.write_scalar(s, UInt32(0x81))
+        @test task_calls(s)[end] == (:DAQmxWriteDigitalScalarU32, Any[UInt32(1), 10.0, UInt32(0x81), C_NULL])
+        N.clear!(s)
         FK.samples[:DAQmxReadCounterF64] = Any[[100.0, 250.0]]
         @test N.read(ci, Float64; samples_per_channel = 2, timeout = 1.0) == [100.0, 250.0]
         di = N.DITask("Dev1/port1/line0:3"; line_grouping = N.ChannelForAllLines)
