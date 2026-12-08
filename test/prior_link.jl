@@ -306,7 +306,11 @@ OUTPUT_PAD(n) = zeros(UInt8, PS.OUTPUT_BYTES - n)
         @test err isa PS.IncompleteAnswer && err.reason === :timeout
         fake.nodes[1].model.latency_ns = SLOT_NS
         link.timeout_s = 2.0
-        stall_read!(fake, 100_000_000)                             # the first read of the next settle
+        # the first read of the next settle loses about 100 ms, ending just after a report slot, so that the 63 reports
+        # that wait are all there is for the next 0.9 ms: the settle must not take the first empty read for quiet
+        ns = 100_000_000
+        ns += mod(50_000 - (fake_time(fake) + ns - fake.nodes[1].epoch), SLOT_NS)
+        stall_read!(fake, ns)
         @test PS.ask(link, "VERSION") == "100"                     # not the tail of the late line
         @test fake.nodes[1].dropped_text > 0
         @test quiet(fake)
@@ -809,6 +813,12 @@ OUTPUT_PAD(n) = zeros(UInt8, PS.OUTPUT_BYTES - n)
             @test quiet(fake)
             foreach(PS.close!, (a, b))
         end
+        # two listings at once: neither finds a node the other is probing held
+        fake = FakeHidraw(proscan_node("/dev/hidraw0"), nanoscanz_node("/dev/hidraw1"))
+        t1 = @async PS.list_controllers(; sys = fake)
+        t2 = @async PS.list_controllers(; sys = fake)
+        @test [r.error for r in fetch(t1)] == ["", ""] && [r.error for r in fetch(t2)] == ["", ""]
+        @test open_paths(fake) == String[] && quiet(fake)
         # and a listing beside a search
         fake = FakeHidraw(proscan_node("/dev/hidraw0"), nanoscanz_node("/dev/hidraw1"))
         a = PS.HidLink(; sys = fake)
