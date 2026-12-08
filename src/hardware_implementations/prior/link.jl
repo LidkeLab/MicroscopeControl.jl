@@ -636,8 +636,8 @@ whole exchange runs under the link's lock:
   - Before the command goes out, the wire is settled ([`link_settle!`](@ref)): the link reads what is waiting until a
     read finds nothing, and that read started at least [`TAIL_NS`](@ref) after the last text the previous exchange
     read, so the rest of an answer read short, which arrives within a few milliseconds, is read before the send and not
-    taken for the next answer (a minimum: about 5 to 8 ms on an exchange that follows another at once, nothing when the
-    caller has already waited that long). After an exchange that did not end cleanly (anything thrown, or bytes other
+    taken for the next answer (a minimum: about 5 ms more on an exchange that follows another at once, nothing when
+    the caller has already waited that long). After an exchange that did not end cleanly (anything thrown, or bytes other
     than a line feed left in the last report after the final line), at the first exchange after [`open!`](@ref), and
     from the moment the settle reads text, it also waits until the controller has sent no text for
     [`QUIET_WINDOW_NS`](@ref), because an answer is a serial line and a command sent while an earlier answer is still
@@ -657,7 +657,8 @@ whole exchange runs under the link's lock:
 A command whose text with its carriage return does not fit one 30-byte report, one that is not ASCII, one with a
 control character other than a tab (a carriage return or line feed would send a second command), one that starts with
 `<` after spaces and tabs (forwarding to a daisy-chained controller, whose `<`-prefixed replies are not parsed), one
-whose [`command_word`](@ref) is `SERIAL` or `VALUEDIS`, and a command in [`ANSWER_LINES`](@ref) asked with another
+that starts with a comma, `;` or `:` after spaces and tabs (the controllers take a leading separator as some other
+command), one whose [`command_word`](@ref) is `SERIAL` or `VALUEDIS`, and a command in [`ANSWER_LINES`](@ref) asked with another
 `lines` (`STAGE` with `lines = 1`, say) throw `ArgumentError` before anything is sent.
 
 `[limitation]` An answer that arrives after the next command has gone out is taken as that command's answer: a late
