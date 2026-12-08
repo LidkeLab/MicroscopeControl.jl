@@ -62,7 +62,7 @@ function gui1d(stage::Stage)
     stage_gui_fig = Figure(size=(600, 400))  #This is the Stage GUI Figure
 
     #Set up variables for motion that will be changed
-    xstepsize = Observable(0.1)
+    xstepsize = Observable(panel_step(stage))
 
     xposition = Observable(0.0)
 
@@ -113,7 +113,7 @@ function gui1d(stage::Stage)
 
     x_arrow_buttons = x_arrow_grid[1, 1:3] = [Button(stage_gui_fig, label=xbuttonlabels[i], width=100) for i in 1:3]
 
-    xsteptb = Textbox(stage_gui_fig[2, 3], placeholder="0.1", validator=_valid_step)
+    xsteptb = Textbox(stage_gui_fig[2, 3], placeholder=string(panel_step(stage)), validator=_valid_step)
 
     #Callback functions to change the step size using the text boxes
     on(xsteptb.stored_string) do xstep_change
@@ -295,8 +295,8 @@ function gui2d(stage::Stage)
     =#
 
     #Set up variables for motion that will be changed
-    xstepsize = Observable(0.1)
-    ystepsize = Observable(0.1)
+    xstepsize = Observable(panel_step(stage))
+    ystepsize = Observable(panel_step(stage))
 
     xposition = Observable(0.0)
     yposition = Observable(0.0)
@@ -348,8 +348,8 @@ function gui2d(stage::Stage)
     Label(stage_gui_fig[2, 1], "X Axis Control")
     Label(stage_gui_fig[2, 3], "Y Axis Control")
 
-    xsteptb = Textbox(stage_gui_fig[2, 2], placeholder="0.1", validator=_valid_step)
-    ysteptb = Textbox(stage_gui_fig[2, 4], placeholder="0.1", validator=_valid_step)
+    xsteptb = Textbox(stage_gui_fig[2, 2], placeholder=string(panel_step(stage)), validator=_valid_step)
+    ysteptb = Textbox(stage_gui_fig[2, 4], placeholder=string(panel_step(stage)), validator=_valid_step)
 
     #Callback functions to change the step size using the text boxes
     on(xsteptb.stored_string) do xstep_change
@@ -568,9 +568,9 @@ function gui3d(stage::Stage)
     stage_gui_fig = Figure(size=(1200, 600))  #This is the Stage GUI Figure
 
     #Set up variables for motion that will be changed
-    xstepsize = Observable(0.1)
-    ystepsize = Observable(0.1)
-    zstepsize = Observable(0.1)
+    xstepsize = Observable(panel_step(stage))
+    ystepsize = Observable(panel_step(stage))
+    zstepsize = Observable(panel_step(stage))
 
     xposition = Observable(0.0)
     yposition = Observable(0.0)
@@ -631,9 +631,9 @@ function gui3d(stage::Stage)
     Label(stage_gui_fig[2, 3], "Y Axis Control")
     Label(stage_gui_fig[2, 5], "Z Axis Control")
 
-    xsteptb = Textbox(stage_gui_fig[2, 2], placeholder="0.1", validator=_valid_step)
-    ysteptb = Textbox(stage_gui_fig[2, 4], placeholder="0.1", validator=_valid_step)
-    zsteptb = Textbox(stage_gui_fig[2, 6], placeholder="0.1", validator=_valid_step)
+    xsteptb = Textbox(stage_gui_fig[2, 2], placeholder=string(panel_step(stage)), validator=_valid_step)
+    ysteptb = Textbox(stage_gui_fig[2, 4], placeholder=string(panel_step(stage)), validator=_valid_step)
+    zsteptb = Textbox(stage_gui_fig[2, 6], placeholder=string(panel_step(stage)), validator=_valid_step)
 
     #Callback functions to change the step size using the text boxes
     on(xsteptb.stored_string) do xstep_change

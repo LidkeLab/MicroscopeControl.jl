@@ -17,8 +17,9 @@ function check_positive(name::AbstractString, value::Real)
 end
 
 function check_range(name::AbstractString, range)
-    length(range) == 2 && all(isfinite, range) && range[1] < range[2] ||
-        throw(ArgumentError("$name must be a pair (low, high) of finite numbers with low < high, got $range"))
+    (range isa Union{Tuple,AbstractVector} && length(range) == 2 && all(x -> x isa Real && isfinite(x), range) &&
+     range[1] < range[2]) ||
+        throw(ArgumentError("$name must be a pair (low, high) of finite numbers with low < high, got $(repr(range))"))
     return (Float64(range[1]), Float64(range[2]))
 end
 
@@ -30,12 +31,13 @@ function check_percent(name::AbstractString, value)
     return Int(value)
 end
 
-# The answer `text` to `command` as `n` numbers, or an error that quotes it.
+# The answer `text` to `command` as `n` finite numbers, or an error that quotes it (`NaN` and `Inf` parse, and are not
+# positions).
 function parse_numbers(command::AbstractString, text::AbstractString, n::Int)
     parts = split(strip(text), ',')
     values = length(parts) == n ? tryparse.(Float64, parts) : nothing
-    (values === nothing || any(isnothing, values)) &&
-        error("the controller answered $(repr(text)) to $(repr(command)); expected $n comma-separated number(s)")
+    (values === nothing || any(isnothing, values) || !all(isfinite, values)) &&
+        error("the controller answered $(repr(text)) to $(repr(command)); expected $n comma-separated finite number(s)")
     return Float64[values...]
 end
 
@@ -65,8 +67,6 @@ function poll_move(read_position, read_moving, link::PriorLink, timeout_s::Float
     end
 end
 
-failure_text(e) = strip(sprint(showerror, e))
-
 # --- the type ----------------------------------------------------------------------------------------------------------
 """
     ProScanStage(; range_x, range_y, stagelabel = "ProScan II", link = HidLink(), speed = nothing,
@@ -80,13 +80,15 @@ and acceleration stay as found unless `speed` or `acceleration` (whole numbers f
 maximum) is given.
 
 `link` is the [`HidLink`](@ref) to the controller, which `initialize` finds. A move is checked: `move` waits for the
-move to end and throws if the stage did not end within `tolerance` um of the target on both axes; past `move_timeout_s`
-seconds of waiting it throws. Fields: `targ_x`,
-`targ_y`, the target of the last accepted move (the whole um sent); `real_x`, `real_y`, the position at the last read;
-`info`, text the controller gave and the settings found, filled by `initialize`.
+move to end and throws if the controller's position count is not within `tolerance` um of the target on both axes; past
+`move_timeout_s` seconds of waiting it throws. The position is the controller's step count, not a measurement: this
+stage has no encoders, so a motor that lost steps reads as arrived. Fields: `targ_x`, `targ_y`, the target of the last
+accepted move (the whole um sent); `real_x`, `real_y`, the position count at the last read; `info`, text the controller
+gave and the settings found, filled by `initialize`.
 
 `home`, `servo` and `driftcorrection` are not implemented and throw. `[limitation]` The shared panel
-(`gui(stage)`) calls `move` without `wait = false`, so while a move runs the panel does not respond.
+(`gui(stage)`) calls `move` without `wait = false`, so while a move runs the panel does not respond. The panel's
+arrows and step boxes start at 1 um on this stage (`panel_step`), the smallest move it makes.
 """
 mutable struct ProScanStage <: Stage
     link::PriorLink
@@ -154,20 +156,20 @@ function initialize(s::ProScanStage)
         info["comp"] = back
         @info "ProScanStage: sent ERROR,0 (numeric error codes)"
 
-        for (name, want) in (("SMS", s.speed), ("SAS", s.acceleration))
+        for name in ("SMS", "SAS", "BLSH")                     # every setting is read before any is changed
             found = ask(link, name)::String
-            key = lowercase(name)
-            info[key * "_found"] = found
-            info[key] = found
+            info[lowercase(name) * "_found"] = found
+            info[lowercase(name)] = found
+        end
+        for (name, want) in (("SMS", s.speed), ("SAS", s.acceleration))
             want === nothing && continue
             ask(link, "$name,$want")        # the read-back below is the check, whatever the acknowledgment is
             back = ask(link, name)::String
             back == string(want) ||
                 error("the controller answered $(repr(back)) to $name after $name,$want; expected \"$want\"")
-            info[key] = back
-            @info "ProScanStage: $name was $found, set to $back"
+            info[lowercase(name)] = back
+            @info "ProScanStage: $name was $(info[lowercase(name) * "_found"]), set to $back"
         end
-        info["blsh"] = ask(link, "BLSH")::String
 
         x, y = read_position(s)
         s.targ_x, s.targ_y = x, y
@@ -186,10 +188,12 @@ end
 """
     shutdown(stage::ProScanStage)
 
-Close the controller's link. The settings `initialize` changed are not restored, and a move still running is not
+Close the controller's link, if this stage opened it (`connectionstatus` is true): a stage whose `initialize` failed, or
+that never ran, leaves a link another stage holds alone. The settings `initialize` changed are not restored, and a move still running is not
 stopped (use `stopmotion` first).
 """
 function shutdown(s::ProScanStage)
+    s.connectionstatus || return nothing           # this stage did not open the link: it does not close it
     s.connectionstatus = false
     close!(s.link)
     return nothing
@@ -198,22 +202,28 @@ end
 # --- motion ------------------------------------------------------------------------------------------------------------
 # A target in um as the whole number the controller is sent.
 function whole_um(name::AbstractString, v::Real)
-    isfinite(v) && abs(v) <= 999_999_999 ||
-        throw(ArgumentError("$name target must be a finite number within 999999999 um, got $v"))
-    return round(Int, v)
+    isfinite(v) || throw(ArgumentError("$name target must be finite, got $v"))
+    try
+        return round(Int, v)
+    catch e
+        e isa InexactError || rethrow()
+        throw(ArgumentError("$name target $v does not round to a whole number of um the controller can be sent"))
+    end
 end
 
 """
     move(stage::ProScanStage, x::Real, y::Real; wait = true)
 
-Move to `(x, y)` um, each rounded to a whole number. Sends `G,<x>,<y>`, requires the answer `R` (the controller
+Move to `(x, y)` um, each rounded to the nearest whole number (ties to even). Sends `G,<x>,<y>`, requires the answer `R` (the controller
 accepted the move) and sets `targ_x`, `targ_y` to the whole numbers sent; a refused command (`E,n`) leaves them.
 
-With `wait = true` it then waits for the move to end (see [`wait_idle`](@ref)), and throws unless the stage ended
-within `tolerance` um of the target on both axes. With `wait = false` it returns as soon as the move is accepted;
+With `wait = true` it then waits for the move to end (see [`wait_idle`](@ref)), and throws unless the position count
+ended within `tolerance` um of this move's own target on both axes; if another move was accepted meanwhile (the stage's
+`targ_*` changed) it throws, naming both targets. With `wait = false` it returns as soon as the move is accepted;
 `wait_idle(stage)` does the waiting and the check later. Nothing is refused for being outside `range_x`, `range_y` or
 toward a limit: a move toward an active limit is accepted by the controller and not done, which the check reports.
-Throws `ArgumentError` for a non-finite `x` or `y`.
+Throws `ArgumentError` for a non-finite `x` or `y`, or one that does not round to an `Int`; a command too long for one
+report is refused by the link, as any command is.
 
 The link's lock is held for one exchange at a time, so `stopmotion` from another task runs between two polls; the
 waiting move then throws, because the stage stopped short.
@@ -224,7 +234,7 @@ function StageInterface.move(s::ProScanStage, x::Real, y::Real; wait::Bool = tru
     expect(s.link, "G,$tx,$ty", "R")
     s.targ_x = tx
     s.targ_y = ty
-    wait && wait_idle(s)
+    wait && wait_for_move(s, Float64(tx), Float64(ty))
     return nothing
 end
 
@@ -241,29 +251,38 @@ end
 
 Wait for the move to end and check where it ended. Every 20 ms it reads the position (`PS`, updating `real_x` and
 `real_y`) and the moving status (`\$,S`) until the status is zero, reads the position once more, and throws unless the
-position is within `tolerance` um of `targ_x`, `targ_y` on both axes; the message gives the target, the position and
+position count is within `tolerance` um of `targ_x`, `targ_y` on both axes (the controller's count, not a measurement); the message gives the target, the position and
 the `LMT` answer (so a move refused by an active limit says so). If the move has not ended after `move_timeout_s` seconds
-(of the link's clock) it throws, and the controller is not told to stop. Not exported.
+(of the link's clock) it throws, and the controller is not told to stop. A limit ends a move by itself, short of its
+target and without an error line, so the check names the `LMT` answer. Not exported.
 """
-function wait_idle(s::ProScanStage)
+wait_idle(s::ProScanStage) = wait_for_move(s, s.targ_x, s.targ_y)
+
+# `wait_idle` against the target `(tx, ty)` a `move` sent, so that a move accepted meanwhile is not mistaken for this one.
+function wait_for_move(s::ProScanStage, tx::Float64, ty::Float64)
     ended = poll_move(() -> read_position(s), () -> is_moving_answer("\$,S", ask(s.link, "\$,S")::String), s.link,
                       s.move_timeout_s)
     x, y = read_position(s)
-    where_text = "at ($x, $y) um, target ($(s.targ_x), $(s.targ_y)) um"
+    where_text = "at ($x, $y) um, target ($tx, $ty) um"
     ended || error("ProScanStage: the move had not ended after $(s.move_timeout_s) s, $where_text; the controller " *
                    "was not told to stop")
-    if abs(x - s.targ_x) > s.tolerance || abs(y - s.targ_y) > s.tolerance
+    (s.targ_x, s.targ_y) == (tx, ty) ||
+        error("ProScanStage: another move was accepted while this one waited (this move's target ($tx, $ty) um, the " *
+              "stage's target now ($(s.targ_x), $(s.targ_y)) um); the stage is $where_text")
+    if abs(x - tx) > s.tolerance || abs(y - ty) > s.tolerance
         limits = try
             ask(s.link, "LMT")::String
         catch e
             e isa InterruptException && rethrow()
-            "unread ($(failure_text(e)))"
+            "unread ($(error_text(e)))"
         end
         error("ProScanStage: the move ended $where_text, more than the tolerance of $(s.tolerance) um away " *
-              "(stopped, refused at a limit, or lost); LMT answered $limits")
+              "(stopped, refused or ended by a limit, or lost); LMT answered $limits")
     end
     return nothing
 end
+
+StageInterface.panel_step(::ProScanStage) = 1.0
 
 """
     getposition(stage::ProScanStage) -> (x, y)

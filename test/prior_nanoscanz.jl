@@ -34,6 +34,15 @@ quiet(fake) = violations(fake) == String[]
 caught(f) = try f(); nothing catch e e end
 text(e) = sprint(showerror, e)
 
+# Wait, by yielding, for `done()`; a bounded count so a regression fails instead of hanging.
+function wait_for(done; yields = 100_000)
+    for _ in 1:yields
+        done() && return true
+        yield()
+    end
+    return done()
+end
+
 # The commands the driver may send: the manual's, none of the never-sent ones. `V,n` is any move.
 const ALLOWED = Set(["DATE", "?", "FOCUS", "VER", "PIEZORANGE", "PZ", "\$"])
 allowed(c) = c in ALLOWED || startswith(c, "V,")
@@ -50,6 +59,9 @@ allowed(c) = c in ALLOWED || startswith(c, "V,")
         @test isempty(commands(fake)) && isempty(open_paths(fake))
         @test NanoScanZStage(; link, range_x = (0, 200)).range_x === (0.0, 200.0)
         @test_throws ArgumentError NanoScanZStage(; link, range_x = (3, 3))
+        for bad in ((0, "a"), "ab", 5)
+            @test_throws ArgumentError NanoScanZStage(; link, range_x = bad)
+        end
         @test_throws ArgumentError NanoScanZStage(; link, tolerance = -1)
         @test_throws ArgumentError NanoScanZStage(; link, move_timeout_s = NaN)
     end
@@ -85,7 +97,7 @@ allowed(c) = c in ALLOWED || startswith(c, "V,")
         @test cmds(fake) == ["?", "DATE", "?", "FOCUS", "VER", "PIEZORANGE", "PZ"]
         @test stage.range_x === (0.0, 200.0) && getrange(stage) === (0.0, 200.0)
         @test (stage.real_x, stage.targ_x) == (12.5, 12.5)
-        @test stage.info["version"] == "108" && stage.info["piezorange"] == "200"
+        @test stage.info["version"] == "100" && stage.info["piezorange"] == "200"
         @test startswith(stage.info["controller"], "PIEZO INFORMATION")
         @test startswith(stage.info["focus"], "FOCUS = PIEZO") && endswith(stage.info["focus"], "END")
         @test startswith(stage.info["date"], "Prior Scientific Instruments Piezo") && occursin("; ", stage.info["date"])
@@ -103,6 +115,7 @@ allowed(c) = c in ALLOWED || startswith(c, "V,")
             node.model.replies["PIEZORANGE"] = bad * "\r"
             err = caught(() -> initialize(stage))
             @test err isa ErrorException && occursin("PIEZORANGE", text(err)) && occursin(repr(bad), text(err))
+            @test occursin("positive number", text(err))
             @test !stage.connectionstatus && isempty(open_paths(fake))
         end
         (; stage, fake, node) = attached()
@@ -157,6 +170,68 @@ allowed(c) = c in ALLOWED || startswith(c, "V,")
         @test quiet(fake)
     end
 
+    @testset "move never sends V in exponent form" begin
+        (; stage, fake, ctl) = ready()
+        n = length(cmds(fake))
+        for bad in (1e6, -1e6, 2.5e7, -1e300)
+            @test_throws ArgumentError move(stage, bad)
+        end
+        @test length(cmds(fake)) == n
+        err = caught(() -> move(stage, 999_999.5))                  # fixed point, and outside the travel: E,8
+        @test err isa PS.PriorError && err.code == 8 && err.command == "V,999999.5"
+        @test quiet(fake)
+    end
+
+    @testset "shutdown closes the link only when this stage opened it" begin
+        (; stage, fake) = ready()
+        other = NanoScanZStage(; link = stage.link)
+        err = caught(() -> initialize(other))                      # the link is already open, held by `stage`
+        @test err isa ErrorException && occursin("already open", text(err))
+        shutdown(other)
+        shutdown(NanoScanZStage(; link = stage.link))               # never initialized
+        @test open_paths(fake) == ["/dev/hidraw0"] && isopen(stage.link) && stage.connectionstatus
+        @test getposition(stage) == (0.0,)
+        shutdown(stage)
+        @test isempty(open_paths(fake)) && !isopen(stage.link)
+        @test quiet(fake)
+    end
+
+    @testset "a waiting move checks its own target; a move accepted meanwhile makes it throw" begin
+        (; stage, fake, ctl) = ready(ctl = NanoScanZCtl(settle_polls = 5))
+        mover = @async try
+            move(stage, 75.0)
+            nothing
+        catch e
+            e
+        end
+        @test wait_for(() -> ctl.polls >= 1)
+        move(stage, 20.0; wait = false)                              # the controller takes the new target at once
+        done = wait_for(() -> istaskdone(mover))
+        @test done
+        err = done ? fetch(mover) : nothing
+        @test err isa ErrorException && occursin("another move was accepted", text(err))
+        @test occursin("target 75.0 um", text(err)) && occursin("now 20.0 um", text(err))
+        PS.wait_idle(stage)
+        @test ctl.pz == 20.0 && stage.real_x == 20.0
+        @test quiet(fake)
+    end
+
+    @testset "a position that is not a finite number is an error and is never stored" begin
+        (; stage, fake, node, ctl) = ready(ctl = NanoScanZCtl(pz = 30.0))
+        @test getposition(stage) == (30.0,)
+        for bad in ("NaN", "Inf", "-Inf")
+            node.model.replies["PZ"] = bad * "\r"
+            err = caught(() -> getposition(stage))
+            @test err isa ErrorException && occursin("finite", text(err)) && occursin(repr(bad), text(err))
+            @test stage.real_x == 30.0
+        end
+        node.model.replies["PZ"] = "NaN\r"
+        @test caught(() -> move(stage, 31.0)) isa ErrorException
+        failed = @test_logs (:warn, r"Could not refresh stage position") match_mode = :any export_state(stage)[1]
+        @test failed["position_fresh"] === false && failed["position_x"] == 30.0
+        @test quiet(fake)
+    end
+
     @testset "wait = false returns after R; wait_idle then waits and checks" begin
         (; stage, fake, ctl) = ready(ctl = NanoScanZCtl(settle_polls = 2))
         move(stage, 20.0; wait = false)
@@ -164,7 +239,7 @@ allowed(c) = c in ALLOWED || startswith(c, "V,")
         @test ctl.moving_left == 2 && stage.real_x == 0.0 && stage.targ_x == 20.0
         @test PS.wait_idle(stage) === nothing
         @test ctl.moving_left == 0 && stage.real_x == 20.0
-        quiet(fake)
+        @test quiet(fake)
     end
 
     @testset "a PZ that is not the target throws" begin
@@ -172,7 +247,7 @@ allowed(c) = c in ALLOWED || startswith(c, "V,")
         node.model.replies["PZ"] = "50\r"
         err = caught(() -> move(stage, 20.0))
         @test err isa ErrorException && occursin("50.0", text(err)) && occursin("20.0", text(err))
-        @test occursin("tolerance of 0.1 um", text(err))
+        @test occursin("tolerance of 0.1 um", text(err)) && occursin("relative display mode", text(err))
         node.model.replies["PZ"] = "20.09\r"                        # within the tolerance
         move(stage, 20.0)
         node.model.replies["PZ"] = "20.2\r"
@@ -245,11 +320,11 @@ allowed(c) = c in ALLOWED || startswith(c, "V,")
         @test attributes["position_x"] == 7.25 && attributes["position_fresh"] === true
         @test attributes["units"] == "um" && attributes["dimensions"] == 1 && attributes["connected"] === true
         @test attributes["range_x"] == [0.0, 100.0] && attributes["tolerance"] == 0.1
-        @test attributes["info_version"] == "108" && attributes["info_piezorange"] == "100"
+        @test attributes["info_version"] == "100" && attributes["info_piezorange"] == "100"
         node.model.silent = true
         failed = @test_logs (:warn, r"Could not refresh stage position") match_mode = :any export_state(stage)[1]
         @test failed["position_fresh"] === false && failed["position_x"] == 7.25
-        @test failed["info_version"] == "108"
+        @test failed["info_version"] == "100"
         @test quiet(fake)
     end
 

@@ -10,6 +10,7 @@ using MicroscopeControl, Test, GLMakie
 using Main.PriorFake
 
 const PS = MicroscopeControl.HardwareImplementations.PriorScientific
+const SI = MicroscopeControl.HardwareInterfaces.StageInterface
 
 const RANGE_X = (-50_000.0, 50_000.0)
 const RANGE_Y = (-35_000.0, 35_000.0)
@@ -67,25 +68,28 @@ const INIT_COMMANDS = ["?", "DATE", "VERSION", "?", "STAGE", "COMP", "COMP,0", "
         end
         @test_throws ArgumentError ProScanStage(; range_x = (5, 5), range_y = RANGE_Y, link)
         @test_throws ArgumentError ProScanStage(; range_x = RANGE_X, range_y = (NaN, 1), link)
+        for bad in ((0, "a"), "ab", nothing, 5, (1, 2, 3))
+            @test_throws ArgumentError ProScanStage(; range_x = bad, range_y = RANGE_Y, link)
+        end
         @test_throws ArgumentError ProScanStage(; range_x = RANGE_X, range_y = RANGE_Y, link, tolerance = 0)
         @test_throws ArgumentError ProScanStage(; range_x = RANGE_X, range_y = RANGE_Y, link, move_timeout_s = Inf)
     end
 
     @testset "initialize on a controller found in compatibility mode" begin
-        (; stage, fake, ctl) = attached(ctl = ProScanCtl(comp = 1, x = 3771, y = -27224))
+        (; stage, fake, ctl) = attached(ctl = ProScanCtl(comp = 1, x = 1500, y = -2500))
         @test_logs (:info, r"COMP was 1") match_mode = :any initialize(stage)
         @test cmds(fake) == INIT_COMMANDS
         @test stage.info["comp_found"] == "1" && stage.info["comp"] == "0"
         @test ctl.comp == 0 && ctl.error_mode == 0
-        @test stage.info["sms_found"] == "100" && stage.info["sas_found"] == "100" && stage.info["blsh"] == "1,125"
+        @test stage.info["sms_found"] == "100" && stage.info["sas_found"] == "100" && stage.info["blsh"] == "1,100"
         @test ctl.sms == 100 && ctl.sas == 100                 # no keyword: the speed and acceleration are left alone
         @test !any(startswith.(cmds(fake), "SMS,")) && !any(startswith.(cmds(fake), "SAS,"))
-        @test stage.info["version"] == "323"
+        @test stage.info["version"] == "300"
         @test startswith(stage.info["date"], "Prior Scientific Instruments ProScan") && occursin("; ", stage.info["date"])
         @test startswith(stage.info["controller"], "PROSCAN INFORMATION") && endswith(stage.info["controller"], "END")
-        @test occursin("SIZE_X = 108 MM", stage.info["stage"])
+        @test occursin("SIZE_X = 100 MM", stage.info["stage"])
         @test stage.connectionstatus
-        @test (stage.real_x, stage.real_y, stage.targ_x, stage.targ_y) == (3771.0, -27224.0, 3771.0, -27224.0)
+        @test (stage.real_x, stage.real_y, stage.targ_x, stage.targ_y) == (1500.0, -2500.0, 1500.0, -2500.0)
         @test open_paths(fake) == ["/dev/hidraw0"]
         @test quiet(fake)
     end
@@ -101,8 +105,8 @@ const INIT_COMMANDS = ["?", "DATE", "VERSION", "?", "STAGE", "COMP", "COMP,0", "
         (; stage, fake, ctl) = attached(speed = 40, acceleration = 30)
         @test_logs (:info, r"SMS was 100, set to 40") (:info, r"SAS was 100, set to 30") match_mode = :any initialize(stage)
         c = cmds(fake)
-        @test c == ["?", "DATE", "VERSION", "?", "STAGE", "COMP", "COMP,0", "ERROR,0", "COMP", "SMS", "SMS,40", "SMS",
-                    "SAS", "SAS,30", "SAS", "BLSH", "PS"]
+        @test c == ["?", "DATE", "VERSION", "?", "STAGE", "COMP", "COMP,0", "ERROR,0", "COMP", "SMS", "SAS", "BLSH",
+                    "SMS,40", "SMS", "SAS,30", "SAS", "PS"]
         @test ctl.sms == 40 && ctl.sas == 30
         @test stage.info["sms_found"] == "100" && stage.info["sms"] == "40"
         @test stage.info["sas_found"] == "100" && stage.info["sas"] == "30"
@@ -160,6 +164,23 @@ const INIT_COMMANDS = ["?", "DATE", "VERSION", "?", "STAGE", "COMP", "COMP,0", "
         @test quiet(fake)
     end
 
+    @testset "shutdown closes the link only when this stage opened it" begin
+        (; stage, fake, ctl) = ready()
+        other = ProScanStage(; range_x = RANGE_X, range_y = RANGE_Y, link = stage.link)
+        err = caught(() -> initialize(other))                  # the link is already open, held by `stage`
+        @test err isa ErrorException && occursin("already open", text(err))
+        @test !other.connectionstatus
+        n = length(cmds(fake))
+        shutdown(other)                                         # failed initialize: nothing to close
+        never = ProScanStage(; range_x = RANGE_X, range_y = RANGE_Y, link = stage.link)
+        shutdown(never)                                         # never initialized: nothing to close
+        @test open_paths(fake) == ["/dev/hidraw0"] && isopen(stage.link) && stage.connectionstatus
+        @test getposition(stage) == (0.0, 0.0)
+        shutdown(stage)
+        @test isempty(open_paths(fake)) && !isopen(stage.link)
+        @test quiet(fake)
+    end
+
     @testset "move sends rounded whole um, waits, and ends at the target" begin
         (; stage, fake, ctl) = ready()
         n = length(cmds(fake))
@@ -181,11 +202,23 @@ const INIT_COMMANDS = ["?", "DATE", "VERSION", "?", "STAGE", "COMP", "COMP,0", "
     @testset "move: wrong arguments throw before anything is sent" begin
         (; stage, fake) = ready()
         n = length(cmds(fake))
-        for bad in (NaN, Inf, -Inf, 1e12)
+        for bad in (NaN, Inf, -Inf, 1e30, -1e30, 2.0^63, Float64(typemax(Int)))
             @test_throws ArgumentError move(stage, bad, 0.0)
             @test_throws ArgumentError move(stage, 0.0, bad)
         end
+        @test_throws ArgumentError move(stage, -1e18, -1e18)     # rounds, but the command is longer than one report
         @test length(cmds(fake)) == n
+        @test quiet(fake)
+    end
+
+    @testset "targets round to the nearest whole number, ties to even, with no cutoff below the report size" begin
+        (; stage, fake) = ready()
+        move(stage, 0.5, 2.5; wait = false)
+        move(stage, 1.5, 3.5; wait = false)
+        move(stage, 1e9, -1e9; wait = false)                    # the old nine-digit cutoff refused 1e9
+        move(stage, typemin(Int), 0; wait = false)
+        @test filter(startswith("G,"), cmds(fake)) == ["G,0,2", "G,2,4", "G,1000000000,-1000000000",
+                                                      "G,$(typemin(Int)),0"]
         @test quiet(fake)
     end
 
@@ -222,13 +255,27 @@ const INIT_COMMANDS = ["?", "DATE", "VERSION", "?", "STAGE", "COMP", "COMP,0", "
         @test quiet(fake)
     end
 
+    @testset "a limit that ends a move during travel throws and names LMT" begin
+        (; stage, fake, ctl) = ready(ctl = ProScanCtl(stop_at = Dict(:xp => 600)))
+        err = caught(() -> move(stage, 2000.0, 0.0))
+        @test err isa ErrorException
+        msg = text(err)
+        @test occursin("(600.0, 0.0) um", msg) && occursin("target (2000.0, 0.0) um", msg) && occursin("LMT answered 01", msg)
+        @test (ctl.x, ctl.y, ctl.moving) == (600, 0, false) && ctl.limits == LIMIT_XP
+        @test (stage.real_x, stage.targ_x) == (600.0, 2000.0)
+        # the same move to a target short of the limit position arrives
+        move(stage, -300.0, 100.0)
+        @test (ctl.x, ctl.y) == (-300, 100)
+        @test quiet(fake)
+    end
+
     @testset "a move that lands elsewhere throws; tolerance decides" begin
-        (; stage, fake, ctl) = ready(ctl = ProScanCtl(lands_at = (27_000, 0)))
+        (; stage, fake, ctl) = ready(ctl = ProScanCtl(lands_at = (7_000, 0)))
         err = caught(() -> move(stage, 100.0, 0.0))
         @test err isa ErrorException
-        @test occursin("(27000.0, 0.0) um", text(err)) && occursin("target (100.0, 0.0) um", text(err))
+        @test occursin("(7000.0, 0.0) um", text(err)) && occursin("target (100.0, 0.0) um", text(err))
         @test occursin("tolerance of 1.0 um", text(err))
-        @test (stage.real_x, stage.targ_x) == (27_000.0, 100.0)  # the position read is kept, the target as sent
+        @test (stage.real_x, stage.targ_x) == (7_000.0, 100.0)  # the position read is kept, the target as sent
         ctl.lands_at = (101, 0)                                  # one um off: within the default tolerance
         move(stage, 100.0, 0.0)
         ctl.lands_at = (102, 0)
@@ -278,12 +325,41 @@ const INIT_COMMANDS = ["?", "DATE", "VERSION", "?", "STAGE", "COMP", "COMP,0", "
         end
         @test wait_for(() -> ctl.polls >= 3)
         @test !istaskdone(mover) && ctl.moving
-        stopmotion(stage)                                       # runs between two polls of the waiting move
-        @test wait_for(() -> istaskdone(mover))
-        err = fetch(mover)
+        stopper = @async try                                    # runs between two polls of the waiting move
+            stopmotion(stage)
+            nothing
+        catch e
+            e
+        end
+        @test wait_for(() -> istaskdone(stopper))
+        @test istaskdone(stopper) && fetch(stopper) === nothing
+        done = wait_for(() -> istaskdone(mover))
+        @test done
+        err = done ? fetch(mover) : nothing
         @test err isa ErrorException && occursin("target (20000.0, 0.0) um", text(err))
         @test !ctl.moving && 0 < ctl.x < 20_000
         @test "I" in cmds(fake)
+        @test quiet(fake)
+    end
+
+    @testset "a waiting move checks its own target; a move accepted meanwhile makes it throw" begin
+        (; stage, fake, ctl) = ready(ctl = ProScanCtl(step = 10))
+        mover = @async try
+            move(stage, 20_000.0, 0.0)
+            nothing
+        catch e
+            e
+        end
+        @test wait_for(() -> ctl.polls >= 3)
+        move(stage, 500.0, 0.0; wait = false)                   # the controller takes the new target at once
+        done = wait_for(() -> istaskdone(mover))
+        @test done
+        err = done ? fetch(mover) : nothing
+        @test err isa ErrorException && occursin("another move was accepted", text(err))
+        @test occursin("(20000.0, 0.0) um", text(err)) && occursin("(500.0, 0.0) um", text(err))
+        @test stage.targ_x == 500.0
+        PS.wait_idle(stage)                                     # waiting on the second move alone succeeds
+        @test (ctl.x, ctl.y) == (500, 0)
         @test quiet(fake)
     end
 
@@ -316,6 +392,22 @@ const INIT_COMMANDS = ["?", "DATE", "VERSION", "?", "STAGE", "COMP", "COMP,0", "
         @test err isa ErrorException && occursin("\"12\"", text(err))
     end
 
+    @testset "a position that is not a finite number is an error and is never stored" begin
+        (; stage, fake, node, ctl) = ready(ctl = ProScanCtl(x = 200, y = 300))
+        @test getposition(stage) == (200.0, 300.0)
+        for bad in ("NaN,0", "0,Inf", "-Inf,5")
+            node.model.replies["PS"] = bad * "\r"
+            err = caught(() -> getposition(stage))
+            @test err isa ErrorException && occursin("finite", text(err)) && occursin(repr(bad), text(err))
+            @test (stage.real_x, stage.real_y) == (200.0, 300.0)
+        end
+        node.model.replies["PS"] = "NaN,0\r"
+        @test caught(() -> move(stage, 400.0, 300.0)) isa ErrorException   # a waiting move cannot pass on a NaN
+        failed = @test_logs (:warn, r"Could not refresh stage position") match_mode = :any export_state(stage)[1]
+        @test failed["position_fresh"] === false && failed["position_x"] == 200.0
+        @test quiet(fake)
+    end
+
     @testset "export_state reads the position and survives a failed read" begin
         (; stage, fake, node, ctl) = ready(speed = 20)
         ctl.x, ctl.y = 40, 50
@@ -326,7 +418,7 @@ const INIT_COMMANDS = ["?", "DATE", "VERSION", "?", "STAGE", "COMP", "COMP,0", "
         @test attributes["range_x"] == collect(RANGE_X) && attributes["tolerance"] == 1.0
         @test attributes["speed_requested"] == 20 && !haskey(attributes, "acceleration_requested")
         @test attributes["info_comp_found"] == "1" && attributes["info_sms_found"] == "100"
-        @test attributes["info_version"] == "323" && haskey(attributes, "info_stage")
+        @test attributes["info_version"] == "300" && haskey(attributes, "info_stage")
         node.model.silent = true                                # the read fails: no answer
         failed = @test_logs (:warn, r"Could not refresh stage position") match_mode = :any export_state(stage)[1]
         @test failed["position_fresh"] === false
@@ -358,19 +450,32 @@ const INIT_COMMANDS = ["?", "DATE", "VERSION", "?", "STAGE", "COMP", "COMP,0", "
         @test quiet(fake2)
     end
 
-    @testset "the panel opens, issues no command, and the unimplemented buttons throw" begin
-        (; stage, fake) = attached()
+    @testset "the panel opens and issues no command; its first step moves the stage one um; Home is refused" begin
+        (; stage, fake, ctl) = attached()
         screen = gui(stage)
         @test screen isa GLMakie.Screen
         GLMakie.closeall()
         @test isempty(commands(fake)) && isempty(reports(fake))
-        initialize(stage)
+        Base.CoreLogging.with_logger(() -> initialize(stage), Base.CoreLogging.NullLogger())
         n = length(cmds(fake))
         screen = gui(stage)
-        @test screen isa GLMakie.Screen
-        GLMakie.closeall()
+        fig = GLMakie.Makie.current_figure()
         @test length(cmds(fake)) == n
+        @test SI.panel_step(stage) == 1.0
+        boxes = filter(x -> x isa Textbox && x.placeholder[] == "1.0", fig.content)
+        @test length(boxes) == 2                                # both step boxes show the 1 um default
+        button(label) = only(filter(x -> x isa Button && x.label[] == label, fig.content))
+        button(">").clicks[] += 1                               # the first arrow click, before any step is typed
+        @test cmds(fake)[n+1] == "G,1,0" && (ctl.x, ctl.y) == (1, 0)
+        button("^").clicks[] += 1
+        @test filter(startswith("G,"), cmds(fake))[end] == "G,1,1" && (ctl.x, ctl.y) == (1, 1)
+        m = length(cmds(fake))
+        @test_logs (:error, r"Stage move refused") match_mode = :any (button("Home").clicks[] += 1)   # `home` is not implemented
+        @test length(cmds(fake)) == m
+        GLMakie.closeall()
         @test quiet(fake)
+        # any other stage keeps the shared default
+        @test SI.panel_step(NanoScanZStage()) == 0.1
     end
 end
 

@@ -138,18 +138,19 @@ const LIMIT_XM = 2
 const LIMIT_YP = 4
 const LIMIT_YM = 8
 
-const PROSCAN_STAGE_LINES = ["STAGE = H107/2", "TYPE = 8", "SIZE_X = 108 MM", "SIZE_Y = 69 MM",
-                             "MICROSTEPS/MICRON = 25", "LIMITS = NORMALLY CLOSED", "END"]
+const PROSCAN_STAGE_LINES = ["STAGE = H107/2", "TYPE = 8", "SIZE_X = 100 MM", "SIZE_Y = 60 MM",
+                             "MICROSTEPS/MICRON = 20", "LIMITS = NORMALLY CLOSED", "END"]
 
 """
-    ProScanCtl(; x = 0, y = 0, step = 250, comp = 1, sms = 100, sas = 100, blsh = "1,125", limits = 0,
-               lands_at = nothing, stuck = false)
+    ProScanCtl(; x = 0, y = 0, step = 250, comp = 1, sms = 100, sas = 100, blsh = "1,100", limits = 0,
+               stop_at = Dict(), lands_at = nothing, stuck = false)
 
 The state of a ProScan II: position `(x, y)` in um, a move in progress toward `(tx, ty)`, and its settings. The
 position advances by `step` um per axis on every `\$,S` poll that finds the move running (`PS` never moves it), so a move
 of d um takes about `d / step` polls. `comp` is the compatibility mode a session starts in (the real controller was
 found in 1). `limits` is the active-limit mask (`LIMIT_*` bits): an axis does not move toward an active limit, and the
-move is still accepted. `lands_at` sends every move to that point instead of its target. `stuck` makes the moving
+move is still accepted. `stop_at` maps a limit (`:xp`, `:xm`, `:yp`, `:ym`) to the coordinate it sits at: a move that
+crosses it ends there, by itself, with `\$,S` 0, the limit's bit set in `LMT` and no error line. `lands_at` sends every move to that point instead of its target. `stuck` makes the moving
 status read 3 forever. `polls` counts the status polls, `error_mode` is what `ERROR,n` set (`nothing` until it did).
 """
 Base.@kwdef mutable struct ProScanCtl
@@ -163,8 +164,9 @@ Base.@kwdef mutable struct ProScanCtl
     error_mode::Union{Nothing,Int} = nothing
     sms::Int = 100
     sas::Int = 100
-    blsh::String = "1,125"
+    blsh::String = "1,100"
     limits::Int = 0
+    stop_at::Dict{Symbol,Int} = Dict{Symbol,Int}()
     lands_at::Union{Nothing,Tuple{Int,Int}} = nothing
     stuck::Bool = false
     polls::Int = 0
@@ -179,7 +181,7 @@ and its travel `range`. After a `V`, `U` or `D` the `\$` poll reads `4` for `set
 Base.@kwdef mutable struct NanoScanZCtl
     pz::Float64 = 0.0
     range::Float64 = 100.0
-    version::String = "108"
+    version::String = "100"
     settle_polls::Int = 1
     moving_left::Int = 0
     polls::Int = 0
@@ -320,7 +322,7 @@ function ctl_answer(c::ProScanCtl, m::Model, command::String)
     elseif command == "DATE"
         return lines_text(DATE_LINES[:proscan], eol)
     elseif command == "VERSION"
-        return reply("323")
+        return reply("300")
     elseif command == "STAGE"
         return lines_text(PROSCAN_STAGE_LINES, eol)
     elseif name == "COMP"
@@ -363,9 +365,20 @@ function ctl_answer(c::ProScanCtl, m::Model, command::String)
         c.polls += 1
         c.stuck && return reply("3")
         if c.moving
-            c.x = toward(c.x, c.tx, c.step)
-            c.y = toward(c.y, c.ty, c.step)
-            (c.x, c.y) == (c.tx, c.ty) && (c.moving = false)
+            nx = toward(c.x, c.tx, c.step)
+            ny = toward(c.y, c.ty, c.step)
+            hit = false
+            for (key, bit) in ((:xp, LIMIT_XP), (:xm, LIMIT_XM), (:yp, LIMIT_YP), (:ym, LIMIT_YM))
+                at = get(c.stop_at, key, nothing)
+                at === nothing && continue
+                crossed = key === :xp ? nx > at : key === :xm ? nx < at : key === :yp ? ny > at : ny < at
+                crossed || continue
+                key in (:xp, :xm) ? (nx = at) : (ny = at)
+                c.limits |= bit
+                hit = true
+            end
+            c.x, c.y = nx, ny
+            (hit || (c.x, c.y) == (c.tx, c.ty)) && (c.moving = false)
         end
         return reply(c.moving ? "3" : "0")
     end

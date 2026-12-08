@@ -34,8 +34,10 @@ follow `StageFormat` in `stage_interface/interface_types.jl`: positions
 `ProScanStage` and `NanoScanZStage` carry every field the panel reads (`stagelabel`, `dimensions`, `connectionstatus`,
 `targ_*`, `real_*`, `range_*`) and none of the optional ones. **[limitation, 0.2.7-DEV]** The panel calls
 `move(stage, ...)` without a keyword, and both drivers' `move` waits for the move to end by default (`wait = true`),
-so the panel does not respond while a move runs. The panel's Home button throws on both (`home` is not implemented);
-its Stop button throws on `NanoScanZStage`, whose controller has no stop command.
+so the panel does not respond while a move runs. The panel's Home button fails on both (`home` is not implemented): the
+2-D panel (`ProScanStage`) logs `Stage move refused`, and the 1-D panel's callback throws. The shared panels' steps start at
+`StageInterface.panel_step(stage)`: 0.1 for every stage except `ProScanStage`, whose controller moves in whole um, so it
+starts at 1.0 (the step boxes show it as their placeholder). The Stop button throws on `NanoScanZStage`, whose controller has no stop command.
 
 **[guarantee, 0.2.7-DEV]** (since 0.2.7) Step boxes accept only finite, positive numbers. The 2D panel
 catches and logs refused moves and restores its previous target display.
