@@ -2,6 +2,8 @@
 #
 # Every NI-DAQmx function returns an int32 status: 0 success, negative an error, positive a warning. A string or array
 # getter called with a NULL buffer and size 0 returns instead the size it needs (positive), or an error (negative).
+# These are NI facts recorded, with their sources, in the lab's instrument archive:
+# `NationalInstruments/SDK/nidaqmx/BINDING.md`, "Calls and answers".
 
 """
     DAQmxError <: Exception

@@ -23,11 +23,20 @@ clear!(ci)
 
 The raw layer is one function per C function in NI's header, under NI's name, public but not exported: write
 `NIDAQmx.DAQmxSetCIPeriodTerm(task, "Dev1/ctr0", "/Dev1/PFI10")` and pass the status it returns to
-[`check_error`](@ref). Its arguments are untyped: a `String` for a string, a `Vector` for an array, a `Ref` for an
+[`check_error`](@ref). Each returns what NI's function returns: nearly always a status, but a string or array getter
+called with a NULL buffer and size 0 returns the size it needs, and `DAQmxIsReadOrWriteLate(code)` returns a
+`bool32`. Its arguments are untyped: a `String` for a string, a `Vector` for an array, a `Ref` for an
 out-parameter, and the task itself where NI takes a task handle, so that `ccall` keeps the task alive for the call.
-Code that passes `task.handle` must keep the task alive itself (`GC.@preserve task ...`). The constants (`DAQmx_Val_*`, `DAQmx_*` attribute ids, `DAQmxError*` and `DAQmxWarning*` codes) are
-public too. The raw functions are not documented one by one here; NI's C reference documents them under the same
-names.
+Code that passes `task.handle` must keep the task alive itself (`GC.@preserve task ...`). The constants
+(`DAQmx_Val_*`, `DAQmx_*` attribute ids, `DAQmxError*` and `DAQmxWarning*` codes) are public too. The raw functions
+are not documented one by one here; NI's C reference documents them under the same names.
+
+The layer's counter reader, `read` on a `CITask`, reads one counter channel. Several counters in one task
+are read through the raw layer, `DAQmxReadCounterU32Ex` or `DAQmxReadCounterF64Ex`, which take a fill mode like the
+analog reads.
+
+On Windows the module needs 64-bit Julia, and on Linux NI's developer package for the bare library name; the module
+docstring below says why and what to do on a computer that lacks it.
 
 ## Module
 

@@ -262,7 +262,8 @@ The task's kind parameter.
 """
 task_kind(::DAQTask{K}) where {K} = K
 
-# NI's bool32 from a Julia Bool, and an enum's NI value as the C int32 its parameter takes.
+# NI's bool32 (4 bytes, passed and read back: the archive's `NationalInstruments/SDK/nidaqmx/BINDING.md`, "Types")
+# from a Julia Bool, and an enum's NI value as the C int32 its parameter takes.
 _bool32(x::Bool) = x ? UInt32(1) : UInt32(0)
 _val(x::Enum) = Int32(Integer(x))
 # An optional C string: NULL when empty, so NI applies its default.

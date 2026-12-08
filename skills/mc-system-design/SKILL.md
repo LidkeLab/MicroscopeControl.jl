@@ -58,9 +58,10 @@ using Pkg
 Pkg.add(url="https://github.com/LidkeLab/MicroscopeControl.jl.git", rev="<the tag or commit, below>")
 ```
 
-An instrument moving its pin from a release before 0.3.0 removes `DAQmx` from its own `Project.toml` (`[deps]` and
-`[sources]`) and writes `MicroscopeControl.NIDAQmx` where it wrote `DAQmx` (or `import MicroscopeControl.NIDAQmx as
-DAQmx`); the CHANGELOG's 0.3.0 entry lists the rest.
+An instrument moving its pin from a release before 0.3.0 removes `DAQmx` from its own `Project.toml` (`[deps]`,
+`[sources]` and `[compat]`), raises its MicroscopeControl pin and `[compat]` bound together, and writes
+`MicroscopeControl.NIDAQmx` where it wrote `DAQmx` (or `import MicroscopeControl.NIDAQmx as DAQmx`); the CHANGELOG's
+0.3.0 entry lists the rest, including the few names that changed.
 
 Which pin MicroscopeControl takes depends on the `Installed from` line at the end
 of this file, which carries the version only:

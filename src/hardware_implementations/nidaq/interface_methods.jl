@@ -89,7 +89,8 @@ Create a task of a given task type and channel.
 - `channel::String`: A channel name, obtained from `showchannels`.
 - `min_val`, `max_val`: for "AI" and "AO", the voltage range to create the channel with, both or neither
   (`ArgumentError` otherwise, and for "DI"/"DO"). They go to NI-DAQmx as given, so NI-DAQmx refuses a range the
-  device lacks (error -200077 for 0-10 V on a USB-6008) rather than the driver choosing another. With neither,
+  device lacks (error -200077 for 0-10 V on a USB-6008, recorded in the archive's
+  `NationalInstruments/SDK/nidaqmx/BINDING.md`) rather than the driver choosing another. With neither,
   the driver queries the device: the last range it lists for "AI", the first for "AO".
 
 A "DI" or "DO" channel naming lines (`Dev1/port0/line1`) is made with a channel per line; one naming a whole port
@@ -340,7 +341,9 @@ What `readvoltage` returns for a digital input task whose channels are on the ph
 (`NIDAQmx.physical_channel_names`), given the word `DAQmxReadDigitalScalarU32` read. Digital scalar reads are port
 format, as writes are (see [`do_port_word`](@ref)): bit `n` is line `n` of the port, even when the task holds a single
 line, so a high `.../port0/line3` reads as `8`. For one line channel (`.../portN/lineK`) the level is bit `K`, `0.0` or
-`1.0`. Anything else (a port-wide task, a line range, more than one channel) gets the word as read, as before.
+`1.0`. Anything else (a port-wide task, a line range, more than one channel) gets the word as read, as before. The
+read-side port format is NI's documentation, not yet confirmed on hardware; the archive's
+`NationalInstruments/SDK/nidaqmx/BINDING.md`, "Digital lines", records what is known.
 """
 function di_level(channels::Vector{String}, word::Integer)
     if length(channels) == 1

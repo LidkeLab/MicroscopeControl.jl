@@ -18,12 +18,14 @@ The package is not registered. Install a released tag:
 
 ```julia
 using Pkg
+Pkg.add(url="https://github.com/LidkeLab/DAQmx.jl.git")   # tags before v0.3.0 only, and first
 Pkg.add(url="https://github.com/LidkeLab/MicroscopeControl.jl.git", rev="v0.2.6")
 ```
 
-Tags before `v0.3.0` also depend on the unregistered `DAQmx.jl`, which must be added by URL first; the README at the
-tag you pin says how, and how the version numbers read. From `v0.3.0` the NI-DAQmx API is part of the package
-([`MicroscopeControl.NIDAQmx`](@ref)). The [Quick start](@ref) says when to install `main` instead.
+Tags before `v0.3.0` depend on the unregistered `DAQmx.jl`, which must be added by URL first, as above; the README at
+the tag you pin has the details, and how the version numbers read. From `v0.3.0` the NI-DAQmx API is part of the
+package ([`MicroscopeControl.NIDAQmx`](@ref)) and the first line goes. The [Quick start](@ref) says when to install
+`main` instead.
 
 ## How the package is organized
 

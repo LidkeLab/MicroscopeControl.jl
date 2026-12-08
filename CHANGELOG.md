@@ -15,14 +15,23 @@ NI-DAQmx C API and the Julia layer that was DAQmx.jl's, and the `NIdaq` driver r
 dependency. Nothing in it has run against NI's driver here: it was checked against a recording stand-in for NI's
 library. What an instrument changes when it repins:
 
-- Remove `DAQmx` from its own `Project.toml` (`[deps]` and `[sources]`).
+- Remove `DAQmx` from its own `Project.toml`: `[deps]`, `[sources]` and `[compat]`.
+- Raise its MicroscopeControl pin (the tag in `[sources]` or in its install line) and its `[compat]` bound for
+  MicroscopeControl together, to `0.3`, then `Pkg.resolve()`.
 - Write `MicroscopeControl.NIDAQmx.x` where it wrote `DAQmx.x`, or `import MicroscopeControl.NIDAQmx as DAQmx` and
   leave the code as it is; `NIDAQcard.DAQmx` is now `NIDAQcard.NIDAQmx`. Raw calls made with
   `ccall((:DAQmx..., DAQmx.libnidaq), ...)` can call `NIDAQmx.DAQmx...(...)` instead (`NIDAQmx.libnidaq` remains).
 - `DAQmx.Task` is `NIDAQmx.DAQTask`; `AITask` ... `COTask` keep their names. An `import Base: Task` (or
   qualifying `Base.Task`) to get past DAQmx.jl's exported `Task` is no longer needed. `AbstractChannel` is
   `DAQChannel`.
+- Names DAQmx.jl had that NIDAQmx does not, and what to write instead: `cached_library_version()` is
+  `library_version()`, which asks the driver each time and throws if it cannot (DAQmx.jl's answered from a value
+  read at load, or `nothing`); `Bool32` is `NIDAQmx.bool32` (`UInt32`); `DAQmx_TRUE` and `DAQmx_FALSE` are
+  `UInt32(1)` and `UInt32(0)` (a raw wrapper also takes `true` and `false` for a `bool32`); `dType` is `Cchar`.
+  `TriggerType`, which nothing used, is gone.
 - Errors are `NIDAQmx.DAQmxError` (was `DAQmx.DAQmxError`), with the same `code` and `message` fields.
+- `showdevices`, `showchannels` and the layer's device, channel and line lists throw NI's error when NI refuses
+  the query; DAQmx.jl's answered an empty list. Code that took an empty list to mean "no card" catches `DAQmxError`.
 
 DAQ light failure reporting, voltage metadata and off-state level writes changed (#94). None of the DAQ light
 changes has run on hardware: they ran against a recording fake DAQ, and a real failed write was read from DAQmx.jl's

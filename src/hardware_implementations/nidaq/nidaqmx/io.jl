@@ -55,7 +55,8 @@ end
 
 # NI's buffer holding `n` samples per channel of `nchan` channels, as a vector (one channel) or a samples x channels
 # matrix. NI packs the first `n * nchan` elements: scan by scan (`GroupByScanNumber`), or channel by channel with each
-# channel's `n` samples together (`GroupByChannel`), spaced by the count read, not by the array's size.
+# channel's `n` samples together (`GroupByChannel`), spaced by the count read, not by the array's size. (NI's fill
+# modes and their codes: the archive's `NationalInstruments/SDK/nidaqmx/BINDING.md`, "Calls and answers".)
 function _shape(data::Vector, n::Integer, nchan::Integer, fill_mode::FillMode)
     nchan == 1 && return data[1:n]
     block = data[1:(n * nchan)]
@@ -147,7 +148,8 @@ end
     read_scalar(task::DITask; timeout = 10.0) -> UInt32
 
 Read one sample from a one-channel digital input task (`DAQmxReadDigitalScalarU32`), in port format: bit `n` is
-line `n` of the port, even when the channel holds one line.
+line `n` of the port, even when the channel holds one line (NI's documentation; not yet confirmed on hardware for
+reads, as the archive's `NationalInstruments/SDK/nidaqmx/BINDING.md`, "Digital lines", records).
 """
 function read_scalar(task::DITask; timeout::Real = 10.0)
     value = Ref{uInt32}(0)

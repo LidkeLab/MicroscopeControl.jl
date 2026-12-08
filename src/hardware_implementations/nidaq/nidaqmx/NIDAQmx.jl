@@ -12,8 +12,11 @@ endorsed by National Instruments.
   header's version and checksum): one Julia function per C function, under NI's own name
   (`DAQmxCreateTask`, `DAQmxSetCICountEdgesTerm`, ...), and every macro constant (`DAQmx_Val_Volts`,
   `DAQmx_AI_Max`, the `DAQmxError...` and `DAQmxWarning...` codes). Public, not exported: write
-  `NIDAQmx.DAQmxCreateTask`. Each returns NI's `int32` status unchanged; pass it to [`check_error`](@ref).
-  Arguments are untyped: pass a `String` for a `const char[]`, a `Vector` for an array, a `Ref` for an
+  `NIDAQmx.DAQmxCreateTask`. Each returns what NI's function returns, unchanged. For nearly all that is NI's `int32`
+  status: zero, a negative error or a positive warning; pass it to [`check_error`](@ref). Two kinds return data
+  instead: a string or array getter called with a NULL buffer and size 0 (`DAQmxGetSysDevNames(C_NULL, 0)`) returns
+  the size it needs, and `DAQmxIsReadOrWriteLate(code)` returns a `bool32` saying whether `code` means a late read or
+  write. Arguments are untyped: pass a `String` for a `const char[]`, a `Vector` for an array, a `Ref` for an
   out-parameter, and `ccall` keeps it alive for the call. Where NI takes a `TaskHandle`, pass the task itself:
   `check_error(NIDAQmx.DAQmxSetCIPeriodTerm(task, "Dev1/ctr0", "/Dev1/PFI10"))`. `ccall` then keeps the task
   alive for the call. A caller that passes `task.handle` must keep `task` alive itself
@@ -33,27 +36,42 @@ first wrapper called, so MicroscopeControl loads on a computer without NI-DAQmx.
 lacks (one newer than its version) throws when it is called. Ask the driver's version with
 [`library_version`](@ref).
 
+On Windows, 64-bit Julia only. NI's header declares its functions `__stdcall` on Windows. On 64-bit Windows that is
+the one calling convention there is, but on 32-bit Windows it differs from the C default the wrappers call with.
+
+On Linux, the bare name `libnidaqmx.so` is installed by NI's developer package (`libnidaqmx-devel`), not by the
+driver alone, which installs only `libnidaqmx.so.1`. On a computer with only `libnidaqmx.so.1`, install the
+developer package, or link the bare name in the directory `ldconfig -p | grep libnidaqmx` shows and refresh the
+loader's cache: `sudo ln -s libnidaqmx.so.1 libnidaqmx.so && sudo ldconfig`. The library's facts are recorded in the
+lab's instrument archive, `NationalInstruments/SDK/nidaqmx/BINDING.md`.
+
 # What is tested, and what is not
 
 The suite never reaches NI's library. It replaces the raw wrappers the Julia layer calls with a recorder
 (`test/nidaqmx_fake.jl`) that converts each argument to the C type the header declares, as `ccall` would, and checks
-which wrappers are called with what. Tested that way: creating and clearing tasks (a refused clear keeps the handle);
-analog voltage input and output channels; thermocouple channels' cold-junction source codes; digital channels with
-either line grouping; counter inputs counting edges, measuring pulse width and measuring period, each on a terminal;
-counter-output pulses by time and by frequency on a terminal; sample-clock and implicit timing; digital edge start
-triggers; start, stop, wait and done; scalar reads (analog, digital, counter) and writes (analog, digital); array
-reads (analog `Float64` in both fill modes and `Int16`, digital `UInt32`, counter `UInt32` and `Float64`), finite and
-continuous, and with `samples_per_channel = -1`; array writes (analog in both layouts, digital `UInt8` and `UInt32`);
-available and generated sample counts; device names, channel and line lists, voltage ranges; errors with NI's
-extended message or its short description, and warnings. A child process, with a stub library under NI's name,
-checks that loading makes no NI call, that a function the library lacks fails only when called, and that a variadic
-wrapper passes its trailing arguments as C reads them.
+which wrappers are called with what; every other wrapper is replaced by a stub that fails the test that calls it.
+Tested that way: creating and clearing tasks (a refused clear keeps the handle, and a convenience constructor hands
+it back in [`TaskNotCleared`](@ref)); that a task stays alive for every call that uses its handle; analog voltage
+input and output channels; the codes thermocouple, RTD, resistance and accelerometer channels send; digital channels
+with either line grouping, and the physical channel behind a named one; counter inputs counting edges, measuring
+pulse width and measuring period, each on a terminal; counter-output pulses by time and by frequency on a terminal;
+sample-clock and implicit timing; digital edge start triggers; start, stop, wait and done; scalar reads (analog,
+digital, counter) and writes (analog, digital); array reads (analog `Float64` in both fill modes and `Int16`, digital
+`UInt32`, counter `UInt32` and `Float64`), finite and continuous, short reads, a subset of channels selected for
+reading, and `samples_per_channel = -1` on untimed, finite and continuous tasks; the samples moved before an error;
+array writes (analog in both layouts, digital `UInt8` and `UInt32`); available and generated sample counts; device
+names, channel and line lists with NI's range syntax, voltage ranges, and lists that grow between NI's size answer
+and the read; errors with NI's extended message or its short description, and warnings. A child process, with a stub
+library under NI's name and without the recorder, checks that loading makes no NI call, that a function the library
+lacks fails only when called with the loader's own message, that a variadic wrapper passes its trailing arguments as
+C reads them, and that a fixed-signature wrapper hands NI the `int32` codes the layer gives it.
 
-**Untested:** the other analog channel kinds (current, RTD, resistance, accelerometer, function generator), the other
-counter channels (frequency, two-edge separation, encoders, pulses by ticks), analog and reference triggers, change
-detection and handshaking timing, the property table, buffer configuration, device attributes other than the lists
-above, calibration and reset. Nothing here has run against NI's driver. The raw wrappers' C types come from NI's
-header; 157 of them were compared with DAQmx.jl's hand-written signatures and agree.
+**Untested:** the other analog channel kinds (current, function generator), the other counter channels (frequency,
+two-edge separation, encoders, pulses by ticks), analog and reference triggers, change detection and handshaking
+timing, the property table, buffer configuration, device attributes other than the lists above, calibration and
+reset. Nothing here has run against NI's driver in the suite; the package's `dev/nidaqmx/instrument_check.jl` is
+the read-only check to run on an instrument computer. The raw wrappers' C types come from NI's header; 157 of them
+were compared with DAQmx.jl's hand-written signatures and agree.
 """
 module NIDAQmx
 
