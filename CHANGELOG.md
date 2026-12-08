@@ -26,6 +26,59 @@ source, not observed. Hardware checks are owed at each instrument's repin.
 
 ### Added
 
+- **`PriorScientific` link** (not exported; reached as `MicroscopeControl.PriorScientific.<name>`): the first part
+  of support for Prior Scientific's ProScan II x-y stage controller and NanoScanZ piezo focus controller. It frames the
+  text protocol into the controllers' 32-byte HID reports over Linux `hidraw` (`HidLink`, `ask`), finds each controller
+  by the first line of its answer to `?` (`open!`, `close!`; both controllers share USB ID 10db:1234 and have no
+  serial-number string), reports `E,n` answers as `PriorError` and an answer that did not complete as
+  `IncompleteAnswer`, and lists what is attached (`list_controllers`). The operating system is a value the link holds
+  (`HidSys`, including the lock, pause and clock the link uses; `LinuxHidraw` is the only code that calls libc), so
+  tests use a recording fake. What `ask` does about the wire:
+  - A controller streams idle reports about every millisecond and sends text in bursts, reports of up to 30 bytes about
+    every 2 ms, the first about 4 ms after the command is written. Linux keeps 64 reports per open file, drops new ones
+    while 63 wait, and so loses answer text when the reader falls behind. Before it sends, `ask` settles the wire: it
+    reads what is waiting until a read finds nothing that started at least 5 ms after the last text the previous
+    exchange read (no two text reports of one answer were seen more than 2.1 ms apart, so the rest of an answer read
+    short shows within a few milliseconds). That is a minimum: an exchange that follows another at once took 10 ms on
+    both controllers, against 5.3 ms with 20 ms between exchanges, and nothing is added when the caller has already
+    waited that long. Then it reads every waiting report back to back and pauses only when a read finds nothing. A
+    report can be dropped only while 63 wait unread, so if the answer is still incomplete after 63 reads with no empty
+    read between, the queue may have been full and `ask` throws `IncompleteAnswer` (`:overflow`) instead of returning
+    damaged text. A reader away less than about 60 ms in the middle of an answer loses nothing and is not an error; a
+    longer absence throws even when nothing was dropped. The deadline counts from the send and nothing that arrives
+    after it is accepted.
+  - An answer is a serial line, so a command sent while an earlier answer is still on its way is answered after it.
+    After an exchange that did not end cleanly, at the first exchange after `open!`, and from the moment the settle
+    reads text it did not expect, `ask` waits until the controller has sent no text for 50 ms, and always ends the
+    settle on a read that found nothing, judged by when the read started. That wait needs the reader back within about
+    60 ms of each read; when it cannot finish because the reader keeps falling a full queue behind, the error says so
+    and how often. What remains, as stated limitations: an answer that arrives after the next command has gone out is
+    taken as that command's answer, a late answer or the next line of a command not on the known multi-line list read
+    short, when that line starts more than 5 ms after the last text read and the next command follows within that
+    gap. The link is back in step at the next settle that reads text, which happens when the following answer starts
+    within 5 ms of the one before it ends; otherwise every later answer stays one command late until an exchange fails
+    or the caller waits out the gap.
+  - A node is locked exclusively (`flock`) by any link of this module while it holds it, so another link, or a second
+    `list_controllers` in another process of this module, skips it and writes nothing to it; the lock goes when the
+    descriptor closes. The lock is advisory: a program that does not take it still interleaves. One search runs at a
+    time in a process, from the first node it opens until every descriptor it opened is closed or handed over.
+  - `ask` refuses any command whose word is `SERIAL` or `VALUEDIS`. The word is the text before the first comma,
+    space, tab, `=`, `;` or `:`, after any leading separators. `VALUEDIS` answers with lines that do not end, and the
+    controller was seen to give no answer to the command sent right after it, with the commanded position unchanged,
+    until one throwaway query put it back in step. A command starting with `<` (forwarding to a daisy-chained
+    controller, whose `<`-prefixed replies are not parsed) is refused, and so is one starting with a comma, `;` or `:`
+    (a controller takes a leading separator as some other command: the NanoScanZ answered `,VER` with `R`) and one
+    holding a control character other than a tab.
+  - The commands known to answer several lines (`?`, `STAGE`, `FOCUS`, `FILTER,w`, `SHUTTER,s` through `END`; `DATE`,
+    two lines), found by the command word, asked for any other count are refused before they are sent: read short,
+    their other lines would arrive after the next command and every later answer would be one command late.
+  - `open!` asks `?` with at least 2 s whatever the link's `timeout_s`, and keeps a node that gave the requested first
+    line however the rest of its answer failed, so a complete match beside it is an ambiguity.
+
+  No stage type is added yet. The link has run on both real controllers with a stage attached, including moves. The
+  link as merged, with the settle before each command and its tail wait, has run on both without motion: listing,
+  opening, single-line and multi-line answers, and 20 back-to-back exchanges. The overflow rule has not fired on a
+  controller.
 - **`AndorSDK3Camera`**: a driver for Andor cameras through the SDK3 library (the Zyla 4.2 PLUS and its family), opened
   by serial number in `initialize` (the constructor is pure), with `capture`, `abort`, `setexposuretime!`, `setroi!`,
   `settriggermode!`, `export_state`, the shared control panel, and the module functions `AndorSDK3.list_cameras`,
