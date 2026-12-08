@@ -116,6 +116,7 @@ Each interface has optional `gui.jl` with GLMakie-based control panels. Access v
 
 Hardware implementations use `ccall` for vendor SDKs:
 - `dcam4_camera/dcamapi*.jl` - Hamamatsu DCAM4
+- `ids_camera/peak.jl` - IDS peak comfortC (vendor facts in `ids_camera/BINDING.md`)
 - `pi_n472/functions_GCS2.jl` - PI GCS2 protocol
 - `tcube_laser/tcubeapi.jl` - Thorlabs TCube
 - `ok_xem/functions_okFP.jl` - Opal Kelly FrontPanel

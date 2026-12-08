@@ -75,6 +75,8 @@ per device class, and the image layout convention.
 - Hamamatsu cameras through the DCAM-API (`DCAM4Camera`)
 - Andor cameras through the SDK3 library: the Zyla family (`AndorSDK3Camera`; `capture`, `sequence` with `getdata`, and
   live view)
+- IDS USB3 Vision cameras through the IDS peak comfortC library (`IDSPeakCamera`, written on a U3-3040CP-M Rev.2.2;
+  `capture`, `sequence` with `getdata`, live view, and hardware triggering on the camera's input lines)
 - Thorlabs scientific cameras, CS series (`ThorCamCSCCamera`; Windows)
 - Thorlabs DCx cameras through the uc480 SDK (`ThorcamDCXCamera`; Windows)
 - Simulated camera for testing (`SimCamera`)

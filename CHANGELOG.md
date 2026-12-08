@@ -117,6 +117,24 @@ source, not observed. Hardware checks are owed at each instrument's repin.
   The link has run on both real controllers with a stage attached, including moves. The link as merged, with the
   settle before each command and its tail wait, has run on both without motion: listing, opening, single-line and
   multi-line answers, and 20 back-to-back exchanges. The overflow rule has not fired on a controller.
+- **`IDSPeakCamera`**: a driver for IDS USB3 Vision cameras through the IDS peak comfortC library
+  (`src/hardware_implementations/ids_camera/`, module `IDSPeak`), written on a U3-3040CP-M-GL Rev.2.2. The camera is
+  opened by serial number in `initialize` (the constructor is pure) and reset to its defaults there. It has `capture`,
+  `sequence` with `getdata(camera)` / `getdata(camera, n)`, `live` with `getlastframe`, `abort`, `setexposuretime!`,
+  `setroi!`, `settriggermode!`, `export_state`, and the module functions `IDSPeak.list_cameras`, `IDSPeak.temperature`,
+  `IDSPeak.getfeature` and `IDSPeak.setfeature!` (not exported). Frames are `Matrix{UInt16}`, `(height, width)`, in
+  `Mono8`, `Mono10`, `Mono12`, `Mono10p` or `Mono12p` (`pixel_format`); `roi` counts sensor pixels from 1.
+  `trigger_mode` is `IDSPeak.INTERNAL`, `EXTERNAL` (one frame per edge on input line `trigger_line`, `trigger_edge`) or
+  `EXTERNAL_EXPOSURE` (the line's level sets the exposure); an external trigger requires `frame_timeout_s`. Other
+  camera settings (an output line's source, the black level) are an ordered `features` list or `setfeature!`. The
+  driver owns the frame buffers and checks the camera's own frame count, so a lost frame stops the sequence with an
+  error that says how many were lost and why. The library is found through `IDS_PEAK_COMFORT_SDK_PATH`, which the IDS
+  installer sets, or `MICROSCOPECONTROL_LIBIDSPEAK`. The vendor facts the driver relies on are in the folder's
+  `BINDING.md`. Ran on the real camera: every pixel format against the camera's ramp test pattern, regions,
+  sequences read in bundles and late, lost-frame detection, live view, features, `abort` from another task, the
+  trigger configuration read back on each line, and full-frame sequences at up to 252 Hz. Not run on hardware: an
+  actual trigger pulse (no source was wired), the control panel, and Linux. The suite runs the driver against a
+  recording fake of the library (`test/ids_peak_fake.jl`).
 - **`AndorSDK3Camera`**: a driver for Andor cameras through the SDK3 library (the Zyla 4.2 PLUS and its family), opened
   by serial number in `initialize` (the constructor is pure), with `capture`, `abort`, `setexposuretime!`, `setroi!`,
   `settriggermode!`, `export_state`, the shared control panel, and the module functions `AndorSDK3.list_cameras`,

@@ -17,6 +17,9 @@ include("dcam4_camera/DCAM4.jl")
 include("andor_sdk3/AndorSDK3.jl")
 @reexport using .AndorSDK3
 
+include("ids_camera/IDSPeak.jl")
+@reexport using .IDSPeak
+
 include("thorcam_csc/ThorCamCSC.jl")
 @reexport using .ThorCamCSC
 
