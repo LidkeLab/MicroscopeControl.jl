@@ -14,6 +14,10 @@ include("pi_n472_fake_sdk.jl")
 # Same seam for the PI stage's GCS2 wrappers; see the file.
 include("pi_stage_fake_sdk.jl")
 
+# Replaces MicroscopeControl.NIDAQmx's raw NI-DAQmx wrappers with a recorder that converts each argument to the C
+# type the header declares, as `ccall` would. Top level, before the testsets; see the file.
+include("nidaqmx_fake.jl")
+
 # The recording fake of Andor's `atcore` library. Unlike the fakes above it replaces no method: `AndorSDK3Camera`
 # holds it as a value (`sdk = fake`), so it can be included anywhere and several can exist at once.
 include("andor_sdk3_fake.jl")
@@ -1891,6 +1895,9 @@ lab_summary("Core") do
             end
         end
     end
+
+    # Before lightsource_modulation.jl, which permanently replaces NIdaq's discovery and task seams.
+    include("nidaqmx.jl")
 
     include("pi_n472.jl")
     include("pi_stage.jl")

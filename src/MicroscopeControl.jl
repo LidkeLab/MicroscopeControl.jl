@@ -25,6 +25,12 @@ include("hardware_interfaces/HardwareInterfaces.jl")
 using .HardwareInterfaces.LightSourceInterface: LightsOffError
 public LightsOffError
 
+# NI's NI-DAQmx C API, all of it (generated from NI's header), and a Julia layer over it. A public submodule, not
+# exported, and none of its names are brought into this module: `using MicroscopeControl.NIDAQmx`. Defined before
+# the hardware implementations because the NI card driver (`NIdaq`) runs on it.
+include("hardware_implementations/nidaq/nidaqmx/NIDAQmx.jl")
+public NIDAQmx
+
 # Hardware implementations (concrete device drivers)
 include("hardware_implementations/HardwareImplementations.jl")
 @reexport using .HardwareImplementations

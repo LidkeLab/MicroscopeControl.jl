@@ -1,0 +1,301 @@
+# MicroscopeControl.NIDAQmx against the recording stand-in (`nidaqmx_fake.jl`, included at the top of runtests.jl).
+#
+# Covered: the generated module's size and a few named wrappers; the Julia layer's paths an instrument with counters and
+# clocked outputs uses; the DAQmx.jl defects fixed in the move, each with a test that fails on DAQmx.jl's code.
+# Must run before `lightsource_modulation.jl`, which permanently replaces NIdaq's discovery and task seams.
+module NIDAQmxTests
+
+using Test
+using MicroscopeControl
+const MC = MicroscopeControl
+const N = MicroscopeControl.NIDAQmx
+const FK = Main.FakeNIDAQmx
+
+# The calls one task made, as (wrapper, arguments after the handle).
+task_calls(t) = [(c.name, c.args[2:end]) for c in FK.for_task(t.handle)]
+task_call_names(t) = first.(task_calls(t))
+
+@testset "NIDAQmx" begin
+    @testset "generated module: every function and constant in the header" begin
+        funcs = [n for n in names(N; all = true) if startswith(string(n), "DAQmx") && getfield(N, n) isa Function]
+        @test length(funcs) >= 3438        # 3397 plain functions and 41 variadic ones in NIDAQmx.h 26.8
+        consts = [n for n in names(N; all = true) if startswith(string(n), "DAQmx_")]   # integers, some strings and floats
+        @test length(consts) >= 1837
+        @test count(n -> startswith(string(n), "DAQmxError") && getfield(N, n) isa Integer, names(N; all = true)) >= 1764
+        for f in (:DAQmxCreateTask, :DAQmxCreateCICountEdgesChan, :DAQmxSetCICountEdgesTerm, :DAQmxSetCIPulseWidthTerm,
+                  :DAQmxCfgSampClkTiming, :DAQmxReadAnalogF64, :DAQmxWriteDigitalScalarU32, :DAQmxGetExtendedErrorInfo,
+                  :DAQmxGetTaskAttribute, :DAQmxSetChanAttribute)
+            @test isdefined(N, f) && Base.ispublic(N, f) && !Base.isexported(N, f)
+        end
+        @test N.DAQmx_Val_Volts == 10348 && N.DAQmx_Val_ChanPerLine == 0 && N.DAQmxSuccess == 0
+        @test N.DAQmxErrorInvalidAttributeValue < 0
+        @test N.int32 === Int32 && N.uInt64 === UInt64 && N.bool32 === UInt32 && N.TaskHandle === Ptr{Cvoid}
+        @test sizeof(N.CVITime) == 16 && sizeof(N.CVIAbsoluteTime) == 16
+        # The layer's names are exported from NIDAQmx; MicroscopeControl exports none of them, and NIDAQmx is public.
+        @test Base.isexported(N, :DAQTask) && Base.isexported(N, :add_ci_count_edges!)
+        @test Base.ispublic(MC, :NIDAQmx) && !Base.isexported(MC, :NIDAQmx)
+        @test !isdefined(MC, :add_ci_count_edges!) && !isdefined(MC, :DAQTask)
+        @test N.libnidaq == (Sys.iswindows() ? "nicaiu.dll" : Sys.isapple() ?
+                               "/Library/Frameworks/nidaqmx.framework/nidaqmx" : "libnidaqmx.so")
+    end
+
+    @testset "defect 1: no bare pointer reaches the library" begin
+        # DAQmx.jl passed strings as `Ptr{Cchar}(pointer(s))` and buffers as `pointer(v)`, unrooted. Every call made
+        # through the paths below is checked by the stand-in; none may pass a pointer other than C_NULL or a handle.
+        FK.reset!()
+        FK.strings[(:DAQmxGetDevAOPhysicalChans, "Dev1")] = "Dev1/ao0, Dev1/ao1"
+        FK.ranges[(:DAQmxGetDevAOVoltageRngs, "Dev1")] = [-10.0, 10.0]
+        N.devices(); N.ao_channels("Dev1"); N.ao_voltage_ranges("Dev1")
+        t = N.AOTask("Dev1/ao0"; min_val = 0, max_val = 5)
+        N.write_scalar(t, 1.0); N.write(t, [0.0, 1.0]); N.channel_names(t)
+        c = N.CITask("Dev1/ctr0"; terminal = "/Dev1/PFI8")
+        FK.samples[:DAQmxReadCounterU32] = Any[UInt32[1, 2, 3]]
+        N.read(c; samples_per_channel = 3)
+        N.clear!(t); N.clear!(c)
+        @test !isempty(FK.calls)
+        @test !any(c -> c.bare_pointer, FK.calls)
+        # The check is live: a bare pointer, as DAQmx.jl passed, is flagged.
+        s = "Dev1"
+        GC.@preserve s N.DAQmxGetDevAOPhysicalChans(Ptr{Cchar}(pointer(s)), C_NULL, UInt32(0))
+        @test FK.calls[end].bare_pointer
+        # No `pointer(` or `GC.@preserve` in the hand-written layer: it passes Strings, Vectors and Refs.
+        dir = joinpath(pkgdir(MC), "src", "hardware_implementations", "nidaq", "nidaqmx")
+        for f in readdir(dir; join = true)
+            (endswith(f, ".jl") && basename(f) != "libnidaqmx.jl") || continue
+            text = read(f, String)
+            @test (basename(f), occursin(r"\bpointer\(", text)) == (basename(f), false)
+            @test (basename(f), occursin("unsafe_convert", text)) == (basename(f), false)
+        end
+    end
+
+    @testset "defect 2: no exported Task; the task type is DAQTask" begin
+        @test !isdefined(N, :Task) || N.Task === Base.Task
+        @test !Base.isexported(N, :Task)
+        m = Module(:UsesNIDAQmx)
+        Core.eval(m, :(using MicroscopeControl.NIDAQmx))
+        @test Core.eval(m, :Task) === Base.Task                 # `using DAQmx` made `Task` ambiguous
+        @test Core.eval(m, :(AITask === DAQTask{AnalogInputKind}))
+        @test Core.eval(m, :(COTask === DAQTask{CounterOutputKind}))
+    end
+
+    @testset "defect 3: a units constant reaches an int32 parameter" begin
+        # DAQmx.jl's typed wrapper took `units::int32` and was handed an Int64 constant: MethodError.
+        FK.reset!()
+        t = N.CITask()
+        @test N.add_ci_pulse_width!(t, "Dev1/ctr1"; units = :Seconds, min_val = 1e-6, max_val = 0.1) === t
+        (name, args) = task_calls(t)[end]
+        @test name === :DAQmxCreateCIPulseWidthChan
+        @test args == Any["Dev1/ctr1", "", 1e-6, 0.1, Int32(N.DAQmx_Val_Seconds), Int32(N.DAQmx_Val_Rising), C_NULL]
+        N.add_ci_pulse_width!(t, "Dev1/ctr2"; units = :Ticks)
+        @test task_calls(t)[end][2][5] == N.DAQmx_Val_Ticks
+        # The same class elsewhere: frequency, two-edge separation, counter output, analog window trigger.
+        N.add_co_pulse_freq!(N.COTask(), "Dev1/ctr0"; freq = 100)
+        @test FK.calls_to(:DAQmxCreateCOPulseChanFreq)[end].args[4] == N.DAQmx_Val_Hz
+        N.clear!(t)
+    end
+
+    @testset "defect 4: a counter input counts the terminal it is given" begin
+        FK.reset!()
+        t = N.CITask()
+        N.add_ci_count_edges!(t, "Dev1/ctr0"; edge = N.Falling, terminal = "/Dev1/PFI8")
+        @test task_calls(t)[end-1] == (:DAQmxCreateCICountEdgesChan,
+                                       Any["Dev1/ctr0", "", Int32(N.DAQmx_Val_Falling), UInt32(0), Int32(N.DAQmx_Val_CountUp)])
+        @test task_calls(t)[end] == (:DAQmxSetCICountEdgesTerm, Any["Dev1/ctr0", "/Dev1/PFI8"])
+        # The channel's assigned name, when it has one, is what the terminal is set on.
+        N.add_ci_pulse_width!(t, "Dev1/ctr1"; name = "exposure", terminal = "/Dev1/PFI9")
+        @test task_calls(t)[end] == (:DAQmxSetCIPulseWidthTerm, Any["exposure", "/Dev1/PFI9"])
+        # No terminal: NI's default stands, and no setter is called.
+        n = length(FK.calls)
+        N.add_ci_count_edges!(t, "Dev1/ctr2")
+        @test FK.names_called()[(n + 1):end] == [:DAQmxCreateCICountEdgesChan]
+        # A refused terminal throws NI's error; the channel stays in the task.
+        FK.fail_once[:DAQmxSetCICountEdgesTerm] = -89120
+        err = try N.add_ci_count_edges!(t, "Dev1/ctr3"; terminal = "/Dev1/PFI99"); nothing catch e; e end
+        @test err isa N.DAQmxError && err.code == -89120
+        @test "Dev1/ctr3" in N.channel_names(t)
+        # Raw access to every other ...Term setter is there too.
+        @test isdefined(N, :DAQmxSetCIPeriodTerm) && isdefined(N, :DAQmxSetCIEncoderAInputTerm)
+        N.clear!(t)
+    end
+
+    @testset "errors: NI's code and extended message" begin
+        FK.reset!()
+        FK.fail_once[:DAQmxCreateAOVoltageChan] = -200077
+        err = try N.AOTask("Dev1/ao0"; min_val = 0, max_val = 10); nothing catch e; e end
+        @test err isa N.DAQmxError
+        @test err.code == -200077
+        @test err.message == "Fake NI-DAQmx: DAQmxCreateAOVoltageChan failed with status -200077."
+        @test occursin("DAQmxError (-200077)", sprint(showerror, err))
+        # The convenience constructor cleared the task it made before rethrowing.
+        @test FK.names_called() == [:DAQmxCreateTask, :DAQmxCreateAOVoltageChan, :DAQmxGetExtendedErrorInfo,
+                                    :DAQmxGetExtendedErrorInfo, :DAQmxClearTask]
+        @test isempty(FK.live)
+        # A warning is logged, not thrown.
+        @test_logs (:warn, "NI-DAQmx warning") N.check_error(200015)
+        @test N.check_error(0) === nothing
+        # A failed size query of a list throws instead of answering an empty list (DAQmx.jl returned []).
+        FK.fail_once[:DAQmxGetDevAIPhysicalChans] = -200220
+        @test_throws N.DAQmxError N.ai_channels("NoSuchDev")
+        FK.fail_once[:DAQmxGetDevAIVoltageRngs] = -200220
+        @test_throws N.DAQmxError N.ai_voltage_ranges("NoSuchDev")
+    end
+
+    @testset "counter output pulses" begin
+        FK.reset!()
+        t = N.COTask("Dev1/ctr0"; method = :pulse_time, low_time = 0.002, high_time = 0.001, initial_delay = 0.5,
+                     idle_state = N.High, terminal = "/Dev1/PFI12")
+        N.configure_implicit_timing!(t; sample_mode = N.FiniteSamples, samples_per_channel = 25)
+        N.start!(t)
+        N.wait_until_done(t; timeout = 5)
+        N.stop!(t)
+        h = t.handle
+        N.clear!(t)
+        @test [(c.name, c.args[2:end]) for c in FK.for_task(h)] == [
+            (:DAQmxCreateCOPulseChanTime, Any["Dev1/ctr0", "", Int32(N.DAQmx_Val_Seconds), Int32(N.DAQmx_Val_High),
+                                              0.5, 0.002, 0.001]),
+            (:DAQmxSetCOPulseTerm, Any["Dev1/ctr0", "/Dev1/PFI12"]),
+            (:DAQmxCfgImplicitTiming, Any[Int32(N.DAQmx_Val_FiniteSamps), UInt64(25)]),
+            (:DAQmxStartTask, Any[]),
+            (:DAQmxWaitUntilTaskDone, Any[5.0]),
+            (:DAQmxStopTask, Any[]),
+            (:DAQmxClearTask, Any[]),
+        ]
+        @test t.handle == C_NULL
+        c = N.COTask("Dev1/ctr1"; freq = 2000.0, duty_cycle = 0.25)
+        @test task_calls(c)[1] == (:DAQmxCreateCOPulseChanFreq, Any["Dev1/ctr1", "", Int32(N.DAQmx_Val_Hz),
+                                                                    Int32(N.DAQmx_Val_Low), 0.0, 2000.0, 0.25])
+        N.clear!(c)
+    end
+
+    @testset "analog output on a sample clock with a start trigger" begin
+        FK.reset!()
+        t = N.AOTask("Dev1/ao0"; min_val = -5.0, max_val = 5.0)
+        N.add_ao_voltage!(t, "Dev1/ao1"; min_val = -5.0, max_val = 5.0)
+        N.configure_timing!(t; source = "/Dev1/PFI1", rate = 1e4, sample_mode = N.FiniteSamples,
+                            samples_per_channel = 3)
+        N.configure_digital_start_trigger!(t, "/Dev1/PFI0"; edge = N.Falling)
+        wave = [0.0 1.0; 0.5 1.5; 1.0 2.0]   # samples x channels
+        @test N.write(t, wave; auto_start = false) == 3
+        N.start!(t)
+        @test task_call_names(t) == [:DAQmxCreateAOVoltageChan, :DAQmxCreateAOVoltageChan, :DAQmxCfgSampClkTiming,
+                                     :DAQmxCfgDigEdgeStartTrig, :DAQmxGetTaskNumChans, :DAQmxWriteAnalogF64,
+                                     :DAQmxStartTask]
+        calls = Dict(task_calls(t))
+        @test calls[:DAQmxCfgSampClkTiming] == Any["/Dev1/PFI1", 1e4, Int32(N.DAQmx_Val_Rising),
+                                                  Int32(N.DAQmx_Val_FiniteSamps), UInt64(3)]
+        @test calls[:DAQmxCfgDigEdgeStartTrig] == Any["/Dev1/PFI0", Int32(N.DAQmx_Val_Falling)]
+        args = calls[:DAQmxWriteAnalogF64]
+        @test args[1:4] == Any[Int32(3), UInt32(0), 10.0, Int32(N.DAQmx_Val_GroupByChannel)]
+        @test args[5] == [0.0, 0.5, 1.0, 1.0, 1.5, 2.0]      # channel by channel
+        # Interleaved on request: the same matrix, scan by scan.
+        N.write(t, wave; data_layout = N.GroupByScanNumber)
+        @test task_calls(t)[end][2][5] == [0.0, 1.0, 0.5, 1.5, 1.0, 2.0]
+        # A vector is one channel's samples; on a two-channel task it is refused before NI reads past its end.
+        @test_throws ArgumentError N.write(t, [1.0, 2.0])
+        @test_throws ArgumentError N.write(t, [1.0 2.0 3.0])
+        # The default clock is NULL, NI's onboard clock.
+        N.configure_timing!(t; rate = 100)
+        @test task_calls(t)[end][2][1] === C_NULL
+        N.clear!(t)
+    end
+
+    @testset "finite and continuous reads" begin
+        FK.reset!()
+        # Finite analog input, two channels, an explicit count.
+        t = N.AITask("Dev1/ai0"; terminal_config = N.RSE, min_val = -1, max_val = 1)
+        N.add_ai_voltage!(t, "Dev1/ai1")
+        N.configure_timing!(t; rate = 1000, samples_per_channel = 4)
+        N.start!(t)
+        block = [1.0 10.0; 2.0 20.0; 3.0 30.0; 4.0 40.0]
+        FK.samples[:DAQmxReadAnalogF64] = Any[block]
+        @test N.read(t; samples_per_channel = 4, timeout = 2) == block
+        (name, args) = task_calls(t)[end]
+        @test name === :DAQmxReadAnalogF64
+        @test args[1:3] == Any[Int32(4), 2.0, Int32(N.DAQmx_Val_GroupByScanNumber)]
+        @test length(args[4]) == 8 && args[5] == UInt32(8)
+        # Grouped by channel on request, fewer samples than room: the same matrix.
+        FK.samples[:DAQmxReadAnalogF64] = Any[block[1:2, :]]
+        @test N.read(t; samples_per_channel = 4, fill_mode = N.GroupByChannel) == block[1:2, :]
+        # -1: room for the whole input buffer, which a read can never exceed (DAQmx.jl made room for 1024).
+        FK.input_buffer[] = 5000
+        long = hcat(collect(1.0:5000.0), collect(5001.0:10000.0))
+        FK.samples[:DAQmxReadAnalogF64] = Any[long]
+        @test N.read(t) == long
+        @test task_calls(t)[end-1][1] === :DAQmxGetBufInputBufSize
+        @test task_calls(t)[end][2][1] == Int32(-1) && task_calls(t)[end][2][5] == UInt32(10000)
+        # One channel: a vector. Raw codes as Int16.
+        a = N.AITask("Dev1/ai2")
+        FK.samples[:DAQmxReadBinaryI16] = Any[Int16[3, -2]]
+        @test N.read(a, Int16; samples_per_channel = 2) == Int16[3, -2]
+        FK.scalar[:ai] = 0.25
+        @test N.read_scalar(a) == 0.25
+        N.clear!(t); N.clear!(a)
+
+        # Continuous counter input: edges counted on a terminal, a sample clock from another signal.
+        FK.reset!()
+        c = N.CITask("Dev1/ctr0"; method = :count_edges, terminal = "/Dev1/PFI8")
+        N.configure_timing!(c; source = "/Dev1/ai/SampleClock", rate = 1000, sample_mode = N.ContinuousSamples,
+                            samples_per_channel = 1000)
+        N.start!(c)
+        FK.input_buffer[] = 1000
+        FK.samples[:DAQmxReadCounterU32] = Any[UInt32[5, 9, 14]]
+        @test N.read(c) == UInt32[5, 9, 14]
+        @test task_calls(c)[end][2][1:2] == Any[Int32(-1), 10.0] && length(task_calls(c)[end][2][3]) == 1000
+        FK.samples[:DAQmxReadCounterF64] = Any[[0.5, 0.25]]
+        @test N.read(c, Float64; samples_per_channel = 2) == [0.5, 0.25]
+        FK.scalar[:ci] = UInt32(42)
+        @test N.read_scalar(c) == 42
+        N.stop!(c)
+        N.clear!(c)
+        @test isempty(FK.live)
+    end
+
+    @testset "digital and devices" begin
+        FK.reset!()
+        FK.strings[(:DAQmxGetDevDOLines, "Dev1")] = "Dev1/port0/line0, Dev1/port0/line1"
+        FK.strings[(:DAQmxGetDevCIPhysicalChans, "Dev1")] = "Dev1/ctr0,Dev1/ctr1"
+        FK.ranges[(:DAQmxGetDevAIVoltageRngs, "Dev1")] = [-1.0, 1.0, -10.0, 10.0]
+        @test N.devices() == [N.Device("Dev1"), N.Device("Dev2")]
+        @test N.device_names() == ["Dev1", "Dev2"]
+        @test N.do_lines("Dev1") == ["Dev1/port0/line0", "Dev1/port0/line1"]
+        @test N.ci_channels(N.Device("Dev1")) == ["Dev1/ctr0", "Dev1/ctr1"]
+        @test N.ai_voltage_ranges("Dev1") == [-1.0 1.0; -10.0 10.0]
+        @test N.ao_voltage_ranges("Dev2") == zeros(0, 2)
+        d = N.DOTask("Dev1/port0/line1")
+        N.write_scalar(d, 2)
+        @test task_calls(d)[end] == (:DAQmxWriteDigitalScalarU32, Any[UInt32(1), 10.0, UInt32(2), C_NULL])
+        @test N.channel_names(d) == ["Dev1/port0/line1"]
+        N.write(d, UInt8[0, 2, 0]; timeout = 1)
+        @test task_calls(d)[end][1] === :DAQmxWriteDigitalU8 && task_calls(d)[end][2][5] == UInt8[0, 2, 0]
+        di = N.DITask("Dev1/port0"; line_grouping = N.ChannelForAllLines)
+        @test task_calls(di)[1] == (:DAQmxCreateDIChan, Any["Dev1/port0", "", Int32(N.DAQmx_Val_ChanForAllLines)])
+        FK.scalar[:di] = UInt32(5)
+        @test N.read_scalar(di) == UInt32(5)
+        N.clear!(d); N.clear!(di)
+        # A cleared task is cleared once.
+        n = length(FK.calls)
+        N.clear!(d)
+        @test length(FK.calls) == n
+        # A refused clear keeps the handle, for another try.
+        e = N.DOTask("Dev1/port0/line0")
+        FK.fail_once[:DAQmxClearTask] = -200088
+        @test_throws N.DAQmxError N.clear!(e)
+        @test e.handle != C_NULL
+        N.clear!(e)
+        @test e.handle == C_NULL
+    end
+
+    @testset "thermocouple CJC source values" begin
+        # DAQmx.jl sent DAQmx_Val_External for :ConstVal and 10232, no NI value, for :Chan.
+        FK.reset!()
+        t = N.AITask()
+        for (sym, code) in ((:BuiltIn, N.DAQmx_Val_BuiltIn), (:ConstVal, N.DAQmx_Val_ConstVal), (:Chan, N.DAQmx_Val_Chan))
+            N.add_ai_thermocouple!(t, "Dev1/ai0"; cjc_source = sym, cjc_channel = sym === :Chan ? "Dev1/ai1" : "")
+            @test task_calls(t)[end][2][7] == code
+        end
+        @test task_calls(t)[end][2][9] == "Dev1/ai1"
+        N.clear!(t)
+    end
+end
+
+end # module NIDAQmxTests
