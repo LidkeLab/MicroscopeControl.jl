@@ -3475,3 +3475,4267 @@ function DAQmxGetAIImpedance(taskHandle, channel, data)
     @ccall libnidaq.DAQmxGetAIImpedance(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64})::int32
 end
 
+function DAQmxSetAIImpedance(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAIImpedance(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::float64)::int32
+end
+
+function DAQmxResetAIImpedance(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAIImpedance(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAITermCfg(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAITermCfg(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{int32})::int32
+end
+
+function DAQmxSetAITermCfg(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAITermCfg(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::int32)::int32
+end
+
+function DAQmxResetAITermCfg(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAITermCfg(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAIInputSrc(taskHandle, channel, data, bufferSize)
+    @ccall libnidaq.DAQmxGetAIInputSrc(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{Cchar}, bufferSize::uInt32)::int32
+end
+
+function DAQmxSetAIInputSrc(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAIInputSrc(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{Cchar})::int32
+end
+
+function DAQmxResetAIInputSrc(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAIInputSrc(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAIResistanceCfg(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAIResistanceCfg(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{int32})::int32
+end
+
+function DAQmxSetAIResistanceCfg(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAIResistanceCfg(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::int32)::int32
+end
+
+function DAQmxResetAIResistanceCfg(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAIResistanceCfg(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAILeadWireResistance(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAILeadWireResistance(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64})::int32
+end
+
+function DAQmxSetAILeadWireResistance(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAILeadWireResistance(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::float64)::int32
+end
+
+function DAQmxResetAILeadWireResistance(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAILeadWireResistance(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAIBridgeCfg(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAIBridgeCfg(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{int32})::int32
+end
+
+function DAQmxSetAIBridgeCfg(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAIBridgeCfg(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::int32)::int32
+end
+
+function DAQmxResetAIBridgeCfg(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAIBridgeCfg(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAIBridgeNomResistance(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAIBridgeNomResistance(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64})::int32
+end
+
+function DAQmxSetAIBridgeNomResistance(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAIBridgeNomResistance(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::float64)::int32
+end
+
+function DAQmxResetAIBridgeNomResistance(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAIBridgeNomResistance(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAIBridgeInitialVoltage(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAIBridgeInitialVoltage(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64})::int32
+end
+
+function DAQmxSetAIBridgeInitialVoltage(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAIBridgeInitialVoltage(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::float64)::int32
+end
+
+function DAQmxResetAIBridgeInitialVoltage(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAIBridgeInitialVoltage(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAIBridgeInitialRatio(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAIBridgeInitialRatio(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64})::int32
+end
+
+function DAQmxSetAIBridgeInitialRatio(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAIBridgeInitialRatio(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::float64)::int32
+end
+
+function DAQmxResetAIBridgeInitialRatio(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAIBridgeInitialRatio(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAIBridgeShuntCalEnable(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAIBridgeShuntCalEnable(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{bool32})::int32
+end
+
+function DAQmxSetAIBridgeShuntCalEnable(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAIBridgeShuntCalEnable(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::bool32)::int32
+end
+
+function DAQmxResetAIBridgeShuntCalEnable(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAIBridgeShuntCalEnable(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAIBridgeShuntCalSelect(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAIBridgeShuntCalSelect(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{int32})::int32
+end
+
+function DAQmxSetAIBridgeShuntCalSelect(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAIBridgeShuntCalSelect(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::int32)::int32
+end
+
+function DAQmxResetAIBridgeShuntCalSelect(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAIBridgeShuntCalSelect(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAIBridgeShuntCalShuntCalASrc(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAIBridgeShuntCalShuntCalASrc(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{int32})::int32
+end
+
+function DAQmxSetAIBridgeShuntCalShuntCalASrc(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAIBridgeShuntCalShuntCalASrc(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::int32)::int32
+end
+
+function DAQmxResetAIBridgeShuntCalShuntCalASrc(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAIBridgeShuntCalShuntCalASrc(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAIBridgeShuntCalGainAdjust(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAIBridgeShuntCalGainAdjust(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64})::int32
+end
+
+function DAQmxSetAIBridgeShuntCalGainAdjust(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAIBridgeShuntCalGainAdjust(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::float64)::int32
+end
+
+function DAQmxResetAIBridgeShuntCalGainAdjust(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAIBridgeShuntCalGainAdjust(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAIBridgeShuntCalShuntCalAResistance(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAIBridgeShuntCalShuntCalAResistance(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64})::int32
+end
+
+function DAQmxSetAIBridgeShuntCalShuntCalAResistance(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAIBridgeShuntCalShuntCalAResistance(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::float64)::int32
+end
+
+function DAQmxResetAIBridgeShuntCalShuntCalAResistance(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAIBridgeShuntCalShuntCalAResistance(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAIBridgeShuntCalShuntCalAActualResistance(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAIBridgeShuntCalShuntCalAActualResistance(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64})::int32
+end
+
+function DAQmxSetAIBridgeShuntCalShuntCalAActualResistance(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAIBridgeShuntCalShuntCalAActualResistance(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::float64)::int32
+end
+
+function DAQmxResetAIBridgeShuntCalShuntCalAActualResistance(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAIBridgeShuntCalShuntCalAActualResistance(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAIBridgeShuntCalShuntCalBResistance(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAIBridgeShuntCalShuntCalBResistance(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64})::int32
+end
+
+function DAQmxSetAIBridgeShuntCalShuntCalBResistance(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAIBridgeShuntCalShuntCalBResistance(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::float64)::int32
+end
+
+function DAQmxResetAIBridgeShuntCalShuntCalBResistance(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAIBridgeShuntCalShuntCalBResistance(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAIBridgeShuntCalShuntCalBActualResistance(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAIBridgeShuntCalShuntCalBActualResistance(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64})::int32
+end
+
+function DAQmxSetAIBridgeShuntCalShuntCalBActualResistance(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAIBridgeShuntCalShuntCalBActualResistance(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::float64)::int32
+end
+
+function DAQmxResetAIBridgeShuntCalShuntCalBActualResistance(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAIBridgeShuntCalShuntCalBActualResistance(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAIBridgeBalanceCoarsePot(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAIBridgeBalanceCoarsePot(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{int32})::int32
+end
+
+function DAQmxSetAIBridgeBalanceCoarsePot(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAIBridgeBalanceCoarsePot(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::int32)::int32
+end
+
+function DAQmxResetAIBridgeBalanceCoarsePot(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAIBridgeBalanceCoarsePot(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAIBridgeBalanceFinePot(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAIBridgeBalanceFinePot(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{int32})::int32
+end
+
+function DAQmxSetAIBridgeBalanceFinePot(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAIBridgeBalanceFinePot(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::int32)::int32
+end
+
+function DAQmxResetAIBridgeBalanceFinePot(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAIBridgeBalanceFinePot(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAICurrentShuntLoc(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAICurrentShuntLoc(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{int32})::int32
+end
+
+function DAQmxSetAICurrentShuntLoc(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAICurrentShuntLoc(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::int32)::int32
+end
+
+function DAQmxResetAICurrentShuntLoc(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAICurrentShuntLoc(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAICurrentShuntResistance(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAICurrentShuntResistance(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64})::int32
+end
+
+function DAQmxSetAICurrentShuntResistance(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAICurrentShuntResistance(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::float64)::int32
+end
+
+function DAQmxResetAICurrentShuntResistance(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAICurrentShuntResistance(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAIExcitSense(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAIExcitSense(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{int32})::int32
+end
+
+function DAQmxSetAIExcitSense(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAIExcitSense(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::int32)::int32
+end
+
+function DAQmxResetAIExcitSense(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAIExcitSense(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAIExcitSrc(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAIExcitSrc(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{int32})::int32
+end
+
+function DAQmxSetAIExcitSrc(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAIExcitSrc(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::int32)::int32
+end
+
+function DAQmxResetAIExcitSrc(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAIExcitSrc(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAIExcitVal(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAIExcitVal(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64})::int32
+end
+
+function DAQmxSetAIExcitVal(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAIExcitVal(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::float64)::int32
+end
+
+function DAQmxResetAIExcitVal(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAIExcitVal(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAIExcitUseForScaling(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAIExcitUseForScaling(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{bool32})::int32
+end
+
+function DAQmxSetAIExcitUseForScaling(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAIExcitUseForScaling(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::bool32)::int32
+end
+
+function DAQmxResetAIExcitUseForScaling(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAIExcitUseForScaling(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAIExcitUseMultiplexed(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAIExcitUseMultiplexed(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{bool32})::int32
+end
+
+function DAQmxSetAIExcitUseMultiplexed(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAIExcitUseMultiplexed(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::bool32)::int32
+end
+
+function DAQmxResetAIExcitUseMultiplexed(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAIExcitUseMultiplexed(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAIExcitActualVal(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAIExcitActualVal(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64})::int32
+end
+
+function DAQmxSetAIExcitActualVal(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAIExcitActualVal(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::float64)::int32
+end
+
+function DAQmxResetAIExcitActualVal(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAIExcitActualVal(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAIExcitDCorAC(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAIExcitDCorAC(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{int32})::int32
+end
+
+function DAQmxSetAIExcitDCorAC(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAIExcitDCorAC(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::int32)::int32
+end
+
+function DAQmxResetAIExcitDCorAC(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAIExcitDCorAC(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAIExcitVoltageOrCurrent(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAIExcitVoltageOrCurrent(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{int32})::int32
+end
+
+function DAQmxSetAIExcitVoltageOrCurrent(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAIExcitVoltageOrCurrent(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::int32)::int32
+end
+
+function DAQmxResetAIExcitVoltageOrCurrent(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAIExcitVoltageOrCurrent(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAIExcitIdleOutputBehavior(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAIExcitIdleOutputBehavior(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{int32})::int32
+end
+
+function DAQmxSetAIExcitIdleOutputBehavior(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAIExcitIdleOutputBehavior(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::int32)::int32
+end
+
+function DAQmxResetAIExcitIdleOutputBehavior(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAIExcitIdleOutputBehavior(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAIACExcitFreq(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAIACExcitFreq(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64})::int32
+end
+
+function DAQmxSetAIACExcitFreq(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAIACExcitFreq(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::float64)::int32
+end
+
+function DAQmxResetAIACExcitFreq(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAIACExcitFreq(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAIACExcitSyncEnable(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAIACExcitSyncEnable(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{bool32})::int32
+end
+
+function DAQmxSetAIACExcitSyncEnable(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAIACExcitSyncEnable(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::bool32)::int32
+end
+
+function DAQmxResetAIACExcitSyncEnable(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAIACExcitSyncEnable(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAIACExcitWireMode(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAIACExcitWireMode(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{int32})::int32
+end
+
+function DAQmxSetAIACExcitWireMode(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAIACExcitWireMode(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::int32)::int32
+end
+
+function DAQmxResetAIACExcitWireMode(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAIACExcitWireMode(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAISensorPowerVoltage(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAISensorPowerVoltage(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64})::int32
+end
+
+function DAQmxSetAISensorPowerVoltage(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAISensorPowerVoltage(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::float64)::int32
+end
+
+function DAQmxResetAISensorPowerVoltage(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAISensorPowerVoltage(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAISensorPowerCfg(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAISensorPowerCfg(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{int32})::int32
+end
+
+function DAQmxSetAISensorPowerCfg(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAISensorPowerCfg(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::int32)::int32
+end
+
+function DAQmxResetAISensorPowerCfg(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAISensorPowerCfg(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAISensorPowerType(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAISensorPowerType(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{int32})::int32
+end
+
+function DAQmxSetAISensorPowerType(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAISensorPowerType(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::int32)::int32
+end
+
+function DAQmxResetAISensorPowerType(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAISensorPowerType(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAIOpenThrmcplDetectEnable(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAIOpenThrmcplDetectEnable(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{bool32})::int32
+end
+
+function DAQmxSetAIOpenThrmcplDetectEnable(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAIOpenThrmcplDetectEnable(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::bool32)::int32
+end
+
+function DAQmxResetAIOpenThrmcplDetectEnable(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAIOpenThrmcplDetectEnable(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAIThrmcplLeadOffsetVoltage(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAIThrmcplLeadOffsetVoltage(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64})::int32
+end
+
+function DAQmxSetAIThrmcplLeadOffsetVoltage(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAIThrmcplLeadOffsetVoltage(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::float64)::int32
+end
+
+function DAQmxResetAIThrmcplLeadOffsetVoltage(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAIThrmcplLeadOffsetVoltage(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAIAtten(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAIAtten(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64})::int32
+end
+
+function DAQmxSetAIAtten(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAIAtten(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::float64)::int32
+end
+
+function DAQmxResetAIAtten(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAIAtten(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAIProbeAtten(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAIProbeAtten(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64})::int32
+end
+
+function DAQmxSetAIProbeAtten(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAIProbeAtten(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::float64)::int32
+end
+
+function DAQmxResetAIProbeAtten(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAIProbeAtten(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAILowpassEnable(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAILowpassEnable(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{bool32})::int32
+end
+
+function DAQmxSetAILowpassEnable(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAILowpassEnable(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::bool32)::int32
+end
+
+function DAQmxResetAILowpassEnable(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAILowpassEnable(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAILowpassCutoffFreq(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAILowpassCutoffFreq(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64})::int32
+end
+
+function DAQmxSetAILowpassCutoffFreq(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAILowpassCutoffFreq(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::float64)::int32
+end
+
+function DAQmxResetAILowpassCutoffFreq(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAILowpassCutoffFreq(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAILowpassSwitchCapClkSrc(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAILowpassSwitchCapClkSrc(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{int32})::int32
+end
+
+function DAQmxSetAILowpassSwitchCapClkSrc(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAILowpassSwitchCapClkSrc(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::int32)::int32
+end
+
+function DAQmxResetAILowpassSwitchCapClkSrc(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAILowpassSwitchCapClkSrc(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAILowpassSwitchCapExtClkFreq(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAILowpassSwitchCapExtClkFreq(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64})::int32
+end
+
+function DAQmxSetAILowpassSwitchCapExtClkFreq(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAILowpassSwitchCapExtClkFreq(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::float64)::int32
+end
+
+function DAQmxResetAILowpassSwitchCapExtClkFreq(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAILowpassSwitchCapExtClkFreq(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAILowpassSwitchCapExtClkDiv(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAILowpassSwitchCapExtClkDiv(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{uInt32})::int32
+end
+
+function DAQmxSetAILowpassSwitchCapExtClkDiv(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAILowpassSwitchCapExtClkDiv(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::uInt32)::int32
+end
+
+function DAQmxResetAILowpassSwitchCapExtClkDiv(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAILowpassSwitchCapExtClkDiv(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAILowpassSwitchCapOutClkDiv(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAILowpassSwitchCapOutClkDiv(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{uInt32})::int32
+end
+
+function DAQmxSetAILowpassSwitchCapOutClkDiv(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAILowpassSwitchCapOutClkDiv(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::uInt32)::int32
+end
+
+function DAQmxResetAILowpassSwitchCapOutClkDiv(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAILowpassSwitchCapOutClkDiv(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAIDigFltrEnable(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAIDigFltrEnable(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{bool32})::int32
+end
+
+function DAQmxSetAIDigFltrEnable(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAIDigFltrEnable(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::bool32)::int32
+end
+
+function DAQmxResetAIDigFltrEnable(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAIDigFltrEnable(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAIDigFltrType(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAIDigFltrType(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{int32})::int32
+end
+
+function DAQmxSetAIDigFltrType(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAIDigFltrType(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::int32)::int32
+end
+
+function DAQmxResetAIDigFltrType(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAIDigFltrType(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAIDigFltrResponse(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAIDigFltrResponse(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{int32})::int32
+end
+
+function DAQmxSetAIDigFltrResponse(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAIDigFltrResponse(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::int32)::int32
+end
+
+function DAQmxResetAIDigFltrResponse(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAIDigFltrResponse(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAIDigFltrOrder(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAIDigFltrOrder(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{uInt32})::int32
+end
+
+function DAQmxSetAIDigFltrOrder(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAIDigFltrOrder(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::uInt32)::int32
+end
+
+function DAQmxResetAIDigFltrOrder(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAIDigFltrOrder(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAIDigFltrLowpassCutoffFreq(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAIDigFltrLowpassCutoffFreq(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64})::int32
+end
+
+function DAQmxSetAIDigFltrLowpassCutoffFreq(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAIDigFltrLowpassCutoffFreq(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::float64)::int32
+end
+
+function DAQmxResetAIDigFltrLowpassCutoffFreq(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAIDigFltrLowpassCutoffFreq(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAIDigFltrHighpassCutoffFreq(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAIDigFltrHighpassCutoffFreq(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64})::int32
+end
+
+function DAQmxSetAIDigFltrHighpassCutoffFreq(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAIDigFltrHighpassCutoffFreq(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::float64)::int32
+end
+
+function DAQmxResetAIDigFltrHighpassCutoffFreq(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAIDigFltrHighpassCutoffFreq(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAIDigFltrBandpassCenterFreq(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAIDigFltrBandpassCenterFreq(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64})::int32
+end
+
+function DAQmxSetAIDigFltrBandpassCenterFreq(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAIDigFltrBandpassCenterFreq(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::float64)::int32
+end
+
+function DAQmxResetAIDigFltrBandpassCenterFreq(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAIDigFltrBandpassCenterFreq(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAIDigFltrBandpassWidth(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAIDigFltrBandpassWidth(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64})::int32
+end
+
+function DAQmxSetAIDigFltrBandpassWidth(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAIDigFltrBandpassWidth(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::float64)::int32
+end
+
+function DAQmxResetAIDigFltrBandpassWidth(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAIDigFltrBandpassWidth(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAIDigFltrNotchCenterFreq(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAIDigFltrNotchCenterFreq(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64})::int32
+end
+
+function DAQmxSetAIDigFltrNotchCenterFreq(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAIDigFltrNotchCenterFreq(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::float64)::int32
+end
+
+function DAQmxResetAIDigFltrNotchCenterFreq(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAIDigFltrNotchCenterFreq(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAIDigFltrNotchWidth(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAIDigFltrNotchWidth(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64})::int32
+end
+
+function DAQmxSetAIDigFltrNotchWidth(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAIDigFltrNotchWidth(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::float64)::int32
+end
+
+function DAQmxResetAIDigFltrNotchWidth(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAIDigFltrNotchWidth(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAIDigFltrCoeff(taskHandle, channel, data, arraySizeInElements)
+    @ccall libnidaq.DAQmxGetAIDigFltrCoeff(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64}, arraySizeInElements::uInt32)::int32
+end
+
+function DAQmxSetAIDigFltrCoeff(taskHandle, channel, data, arraySizeInElements)
+    @ccall libnidaq.DAQmxSetAIDigFltrCoeff(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64}, arraySizeInElements::uInt32)::int32
+end
+
+function DAQmxResetAIDigFltrCoeff(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAIDigFltrCoeff(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAIFilterEnable(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAIFilterEnable(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{bool32})::int32
+end
+
+function DAQmxSetAIFilterEnable(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAIFilterEnable(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::bool32)::int32
+end
+
+function DAQmxResetAIFilterEnable(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAIFilterEnable(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAIFilterFreq(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAIFilterFreq(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64})::int32
+end
+
+function DAQmxSetAIFilterFreq(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAIFilterFreq(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::float64)::int32
+end
+
+function DAQmxResetAIFilterFreq(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAIFilterFreq(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAIFilterResponse(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAIFilterResponse(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{int32})::int32
+end
+
+function DAQmxSetAIFilterResponse(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAIFilterResponse(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::int32)::int32
+end
+
+function DAQmxResetAIFilterResponse(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAIFilterResponse(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAIFilterOrder(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAIFilterOrder(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{uInt32})::int32
+end
+
+function DAQmxSetAIFilterOrder(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAIFilterOrder(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::uInt32)::int32
+end
+
+function DAQmxResetAIFilterOrder(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAIFilterOrder(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAIFilterDelay(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAIFilterDelay(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64})::int32
+end
+
+function DAQmxGetAIFilterDelayUnits(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAIFilterDelayUnits(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{int32})::int32
+end
+
+function DAQmxSetAIFilterDelayUnits(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAIFilterDelayUnits(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::int32)::int32
+end
+
+function DAQmxResetAIFilterDelayUnits(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAIFilterDelayUnits(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAIRemoveFilterDelay(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAIRemoveFilterDelay(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{bool32})::int32
+end
+
+function DAQmxSetAIRemoveFilterDelay(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAIRemoveFilterDelay(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::bool32)::int32
+end
+
+function DAQmxResetAIRemoveFilterDelay(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAIRemoveFilterDelay(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAIFilterDelayAdjustment(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAIFilterDelayAdjustment(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64})::int32
+end
+
+function DAQmxSetAIFilterDelayAdjustment(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAIFilterDelayAdjustment(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::float64)::int32
+end
+
+function DAQmxResetAIFilterDelayAdjustment(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAIFilterDelayAdjustment(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAIAnalogPathDelay(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAIAnalogPathDelay(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64})::int32
+end
+
+function DAQmxGetAIAnalogPathDelayUnits(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAIAnalogPathDelayUnits(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{int32})::int32
+end
+
+function DAQmxSetAIAnalogPathDelayUnits(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAIAnalogPathDelayUnits(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::int32)::int32
+end
+
+function DAQmxResetAIAnalogPathDelayUnits(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAIAnalogPathDelayUnits(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAIRemoveAnalogPathDelay(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAIRemoveAnalogPathDelay(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{bool32})::int32
+end
+
+function DAQmxSetAIRemoveAnalogPathDelay(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAIRemoveAnalogPathDelay(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::bool32)::int32
+end
+
+function DAQmxResetAIRemoveAnalogPathDelay(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAIRemoveAnalogPathDelay(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAIAveragingWinSize(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAIAveragingWinSize(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{uInt32})::int32
+end
+
+function DAQmxSetAIAveragingWinSize(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAIAveragingWinSize(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::uInt32)::int32
+end
+
+function DAQmxResetAIAveragingWinSize(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAIAveragingWinSize(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAIResolutionUnits(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAIResolutionUnits(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{int32})::int32
+end
+
+function DAQmxGetAIResolution(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAIResolution(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64})::int32
+end
+
+function DAQmxGetAIRawSampSize(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAIRawSampSize(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{uInt32})::int32
+end
+
+function DAQmxGetAIRawSampJustification(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAIRawSampJustification(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{int32})::int32
+end
+
+function DAQmxGetAIADCTimingMode(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAIADCTimingMode(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{int32})::int32
+end
+
+function DAQmxSetAIADCTimingMode(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAIADCTimingMode(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::int32)::int32
+end
+
+function DAQmxResetAIADCTimingMode(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAIADCTimingMode(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAIADCCustomTimingMode(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAIADCCustomTimingMode(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{uInt32})::int32
+end
+
+function DAQmxSetAIADCCustomTimingMode(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAIADCCustomTimingMode(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::uInt32)::int32
+end
+
+function DAQmxResetAIADCCustomTimingMode(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAIADCCustomTimingMode(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAIDitherEnable(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAIDitherEnable(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{bool32})::int32
+end
+
+function DAQmxSetAIDitherEnable(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAIDitherEnable(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::bool32)::int32
+end
+
+function DAQmxResetAIDitherEnable(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAIDitherEnable(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAIChanCalHasValidCalInfo(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAIChanCalHasValidCalInfo(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{bool32})::int32
+end
+
+function DAQmxGetAIChanCalEnableCal(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAIChanCalEnableCal(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{bool32})::int32
+end
+
+function DAQmxSetAIChanCalEnableCal(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAIChanCalEnableCal(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::bool32)::int32
+end
+
+function DAQmxResetAIChanCalEnableCal(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAIChanCalEnableCal(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAIChanCalApplyCalIfExp(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAIChanCalApplyCalIfExp(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{bool32})::int32
+end
+
+function DAQmxSetAIChanCalApplyCalIfExp(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAIChanCalApplyCalIfExp(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::bool32)::int32
+end
+
+function DAQmxResetAIChanCalApplyCalIfExp(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAIChanCalApplyCalIfExp(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAIChanCalScaleType(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAIChanCalScaleType(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{int32})::int32
+end
+
+function DAQmxSetAIChanCalScaleType(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAIChanCalScaleType(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::int32)::int32
+end
+
+function DAQmxResetAIChanCalScaleType(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAIChanCalScaleType(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAIChanCalTablePreScaledVals(taskHandle, channel, data, arraySizeInElements)
+    @ccall libnidaq.DAQmxGetAIChanCalTablePreScaledVals(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64}, arraySizeInElements::uInt32)::int32
+end
+
+function DAQmxSetAIChanCalTablePreScaledVals(taskHandle, channel, data, arraySizeInElements)
+    @ccall libnidaq.DAQmxSetAIChanCalTablePreScaledVals(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64}, arraySizeInElements::uInt32)::int32
+end
+
+function DAQmxResetAIChanCalTablePreScaledVals(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAIChanCalTablePreScaledVals(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAIChanCalTableScaledVals(taskHandle, channel, data, arraySizeInElements)
+    @ccall libnidaq.DAQmxGetAIChanCalTableScaledVals(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64}, arraySizeInElements::uInt32)::int32
+end
+
+function DAQmxSetAIChanCalTableScaledVals(taskHandle, channel, data, arraySizeInElements)
+    @ccall libnidaq.DAQmxSetAIChanCalTableScaledVals(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64}, arraySizeInElements::uInt32)::int32
+end
+
+function DAQmxResetAIChanCalTableScaledVals(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAIChanCalTableScaledVals(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAIChanCalPolyForwardCoeff(taskHandle, channel, data, arraySizeInElements)
+    @ccall libnidaq.DAQmxGetAIChanCalPolyForwardCoeff(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64}, arraySizeInElements::uInt32)::int32
+end
+
+function DAQmxSetAIChanCalPolyForwardCoeff(taskHandle, channel, data, arraySizeInElements)
+    @ccall libnidaq.DAQmxSetAIChanCalPolyForwardCoeff(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64}, arraySizeInElements::uInt32)::int32
+end
+
+function DAQmxResetAIChanCalPolyForwardCoeff(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAIChanCalPolyForwardCoeff(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAIChanCalPolyReverseCoeff(taskHandle, channel, data, arraySizeInElements)
+    @ccall libnidaq.DAQmxGetAIChanCalPolyReverseCoeff(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64}, arraySizeInElements::uInt32)::int32
+end
+
+function DAQmxSetAIChanCalPolyReverseCoeff(taskHandle, channel, data, arraySizeInElements)
+    @ccall libnidaq.DAQmxSetAIChanCalPolyReverseCoeff(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64}, arraySizeInElements::uInt32)::int32
+end
+
+function DAQmxResetAIChanCalPolyReverseCoeff(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAIChanCalPolyReverseCoeff(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAIChanCalOperatorName(taskHandle, channel, data, bufferSize)
+    @ccall libnidaq.DAQmxGetAIChanCalOperatorName(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{Cchar}, bufferSize::uInt32)::int32
+end
+
+function DAQmxSetAIChanCalOperatorName(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAIChanCalOperatorName(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{Cchar})::int32
+end
+
+function DAQmxResetAIChanCalOperatorName(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAIChanCalOperatorName(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAIChanCalDesc(taskHandle, channel, data, bufferSize)
+    @ccall libnidaq.DAQmxGetAIChanCalDesc(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{Cchar}, bufferSize::uInt32)::int32
+end
+
+function DAQmxSetAIChanCalDesc(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAIChanCalDesc(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{Cchar})::int32
+end
+
+function DAQmxResetAIChanCalDesc(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAIChanCalDesc(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAIChanCalVerifRefVals(taskHandle, channel, data, arraySizeInElements)
+    @ccall libnidaq.DAQmxGetAIChanCalVerifRefVals(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64}, arraySizeInElements::uInt32)::int32
+end
+
+function DAQmxSetAIChanCalVerifRefVals(taskHandle, channel, data, arraySizeInElements)
+    @ccall libnidaq.DAQmxSetAIChanCalVerifRefVals(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64}, arraySizeInElements::uInt32)::int32
+end
+
+function DAQmxResetAIChanCalVerifRefVals(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAIChanCalVerifRefVals(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAIChanCalVerifAcqVals(taskHandle, channel, data, arraySizeInElements)
+    @ccall libnidaq.DAQmxGetAIChanCalVerifAcqVals(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64}, arraySizeInElements::uInt32)::int32
+end
+
+function DAQmxSetAIChanCalVerifAcqVals(taskHandle, channel, data, arraySizeInElements)
+    @ccall libnidaq.DAQmxSetAIChanCalVerifAcqVals(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64}, arraySizeInElements::uInt32)::int32
+end
+
+function DAQmxResetAIChanCalVerifAcqVals(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAIChanCalVerifAcqVals(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAIRngHigh(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAIRngHigh(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64})::int32
+end
+
+function DAQmxSetAIRngHigh(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAIRngHigh(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::float64)::int32
+end
+
+function DAQmxResetAIRngHigh(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAIRngHigh(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAIRngLow(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAIRngLow(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64})::int32
+end
+
+function DAQmxSetAIRngLow(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAIRngLow(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::float64)::int32
+end
+
+function DAQmxResetAIRngLow(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAIRngLow(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAIDCOffset(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAIDCOffset(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64})::int32
+end
+
+function DAQmxSetAIDCOffset(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAIDCOffset(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::float64)::int32
+end
+
+function DAQmxResetAIDCOffset(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAIDCOffset(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAIGain(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAIGain(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64})::int32
+end
+
+function DAQmxSetAIGain(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAIGain(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::float64)::int32
+end
+
+function DAQmxResetAIGain(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAIGain(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAISampAndHoldEnable(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAISampAndHoldEnable(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{bool32})::int32
+end
+
+function DAQmxSetAISampAndHoldEnable(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAISampAndHoldEnable(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::bool32)::int32
+end
+
+function DAQmxResetAISampAndHoldEnable(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAISampAndHoldEnable(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAIAutoZeroMode(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAIAutoZeroMode(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{int32})::int32
+end
+
+function DAQmxSetAIAutoZeroMode(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAIAutoZeroMode(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::int32)::int32
+end
+
+function DAQmxResetAIAutoZeroMode(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAIAutoZeroMode(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAIChopEnable(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAIChopEnable(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{bool32})::int32
+end
+
+function DAQmxSetAIChopEnable(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAIChopEnable(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::bool32)::int32
+end
+
+function DAQmxResetAIChopEnable(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAIChopEnable(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAIDataXferMaxRate(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAIDataXferMaxRate(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64})::int32
+end
+
+function DAQmxSetAIDataXferMaxRate(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAIDataXferMaxRate(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::float64)::int32
+end
+
+function DAQmxResetAIDataXferMaxRate(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAIDataXferMaxRate(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAIDataXferMech(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAIDataXferMech(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{int32})::int32
+end
+
+function DAQmxSetAIDataXferMech(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAIDataXferMech(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::int32)::int32
+end
+
+function DAQmxResetAIDataXferMech(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAIDataXferMech(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAIDataXferReqCond(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAIDataXferReqCond(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{int32})::int32
+end
+
+function DAQmxSetAIDataXferReqCond(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAIDataXferReqCond(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::int32)::int32
+end
+
+function DAQmxResetAIDataXferReqCond(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAIDataXferReqCond(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAIDataXferCustomThreshold(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAIDataXferCustomThreshold(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{uInt32})::int32
+end
+
+function DAQmxSetAIDataXferCustomThreshold(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAIDataXferCustomThreshold(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::uInt32)::int32
+end
+
+function DAQmxResetAIDataXferCustomThreshold(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAIDataXferCustomThreshold(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAIUsbXferReqSize(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAIUsbXferReqSize(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{uInt32})::int32
+end
+
+function DAQmxSetAIUsbXferReqSize(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAIUsbXferReqSize(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::uInt32)::int32
+end
+
+function DAQmxResetAIUsbXferReqSize(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAIUsbXferReqSize(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAIUsbXferReqCount(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAIUsbXferReqCount(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{uInt32})::int32
+end
+
+function DAQmxSetAIUsbXferReqCount(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAIUsbXferReqCount(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::uInt32)::int32
+end
+
+function DAQmxResetAIUsbXferReqCount(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAIUsbXferReqCount(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAIMemMapEnable(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAIMemMapEnable(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{bool32})::int32
+end
+
+function DAQmxSetAIMemMapEnable(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAIMemMapEnable(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::bool32)::int32
+end
+
+function DAQmxResetAIMemMapEnable(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAIMemMapEnable(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAIRawDataCompressionType(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAIRawDataCompressionType(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{int32})::int32
+end
+
+function DAQmxSetAIRawDataCompressionType(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAIRawDataCompressionType(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::int32)::int32
+end
+
+function DAQmxResetAIRawDataCompressionType(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAIRawDataCompressionType(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAILossyLSBRemovalCompressedSampSize(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAILossyLSBRemovalCompressedSampSize(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{uInt32})::int32
+end
+
+function DAQmxSetAILossyLSBRemovalCompressedSampSize(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAILossyLSBRemovalCompressedSampSize(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::uInt32)::int32
+end
+
+function DAQmxResetAILossyLSBRemovalCompressedSampSize(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAILossyLSBRemovalCompressedSampSize(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAIDevScalingCoeff(taskHandle, channel, data, arraySizeInElements)
+    @ccall libnidaq.DAQmxGetAIDevScalingCoeff(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64}, arraySizeInElements::uInt32)::int32
+end
+
+function DAQmxGetAIEnhancedAliasRejectionEnable(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAIEnhancedAliasRejectionEnable(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{bool32})::int32
+end
+
+function DAQmxSetAIEnhancedAliasRejectionEnable(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAIEnhancedAliasRejectionEnable(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::bool32)::int32
+end
+
+function DAQmxResetAIEnhancedAliasRejectionEnable(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAIEnhancedAliasRejectionEnable(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAIOpenChanDetectEnable(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAIOpenChanDetectEnable(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{bool32})::int32
+end
+
+function DAQmxSetAIOpenChanDetectEnable(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAIOpenChanDetectEnable(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::bool32)::int32
+end
+
+function DAQmxResetAIOpenChanDetectEnable(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAIOpenChanDetectEnable(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAIInputLimitsFaultDetectUpperLimit(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAIInputLimitsFaultDetectUpperLimit(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64})::int32
+end
+
+function DAQmxSetAIInputLimitsFaultDetectUpperLimit(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAIInputLimitsFaultDetectUpperLimit(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::float64)::int32
+end
+
+function DAQmxResetAIInputLimitsFaultDetectUpperLimit(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAIInputLimitsFaultDetectUpperLimit(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAIInputLimitsFaultDetectLowerLimit(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAIInputLimitsFaultDetectLowerLimit(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64})::int32
+end
+
+function DAQmxSetAIInputLimitsFaultDetectLowerLimit(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAIInputLimitsFaultDetectLowerLimit(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::float64)::int32
+end
+
+function DAQmxResetAIInputLimitsFaultDetectLowerLimit(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAIInputLimitsFaultDetectLowerLimit(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAIInputLimitsFaultDetectEnable(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAIInputLimitsFaultDetectEnable(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{bool32})::int32
+end
+
+function DAQmxSetAIInputLimitsFaultDetectEnable(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAIInputLimitsFaultDetectEnable(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::bool32)::int32
+end
+
+function DAQmxResetAIInputLimitsFaultDetectEnable(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAIInputLimitsFaultDetectEnable(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAIPowerSupplyFaultDetectEnable(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAIPowerSupplyFaultDetectEnable(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{bool32})::int32
+end
+
+function DAQmxSetAIPowerSupplyFaultDetectEnable(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAIPowerSupplyFaultDetectEnable(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::bool32)::int32
+end
+
+function DAQmxResetAIPowerSupplyFaultDetectEnable(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAIPowerSupplyFaultDetectEnable(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAIOvercurrentDetectEnable(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAIOvercurrentDetectEnable(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{bool32})::int32
+end
+
+function DAQmxSetAIOvercurrentDetectEnable(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAIOvercurrentDetectEnable(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::bool32)::int32
+end
+
+function DAQmxResetAIOvercurrentDetectEnable(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAIOvercurrentDetectEnable(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAOMax(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAOMax(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64})::int32
+end
+
+function DAQmxSetAOMax(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAOMax(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::float64)::int32
+end
+
+function DAQmxResetAOMax(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAOMax(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAOMin(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAOMin(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64})::int32
+end
+
+function DAQmxSetAOMin(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAOMin(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::float64)::int32
+end
+
+function DAQmxResetAOMin(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAOMin(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAOCustomScaleName(taskHandle, channel, data, bufferSize)
+    @ccall libnidaq.DAQmxGetAOCustomScaleName(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{Cchar}, bufferSize::uInt32)::int32
+end
+
+function DAQmxSetAOCustomScaleName(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAOCustomScaleName(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{Cchar})::int32
+end
+
+function DAQmxResetAOCustomScaleName(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAOCustomScaleName(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAOOutputType(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAOOutputType(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{int32})::int32
+end
+
+function DAQmxGetAOVoltageUnits(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAOVoltageUnits(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{int32})::int32
+end
+
+function DAQmxSetAOVoltageUnits(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAOVoltageUnits(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::int32)::int32
+end
+
+function DAQmxResetAOVoltageUnits(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAOVoltageUnits(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAOVoltageCurrentLimit(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAOVoltageCurrentLimit(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64})::int32
+end
+
+function DAQmxSetAOVoltageCurrentLimit(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAOVoltageCurrentLimit(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::float64)::int32
+end
+
+function DAQmxResetAOVoltageCurrentLimit(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAOVoltageCurrentLimit(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAOCurrentUnits(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAOCurrentUnits(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{int32})::int32
+end
+
+function DAQmxSetAOCurrentUnits(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAOCurrentUnits(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::int32)::int32
+end
+
+function DAQmxResetAOCurrentUnits(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAOCurrentUnits(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAOFuncGenType(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAOFuncGenType(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{int32})::int32
+end
+
+function DAQmxSetAOFuncGenType(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAOFuncGenType(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::int32)::int32
+end
+
+function DAQmxResetAOFuncGenType(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAOFuncGenType(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAOFuncGenFreq(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAOFuncGenFreq(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64})::int32
+end
+
+function DAQmxSetAOFuncGenFreq(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAOFuncGenFreq(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::float64)::int32
+end
+
+function DAQmxResetAOFuncGenFreq(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAOFuncGenFreq(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAOFuncGenAmplitude(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAOFuncGenAmplitude(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64})::int32
+end
+
+function DAQmxSetAOFuncGenAmplitude(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAOFuncGenAmplitude(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::float64)::int32
+end
+
+function DAQmxResetAOFuncGenAmplitude(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAOFuncGenAmplitude(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAOFuncGenOffset(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAOFuncGenOffset(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64})::int32
+end
+
+function DAQmxSetAOFuncGenOffset(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAOFuncGenOffset(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::float64)::int32
+end
+
+function DAQmxResetAOFuncGenOffset(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAOFuncGenOffset(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAOFuncGenStartPhase(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAOFuncGenStartPhase(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64})::int32
+end
+
+function DAQmxSetAOFuncGenStartPhase(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAOFuncGenStartPhase(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::float64)::int32
+end
+
+function DAQmxResetAOFuncGenStartPhase(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAOFuncGenStartPhase(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAOFuncGenSquareDutyCycle(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAOFuncGenSquareDutyCycle(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64})::int32
+end
+
+function DAQmxSetAOFuncGenSquareDutyCycle(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAOFuncGenSquareDutyCycle(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::float64)::int32
+end
+
+function DAQmxResetAOFuncGenSquareDutyCycle(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAOFuncGenSquareDutyCycle(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAOFuncGenModulationType(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAOFuncGenModulationType(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{int32})::int32
+end
+
+function DAQmxSetAOFuncGenModulationType(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAOFuncGenModulationType(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::int32)::int32
+end
+
+function DAQmxResetAOFuncGenModulationType(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAOFuncGenModulationType(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAOFuncGenFMDeviation(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAOFuncGenFMDeviation(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64})::int32
+end
+
+function DAQmxSetAOFuncGenFMDeviation(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAOFuncGenFMDeviation(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::float64)::int32
+end
+
+function DAQmxResetAOFuncGenFMDeviation(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAOFuncGenFMDeviation(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAOOutputImpedance(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAOOutputImpedance(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64})::int32
+end
+
+function DAQmxSetAOOutputImpedance(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAOOutputImpedance(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::float64)::int32
+end
+
+function DAQmxResetAOOutputImpedance(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAOOutputImpedance(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAOLoadImpedance(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAOLoadImpedance(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64})::int32
+end
+
+function DAQmxSetAOLoadImpedance(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAOLoadImpedance(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::float64)::int32
+end
+
+function DAQmxResetAOLoadImpedance(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAOLoadImpedance(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAOIdleOutputBehavior(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAOIdleOutputBehavior(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{int32})::int32
+end
+
+function DAQmxSetAOIdleOutputBehavior(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAOIdleOutputBehavior(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::int32)::int32
+end
+
+function DAQmxResetAOIdleOutputBehavior(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAOIdleOutputBehavior(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAOTermCfg(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAOTermCfg(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{int32})::int32
+end
+
+function DAQmxSetAOTermCfg(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAOTermCfg(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::int32)::int32
+end
+
+function DAQmxResetAOTermCfg(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAOTermCfg(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAOCommonModeOffset(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAOCommonModeOffset(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64})::int32
+end
+
+function DAQmxSetAOCommonModeOffset(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAOCommonModeOffset(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::float64)::int32
+end
+
+function DAQmxResetAOCommonModeOffset(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAOCommonModeOffset(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAOResolutionUnits(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAOResolutionUnits(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{int32})::int32
+end
+
+function DAQmxSetAOResolutionUnits(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAOResolutionUnits(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::int32)::int32
+end
+
+function DAQmxResetAOResolutionUnits(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAOResolutionUnits(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAOResolution(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAOResolution(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64})::int32
+end
+
+function DAQmxGetAODACRngHigh(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAODACRngHigh(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64})::int32
+end
+
+function DAQmxSetAODACRngHigh(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAODACRngHigh(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::float64)::int32
+end
+
+function DAQmxResetAODACRngHigh(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAODACRngHigh(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAODACRngLow(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAODACRngLow(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64})::int32
+end
+
+function DAQmxSetAODACRngLow(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAODACRngLow(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::float64)::int32
+end
+
+function DAQmxResetAODACRngLow(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAODACRngLow(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAODACRefConnToGnd(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAODACRefConnToGnd(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{bool32})::int32
+end
+
+function DAQmxSetAODACRefConnToGnd(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAODACRefConnToGnd(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::bool32)::int32
+end
+
+function DAQmxResetAODACRefConnToGnd(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAODACRefConnToGnd(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAODACRefAllowConnToGnd(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAODACRefAllowConnToGnd(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{bool32})::int32
+end
+
+function DAQmxSetAODACRefAllowConnToGnd(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAODACRefAllowConnToGnd(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::bool32)::int32
+end
+
+function DAQmxResetAODACRefAllowConnToGnd(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAODACRefAllowConnToGnd(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAODACRefSrc(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAODACRefSrc(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{int32})::int32
+end
+
+function DAQmxSetAODACRefSrc(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAODACRefSrc(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::int32)::int32
+end
+
+function DAQmxResetAODACRefSrc(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAODACRefSrc(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAODACRefExtSrc(taskHandle, channel, data, bufferSize)
+    @ccall libnidaq.DAQmxGetAODACRefExtSrc(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{Cchar}, bufferSize::uInt32)::int32
+end
+
+function DAQmxSetAODACRefExtSrc(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAODACRefExtSrc(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{Cchar})::int32
+end
+
+function DAQmxResetAODACRefExtSrc(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAODACRefExtSrc(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAODACRefVal(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAODACRefVal(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64})::int32
+end
+
+function DAQmxSetAODACRefVal(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAODACRefVal(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::float64)::int32
+end
+
+function DAQmxResetAODACRefVal(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAODACRefVal(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAODACOffsetSrc(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAODACOffsetSrc(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{int32})::int32
+end
+
+function DAQmxSetAODACOffsetSrc(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAODACOffsetSrc(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::int32)::int32
+end
+
+function DAQmxResetAODACOffsetSrc(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAODACOffsetSrc(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAODACOffsetExtSrc(taskHandle, channel, data, bufferSize)
+    @ccall libnidaq.DAQmxGetAODACOffsetExtSrc(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{Cchar}, bufferSize::uInt32)::int32
+end
+
+function DAQmxSetAODACOffsetExtSrc(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAODACOffsetExtSrc(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{Cchar})::int32
+end
+
+function DAQmxResetAODACOffsetExtSrc(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAODACOffsetExtSrc(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAODACOffsetVal(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAODACOffsetVal(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64})::int32
+end
+
+function DAQmxSetAODACOffsetVal(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAODACOffsetVal(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::float64)::int32
+end
+
+function DAQmxResetAODACOffsetVal(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAODACOffsetVal(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAOReglitchEnable(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAOReglitchEnable(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{bool32})::int32
+end
+
+function DAQmxSetAOReglitchEnable(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAOReglitchEnable(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::bool32)::int32
+end
+
+function DAQmxResetAOReglitchEnable(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAOReglitchEnable(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAOFilterDelay(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAOFilterDelay(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64})::int32
+end
+
+function DAQmxSetAOFilterDelay(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAOFilterDelay(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::float64)::int32
+end
+
+function DAQmxResetAOFilterDelay(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAOFilterDelay(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAOFilterDelayUnits(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAOFilterDelayUnits(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{int32})::int32
+end
+
+function DAQmxSetAOFilterDelayUnits(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAOFilterDelayUnits(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::int32)::int32
+end
+
+function DAQmxResetAOFilterDelayUnits(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAOFilterDelayUnits(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAOFilterDelayAdjustment(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAOFilterDelayAdjustment(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64})::int32
+end
+
+function DAQmxSetAOFilterDelayAdjustment(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAOFilterDelayAdjustment(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::float64)::int32
+end
+
+function DAQmxResetAOFilterDelayAdjustment(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAOFilterDelayAdjustment(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAOGain(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAOGain(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64})::int32
+end
+
+function DAQmxSetAOGain(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAOGain(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::float64)::int32
+end
+
+function DAQmxResetAOGain(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAOGain(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAOUseOnlyOnBrdMem(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAOUseOnlyOnBrdMem(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{bool32})::int32
+end
+
+function DAQmxSetAOUseOnlyOnBrdMem(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAOUseOnlyOnBrdMem(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::bool32)::int32
+end
+
+function DAQmxResetAOUseOnlyOnBrdMem(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAOUseOnlyOnBrdMem(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAODataXferMech(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAODataXferMech(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{int32})::int32
+end
+
+function DAQmxSetAODataXferMech(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAODataXferMech(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::int32)::int32
+end
+
+function DAQmxResetAODataXferMech(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAODataXferMech(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAODataXferReqCond(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAODataXferReqCond(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{int32})::int32
+end
+
+function DAQmxSetAODataXferReqCond(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAODataXferReqCond(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::int32)::int32
+end
+
+function DAQmxResetAODataXferReqCond(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAODataXferReqCond(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAOUsbXferReqSize(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAOUsbXferReqSize(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{uInt32})::int32
+end
+
+function DAQmxSetAOUsbXferReqSize(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAOUsbXferReqSize(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::uInt32)::int32
+end
+
+function DAQmxResetAOUsbXferReqSize(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAOUsbXferReqSize(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAOUsbXferReqCount(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAOUsbXferReqCount(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{uInt32})::int32
+end
+
+function DAQmxSetAOUsbXferReqCount(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAOUsbXferReqCount(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::uInt32)::int32
+end
+
+function DAQmxResetAOUsbXferReqCount(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAOUsbXferReqCount(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAOMemMapEnable(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAOMemMapEnable(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{bool32})::int32
+end
+
+function DAQmxSetAOMemMapEnable(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAOMemMapEnable(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::bool32)::int32
+end
+
+function DAQmxResetAOMemMapEnable(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAOMemMapEnable(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetAODevScalingCoeff(taskHandle, channel, data, arraySizeInElements)
+    @ccall libnidaq.DAQmxGetAODevScalingCoeff(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64}, arraySizeInElements::uInt32)::int32
+end
+
+function DAQmxGetAOEnhancedImageRejectionEnable(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetAOEnhancedImageRejectionEnable(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{bool32})::int32
+end
+
+function DAQmxSetAOEnhancedImageRejectionEnable(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetAOEnhancedImageRejectionEnable(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::bool32)::int32
+end
+
+function DAQmxResetAOEnhancedImageRejectionEnable(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetAOEnhancedImageRejectionEnable(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetDIInvertLines(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetDIInvertLines(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{bool32})::int32
+end
+
+function DAQmxSetDIInvertLines(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetDIInvertLines(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::bool32)::int32
+end
+
+function DAQmxResetDIInvertLines(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetDIInvertLines(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetDINumLines(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetDINumLines(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{uInt32})::int32
+end
+
+function DAQmxGetDIDigFltrEnable(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetDIDigFltrEnable(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{bool32})::int32
+end
+
+function DAQmxSetDIDigFltrEnable(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetDIDigFltrEnable(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::bool32)::int32
+end
+
+function DAQmxResetDIDigFltrEnable(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetDIDigFltrEnable(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetDIDigFltrMinPulseWidth(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetDIDigFltrMinPulseWidth(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64})::int32
+end
+
+function DAQmxSetDIDigFltrMinPulseWidth(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetDIDigFltrMinPulseWidth(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::float64)::int32
+end
+
+function DAQmxResetDIDigFltrMinPulseWidth(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetDIDigFltrMinPulseWidth(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetDIDigFltrEnableBusMode(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetDIDigFltrEnableBusMode(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{bool32})::int32
+end
+
+function DAQmxSetDIDigFltrEnableBusMode(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetDIDigFltrEnableBusMode(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::bool32)::int32
+end
+
+function DAQmxResetDIDigFltrEnableBusMode(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetDIDigFltrEnableBusMode(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetDIDigFltrTimebaseSrc(taskHandle, channel, data, bufferSize)
+    @ccall libnidaq.DAQmxGetDIDigFltrTimebaseSrc(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{Cchar}, bufferSize::uInt32)::int32
+end
+
+function DAQmxSetDIDigFltrTimebaseSrc(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetDIDigFltrTimebaseSrc(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{Cchar})::int32
+end
+
+function DAQmxResetDIDigFltrTimebaseSrc(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetDIDigFltrTimebaseSrc(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetDIDigFltrTimebaseRate(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetDIDigFltrTimebaseRate(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64})::int32
+end
+
+function DAQmxSetDIDigFltrTimebaseRate(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetDIDigFltrTimebaseRate(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::float64)::int32
+end
+
+function DAQmxResetDIDigFltrTimebaseRate(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetDIDigFltrTimebaseRate(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetDIDigSyncEnable(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetDIDigSyncEnable(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{bool32})::int32
+end
+
+function DAQmxSetDIDigSyncEnable(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetDIDigSyncEnable(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::bool32)::int32
+end
+
+function DAQmxResetDIDigSyncEnable(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetDIDigSyncEnable(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetDITristate(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetDITristate(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{bool32})::int32
+end
+
+function DAQmxSetDITristate(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetDITristate(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::bool32)::int32
+end
+
+function DAQmxResetDITristate(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetDITristate(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetDILogicFamily(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetDILogicFamily(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{int32})::int32
+end
+
+function DAQmxSetDILogicFamily(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetDILogicFamily(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::int32)::int32
+end
+
+function DAQmxResetDILogicFamily(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetDILogicFamily(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetDIDataXferMech(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetDIDataXferMech(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{int32})::int32
+end
+
+function DAQmxSetDIDataXferMech(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetDIDataXferMech(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::int32)::int32
+end
+
+function DAQmxResetDIDataXferMech(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetDIDataXferMech(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetDIDataXferReqCond(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetDIDataXferReqCond(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{int32})::int32
+end
+
+function DAQmxSetDIDataXferReqCond(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetDIDataXferReqCond(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::int32)::int32
+end
+
+function DAQmxResetDIDataXferReqCond(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetDIDataXferReqCond(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetDIUsbXferReqSize(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetDIUsbXferReqSize(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{uInt32})::int32
+end
+
+function DAQmxSetDIUsbXferReqSize(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetDIUsbXferReqSize(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::uInt32)::int32
+end
+
+function DAQmxResetDIUsbXferReqSize(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetDIUsbXferReqSize(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetDIUsbXferReqCount(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetDIUsbXferReqCount(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{uInt32})::int32
+end
+
+function DAQmxSetDIUsbXferReqCount(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetDIUsbXferReqCount(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::uInt32)::int32
+end
+
+function DAQmxResetDIUsbXferReqCount(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetDIUsbXferReqCount(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetDIMemMapEnable(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetDIMemMapEnable(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{bool32})::int32
+end
+
+function DAQmxSetDIMemMapEnable(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetDIMemMapEnable(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::bool32)::int32
+end
+
+function DAQmxResetDIMemMapEnable(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetDIMemMapEnable(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetDIAcquireOn(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetDIAcquireOn(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{int32})::int32
+end
+
+function DAQmxSetDIAcquireOn(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetDIAcquireOn(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::int32)::int32
+end
+
+function DAQmxResetDIAcquireOn(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetDIAcquireOn(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetDOOutputDriveType(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetDOOutputDriveType(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{int32})::int32
+end
+
+function DAQmxSetDOOutputDriveType(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetDOOutputDriveType(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::int32)::int32
+end
+
+function DAQmxResetDOOutputDriveType(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetDOOutputDriveType(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetDOInvertLines(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetDOInvertLines(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{bool32})::int32
+end
+
+function DAQmxSetDOInvertLines(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetDOInvertLines(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::bool32)::int32
+end
+
+function DAQmxResetDOInvertLines(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetDOInvertLines(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetDONumLines(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetDONumLines(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{uInt32})::int32
+end
+
+function DAQmxGetDOTristate(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetDOTristate(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{bool32})::int32
+end
+
+function DAQmxSetDOTristate(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetDOTristate(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::bool32)::int32
+end
+
+function DAQmxResetDOTristate(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetDOTristate(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetDOLineStatesStartState(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetDOLineStatesStartState(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{int32})::int32
+end
+
+function DAQmxSetDOLineStatesStartState(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetDOLineStatesStartState(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::int32)::int32
+end
+
+function DAQmxResetDOLineStatesStartState(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetDOLineStatesStartState(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetDOLineStatesPausedState(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetDOLineStatesPausedState(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{int32})::int32
+end
+
+function DAQmxSetDOLineStatesPausedState(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetDOLineStatesPausedState(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::int32)::int32
+end
+
+function DAQmxResetDOLineStatesPausedState(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetDOLineStatesPausedState(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetDOLineStatesDoneState(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetDOLineStatesDoneState(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{int32})::int32
+end
+
+function DAQmxSetDOLineStatesDoneState(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetDOLineStatesDoneState(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::int32)::int32
+end
+
+function DAQmxResetDOLineStatesDoneState(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetDOLineStatesDoneState(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetDOLogicFamily(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetDOLogicFamily(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{int32})::int32
+end
+
+function DAQmxSetDOLogicFamily(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetDOLogicFamily(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::int32)::int32
+end
+
+function DAQmxResetDOLogicFamily(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetDOLogicFamily(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetDOOvercurrentLimit(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetDOOvercurrentLimit(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64})::int32
+end
+
+function DAQmxSetDOOvercurrentLimit(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetDOOvercurrentLimit(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::float64)::int32
+end
+
+function DAQmxResetDOOvercurrentLimit(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetDOOvercurrentLimit(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetDOOvercurrentAutoReenable(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetDOOvercurrentAutoReenable(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{bool32})::int32
+end
+
+function DAQmxSetDOOvercurrentAutoReenable(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetDOOvercurrentAutoReenable(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::bool32)::int32
+end
+
+function DAQmxResetDOOvercurrentAutoReenable(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetDOOvercurrentAutoReenable(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetDOOvercurrentReenablePeriod(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetDOOvercurrentReenablePeriod(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64})::int32
+end
+
+function DAQmxSetDOOvercurrentReenablePeriod(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetDOOvercurrentReenablePeriod(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::float64)::int32
+end
+
+function DAQmxResetDOOvercurrentReenablePeriod(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetDOOvercurrentReenablePeriod(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetDOUseOnlyOnBrdMem(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetDOUseOnlyOnBrdMem(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{bool32})::int32
+end
+
+function DAQmxSetDOUseOnlyOnBrdMem(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetDOUseOnlyOnBrdMem(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::bool32)::int32
+end
+
+function DAQmxResetDOUseOnlyOnBrdMem(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetDOUseOnlyOnBrdMem(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetDODataXferMech(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetDODataXferMech(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{int32})::int32
+end
+
+function DAQmxSetDODataXferMech(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetDODataXferMech(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::int32)::int32
+end
+
+function DAQmxResetDODataXferMech(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetDODataXferMech(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetDODataXferReqCond(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetDODataXferReqCond(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{int32})::int32
+end
+
+function DAQmxSetDODataXferReqCond(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetDODataXferReqCond(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::int32)::int32
+end
+
+function DAQmxResetDODataXferReqCond(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetDODataXferReqCond(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetDOUsbXferReqSize(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetDOUsbXferReqSize(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{uInt32})::int32
+end
+
+function DAQmxSetDOUsbXferReqSize(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetDOUsbXferReqSize(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::uInt32)::int32
+end
+
+function DAQmxResetDOUsbXferReqSize(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetDOUsbXferReqSize(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetDOUsbXferReqCount(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetDOUsbXferReqCount(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{uInt32})::int32
+end
+
+function DAQmxSetDOUsbXferReqCount(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetDOUsbXferReqCount(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::uInt32)::int32
+end
+
+function DAQmxResetDOUsbXferReqCount(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetDOUsbXferReqCount(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetDOMemMapEnable(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetDOMemMapEnable(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{bool32})::int32
+end
+
+function DAQmxSetDOMemMapEnable(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetDOMemMapEnable(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::bool32)::int32
+end
+
+function DAQmxResetDOMemMapEnable(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetDOMemMapEnable(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetDOGenerateOn(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetDOGenerateOn(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{int32})::int32
+end
+
+function DAQmxSetDOGenerateOn(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetDOGenerateOn(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::int32)::int32
+end
+
+function DAQmxResetDOGenerateOn(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetDOGenerateOn(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCIMax(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCIMax(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64})::int32
+end
+
+function DAQmxSetCIMax(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCIMax(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::float64)::int32
+end
+
+function DAQmxResetCIMax(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCIMax(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCIMin(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCIMin(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64})::int32
+end
+
+function DAQmxSetCIMin(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCIMin(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::float64)::int32
+end
+
+function DAQmxResetCIMin(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCIMin(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCICustomScaleName(taskHandle, channel, data, bufferSize)
+    @ccall libnidaq.DAQmxGetCICustomScaleName(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{Cchar}, bufferSize::uInt32)::int32
+end
+
+function DAQmxSetCICustomScaleName(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCICustomScaleName(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{Cchar})::int32
+end
+
+function DAQmxResetCICustomScaleName(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCICustomScaleName(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCIMeasType(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCIMeasType(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{int32})::int32
+end
+
+function DAQmxGetCIFreqUnits(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCIFreqUnits(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{int32})::int32
+end
+
+function DAQmxSetCIFreqUnits(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCIFreqUnits(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::int32)::int32
+end
+
+function DAQmxResetCIFreqUnits(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCIFreqUnits(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCIFreqTerm(taskHandle, channel, data, bufferSize)
+    @ccall libnidaq.DAQmxGetCIFreqTerm(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{Cchar}, bufferSize::uInt32)::int32
+end
+
+function DAQmxSetCIFreqTerm(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCIFreqTerm(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{Cchar})::int32
+end
+
+function DAQmxResetCIFreqTerm(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCIFreqTerm(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCIFreqTermCfg(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCIFreqTermCfg(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{int32})::int32
+end
+
+function DAQmxSetCIFreqTermCfg(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCIFreqTermCfg(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::int32)::int32
+end
+
+function DAQmxResetCIFreqTermCfg(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCIFreqTermCfg(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCIFreqLogicLvlBehavior(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCIFreqLogicLvlBehavior(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{int32})::int32
+end
+
+function DAQmxSetCIFreqLogicLvlBehavior(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCIFreqLogicLvlBehavior(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::int32)::int32
+end
+
+function DAQmxResetCIFreqLogicLvlBehavior(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCIFreqLogicLvlBehavior(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCIFreqThreshVoltage(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCIFreqThreshVoltage(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64})::int32
+end
+
+function DAQmxSetCIFreqThreshVoltage(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCIFreqThreshVoltage(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::float64)::int32
+end
+
+function DAQmxResetCIFreqThreshVoltage(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCIFreqThreshVoltage(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCIFreqHyst(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCIFreqHyst(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64})::int32
+end
+
+function DAQmxSetCIFreqHyst(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCIFreqHyst(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::float64)::int32
+end
+
+function DAQmxResetCIFreqHyst(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCIFreqHyst(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCIFreqDigFltrEnable(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCIFreqDigFltrEnable(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{bool32})::int32
+end
+
+function DAQmxSetCIFreqDigFltrEnable(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCIFreqDigFltrEnable(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::bool32)::int32
+end
+
+function DAQmxResetCIFreqDigFltrEnable(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCIFreqDigFltrEnable(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCIFreqDigFltrMinPulseWidth(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCIFreqDigFltrMinPulseWidth(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64})::int32
+end
+
+function DAQmxSetCIFreqDigFltrMinPulseWidth(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCIFreqDigFltrMinPulseWidth(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::float64)::int32
+end
+
+function DAQmxResetCIFreqDigFltrMinPulseWidth(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCIFreqDigFltrMinPulseWidth(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCIFreqDigFltrTimebaseSrc(taskHandle, channel, data, bufferSize)
+    @ccall libnidaq.DAQmxGetCIFreqDigFltrTimebaseSrc(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{Cchar}, bufferSize::uInt32)::int32
+end
+
+function DAQmxSetCIFreqDigFltrTimebaseSrc(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCIFreqDigFltrTimebaseSrc(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{Cchar})::int32
+end
+
+function DAQmxResetCIFreqDigFltrTimebaseSrc(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCIFreqDigFltrTimebaseSrc(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCIFreqDigFltrTimebaseRate(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCIFreqDigFltrTimebaseRate(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64})::int32
+end
+
+function DAQmxSetCIFreqDigFltrTimebaseRate(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCIFreqDigFltrTimebaseRate(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::float64)::int32
+end
+
+function DAQmxResetCIFreqDigFltrTimebaseRate(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCIFreqDigFltrTimebaseRate(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCIFreqDigSyncEnable(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCIFreqDigSyncEnable(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{bool32})::int32
+end
+
+function DAQmxSetCIFreqDigSyncEnable(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCIFreqDigSyncEnable(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::bool32)::int32
+end
+
+function DAQmxResetCIFreqDigSyncEnable(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCIFreqDigSyncEnable(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCIFreqStartingEdge(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCIFreqStartingEdge(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{int32})::int32
+end
+
+function DAQmxSetCIFreqStartingEdge(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCIFreqStartingEdge(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::int32)::int32
+end
+
+function DAQmxResetCIFreqStartingEdge(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCIFreqStartingEdge(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCIFreqMeasMeth(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCIFreqMeasMeth(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{int32})::int32
+end
+
+function DAQmxSetCIFreqMeasMeth(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCIFreqMeasMeth(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::int32)::int32
+end
+
+function DAQmxResetCIFreqMeasMeth(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCIFreqMeasMeth(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCIFreqEnableAveraging(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCIFreqEnableAveraging(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{bool32})::int32
+end
+
+function DAQmxSetCIFreqEnableAveraging(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCIFreqEnableAveraging(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::bool32)::int32
+end
+
+function DAQmxResetCIFreqEnableAveraging(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCIFreqEnableAveraging(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCIFreqMeasTime(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCIFreqMeasTime(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64})::int32
+end
+
+function DAQmxSetCIFreqMeasTime(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCIFreqMeasTime(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::float64)::int32
+end
+
+function DAQmxResetCIFreqMeasTime(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCIFreqMeasTime(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCIFreqDiv(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCIFreqDiv(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{uInt32})::int32
+end
+
+function DAQmxSetCIFreqDiv(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCIFreqDiv(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::uInt32)::int32
+end
+
+function DAQmxResetCIFreqDiv(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCIFreqDiv(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCIPeriodUnits(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCIPeriodUnits(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{int32})::int32
+end
+
+function DAQmxSetCIPeriodUnits(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCIPeriodUnits(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::int32)::int32
+end
+
+function DAQmxResetCIPeriodUnits(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCIPeriodUnits(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCIPeriodTerm(taskHandle, channel, data, bufferSize)
+    @ccall libnidaq.DAQmxGetCIPeriodTerm(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{Cchar}, bufferSize::uInt32)::int32
+end
+
+function DAQmxSetCIPeriodTerm(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCIPeriodTerm(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{Cchar})::int32
+end
+
+function DAQmxResetCIPeriodTerm(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCIPeriodTerm(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCIPeriodTermCfg(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCIPeriodTermCfg(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{int32})::int32
+end
+
+function DAQmxSetCIPeriodTermCfg(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCIPeriodTermCfg(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::int32)::int32
+end
+
+function DAQmxResetCIPeriodTermCfg(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCIPeriodTermCfg(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCIPeriodLogicLvlBehavior(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCIPeriodLogicLvlBehavior(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{int32})::int32
+end
+
+function DAQmxSetCIPeriodLogicLvlBehavior(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCIPeriodLogicLvlBehavior(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::int32)::int32
+end
+
+function DAQmxResetCIPeriodLogicLvlBehavior(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCIPeriodLogicLvlBehavior(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCIPeriodThreshVoltage(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCIPeriodThreshVoltage(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64})::int32
+end
+
+function DAQmxSetCIPeriodThreshVoltage(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCIPeriodThreshVoltage(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::float64)::int32
+end
+
+function DAQmxResetCIPeriodThreshVoltage(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCIPeriodThreshVoltage(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCIPeriodHyst(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCIPeriodHyst(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64})::int32
+end
+
+function DAQmxSetCIPeriodHyst(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCIPeriodHyst(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::float64)::int32
+end
+
+function DAQmxResetCIPeriodHyst(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCIPeriodHyst(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCIPeriodDigFltrEnable(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCIPeriodDigFltrEnable(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{bool32})::int32
+end
+
+function DAQmxSetCIPeriodDigFltrEnable(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCIPeriodDigFltrEnable(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::bool32)::int32
+end
+
+function DAQmxResetCIPeriodDigFltrEnable(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCIPeriodDigFltrEnable(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCIPeriodDigFltrMinPulseWidth(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCIPeriodDigFltrMinPulseWidth(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64})::int32
+end
+
+function DAQmxSetCIPeriodDigFltrMinPulseWidth(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCIPeriodDigFltrMinPulseWidth(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::float64)::int32
+end
+
+function DAQmxResetCIPeriodDigFltrMinPulseWidth(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCIPeriodDigFltrMinPulseWidth(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCIPeriodDigFltrTimebaseSrc(taskHandle, channel, data, bufferSize)
+    @ccall libnidaq.DAQmxGetCIPeriodDigFltrTimebaseSrc(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{Cchar}, bufferSize::uInt32)::int32
+end
+
+function DAQmxSetCIPeriodDigFltrTimebaseSrc(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCIPeriodDigFltrTimebaseSrc(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{Cchar})::int32
+end
+
+function DAQmxResetCIPeriodDigFltrTimebaseSrc(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCIPeriodDigFltrTimebaseSrc(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCIPeriodDigFltrTimebaseRate(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCIPeriodDigFltrTimebaseRate(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64})::int32
+end
+
+function DAQmxSetCIPeriodDigFltrTimebaseRate(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCIPeriodDigFltrTimebaseRate(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::float64)::int32
+end
+
+function DAQmxResetCIPeriodDigFltrTimebaseRate(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCIPeriodDigFltrTimebaseRate(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCIPeriodDigSyncEnable(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCIPeriodDigSyncEnable(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{bool32})::int32
+end
+
+function DAQmxSetCIPeriodDigSyncEnable(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCIPeriodDigSyncEnable(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::bool32)::int32
+end
+
+function DAQmxResetCIPeriodDigSyncEnable(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCIPeriodDigSyncEnable(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCIPeriodStartingEdge(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCIPeriodStartingEdge(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{int32})::int32
+end
+
+function DAQmxSetCIPeriodStartingEdge(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCIPeriodStartingEdge(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::int32)::int32
+end
+
+function DAQmxResetCIPeriodStartingEdge(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCIPeriodStartingEdge(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCIPeriodMeasMeth(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCIPeriodMeasMeth(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{int32})::int32
+end
+
+function DAQmxSetCIPeriodMeasMeth(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCIPeriodMeasMeth(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::int32)::int32
+end
+
+function DAQmxResetCIPeriodMeasMeth(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCIPeriodMeasMeth(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCIPeriodEnableAveraging(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCIPeriodEnableAveraging(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{bool32})::int32
+end
+
+function DAQmxSetCIPeriodEnableAveraging(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCIPeriodEnableAveraging(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::bool32)::int32
+end
+
+function DAQmxResetCIPeriodEnableAveraging(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCIPeriodEnableAveraging(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCIPeriodMeasTime(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCIPeriodMeasTime(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64})::int32
+end
+
+function DAQmxSetCIPeriodMeasTime(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCIPeriodMeasTime(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::float64)::int32
+end
+
+function DAQmxResetCIPeriodMeasTime(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCIPeriodMeasTime(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCIPeriodDiv(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCIPeriodDiv(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{uInt32})::int32
+end
+
+function DAQmxSetCIPeriodDiv(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCIPeriodDiv(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::uInt32)::int32
+end
+
+function DAQmxResetCIPeriodDiv(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCIPeriodDiv(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCICountEdgesTerm(taskHandle, channel, data, bufferSize)
+    @ccall libnidaq.DAQmxGetCICountEdgesTerm(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{Cchar}, bufferSize::uInt32)::int32
+end
+
+function DAQmxSetCICountEdgesTerm(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCICountEdgesTerm(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{Cchar})::int32
+end
+
+function DAQmxResetCICountEdgesTerm(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCICountEdgesTerm(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCICountEdgesTermCfg(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCICountEdgesTermCfg(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{int32})::int32
+end
+
+function DAQmxSetCICountEdgesTermCfg(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCICountEdgesTermCfg(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::int32)::int32
+end
+
+function DAQmxResetCICountEdgesTermCfg(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCICountEdgesTermCfg(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCICountEdgesLogicLvlBehavior(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCICountEdgesLogicLvlBehavior(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{int32})::int32
+end
+
+function DAQmxSetCICountEdgesLogicLvlBehavior(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCICountEdgesLogicLvlBehavior(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::int32)::int32
+end
+
+function DAQmxResetCICountEdgesLogicLvlBehavior(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCICountEdgesLogicLvlBehavior(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCICountEdgesThreshVoltage(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCICountEdgesThreshVoltage(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64})::int32
+end
+
+function DAQmxSetCICountEdgesThreshVoltage(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCICountEdgesThreshVoltage(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::float64)::int32
+end
+
+function DAQmxResetCICountEdgesThreshVoltage(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCICountEdgesThreshVoltage(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCICountEdgesHyst(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCICountEdgesHyst(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64})::int32
+end
+
+function DAQmxSetCICountEdgesHyst(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCICountEdgesHyst(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::float64)::int32
+end
+
+function DAQmxResetCICountEdgesHyst(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCICountEdgesHyst(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCICountEdgesDigFltrEnable(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCICountEdgesDigFltrEnable(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{bool32})::int32
+end
+
+function DAQmxSetCICountEdgesDigFltrEnable(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCICountEdgesDigFltrEnable(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::bool32)::int32
+end
+
+function DAQmxResetCICountEdgesDigFltrEnable(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCICountEdgesDigFltrEnable(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCICountEdgesDigFltrMinPulseWidth(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCICountEdgesDigFltrMinPulseWidth(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64})::int32
+end
+
+function DAQmxSetCICountEdgesDigFltrMinPulseWidth(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCICountEdgesDigFltrMinPulseWidth(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::float64)::int32
+end
+
+function DAQmxResetCICountEdgesDigFltrMinPulseWidth(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCICountEdgesDigFltrMinPulseWidth(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCICountEdgesDigFltrTimebaseSrc(taskHandle, channel, data, bufferSize)
+    @ccall libnidaq.DAQmxGetCICountEdgesDigFltrTimebaseSrc(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{Cchar}, bufferSize::uInt32)::int32
+end
+
+function DAQmxSetCICountEdgesDigFltrTimebaseSrc(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCICountEdgesDigFltrTimebaseSrc(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{Cchar})::int32
+end
+
+function DAQmxResetCICountEdgesDigFltrTimebaseSrc(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCICountEdgesDigFltrTimebaseSrc(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCICountEdgesDigFltrTimebaseRate(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCICountEdgesDigFltrTimebaseRate(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64})::int32
+end
+
+function DAQmxSetCICountEdgesDigFltrTimebaseRate(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCICountEdgesDigFltrTimebaseRate(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::float64)::int32
+end
+
+function DAQmxResetCICountEdgesDigFltrTimebaseRate(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCICountEdgesDigFltrTimebaseRate(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCICountEdgesDigSyncEnable(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCICountEdgesDigSyncEnable(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{bool32})::int32
+end
+
+function DAQmxSetCICountEdgesDigSyncEnable(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCICountEdgesDigSyncEnable(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::bool32)::int32
+end
+
+function DAQmxResetCICountEdgesDigSyncEnable(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCICountEdgesDigSyncEnable(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCICountEdgesDir(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCICountEdgesDir(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{int32})::int32
+end
+
+function DAQmxSetCICountEdgesDir(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCICountEdgesDir(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::int32)::int32
+end
+
+function DAQmxResetCICountEdgesDir(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCICountEdgesDir(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCICountEdgesDirTerm(taskHandle, channel, data, bufferSize)
+    @ccall libnidaq.DAQmxGetCICountEdgesDirTerm(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{Cchar}, bufferSize::uInt32)::int32
+end
+
+function DAQmxSetCICountEdgesDirTerm(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCICountEdgesDirTerm(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{Cchar})::int32
+end
+
+function DAQmxResetCICountEdgesDirTerm(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCICountEdgesDirTerm(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCICountEdgesCountDirTermCfg(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCICountEdgesCountDirTermCfg(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{int32})::int32
+end
+
+function DAQmxSetCICountEdgesCountDirTermCfg(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCICountEdgesCountDirTermCfg(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::int32)::int32
+end
+
+function DAQmxResetCICountEdgesCountDirTermCfg(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCICountEdgesCountDirTermCfg(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCICountEdgesCountDirLogicLvlBehavior(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCICountEdgesCountDirLogicLvlBehavior(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{int32})::int32
+end
+
+function DAQmxSetCICountEdgesCountDirLogicLvlBehavior(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCICountEdgesCountDirLogicLvlBehavior(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::int32)::int32
+end
+
+function DAQmxResetCICountEdgesCountDirLogicLvlBehavior(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCICountEdgesCountDirLogicLvlBehavior(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCICountEdgesCountDirThreshVoltage(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCICountEdgesCountDirThreshVoltage(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64})::int32
+end
+
+function DAQmxSetCICountEdgesCountDirThreshVoltage(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCICountEdgesCountDirThreshVoltage(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::float64)::int32
+end
+
+function DAQmxResetCICountEdgesCountDirThreshVoltage(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCICountEdgesCountDirThreshVoltage(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCICountEdgesCountDirHyst(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCICountEdgesCountDirHyst(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64})::int32
+end
+
+function DAQmxSetCICountEdgesCountDirHyst(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCICountEdgesCountDirHyst(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::float64)::int32
+end
+
+function DAQmxResetCICountEdgesCountDirHyst(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCICountEdgesCountDirHyst(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCICountEdgesCountDirDigFltrEnable(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCICountEdgesCountDirDigFltrEnable(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{bool32})::int32
+end
+
+function DAQmxSetCICountEdgesCountDirDigFltrEnable(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCICountEdgesCountDirDigFltrEnable(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::bool32)::int32
+end
+
+function DAQmxResetCICountEdgesCountDirDigFltrEnable(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCICountEdgesCountDirDigFltrEnable(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCICountEdgesCountDirDigFltrMinPulseWidth(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCICountEdgesCountDirDigFltrMinPulseWidth(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64})::int32
+end
+
+function DAQmxSetCICountEdgesCountDirDigFltrMinPulseWidth(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCICountEdgesCountDirDigFltrMinPulseWidth(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::float64)::int32
+end
+
+function DAQmxResetCICountEdgesCountDirDigFltrMinPulseWidth(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCICountEdgesCountDirDigFltrMinPulseWidth(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCICountEdgesCountDirDigFltrTimebaseSrc(taskHandle, channel, data, bufferSize)
+    @ccall libnidaq.DAQmxGetCICountEdgesCountDirDigFltrTimebaseSrc(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{Cchar}, bufferSize::uInt32)::int32
+end
+
+function DAQmxSetCICountEdgesCountDirDigFltrTimebaseSrc(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCICountEdgesCountDirDigFltrTimebaseSrc(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{Cchar})::int32
+end
+
+function DAQmxResetCICountEdgesCountDirDigFltrTimebaseSrc(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCICountEdgesCountDirDigFltrTimebaseSrc(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCICountEdgesCountDirDigFltrTimebaseRate(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCICountEdgesCountDirDigFltrTimebaseRate(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64})::int32
+end
+
+function DAQmxSetCICountEdgesCountDirDigFltrTimebaseRate(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCICountEdgesCountDirDigFltrTimebaseRate(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::float64)::int32
+end
+
+function DAQmxResetCICountEdgesCountDirDigFltrTimebaseRate(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCICountEdgesCountDirDigFltrTimebaseRate(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCICountEdgesCountDirDigSyncEnable(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCICountEdgesCountDirDigSyncEnable(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{bool32})::int32
+end
+
+function DAQmxSetCICountEdgesCountDirDigSyncEnable(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCICountEdgesCountDirDigSyncEnable(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::bool32)::int32
+end
+
+function DAQmxResetCICountEdgesCountDirDigSyncEnable(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCICountEdgesCountDirDigSyncEnable(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCICountEdgesInitialCnt(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCICountEdgesInitialCnt(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{uInt32})::int32
+end
+
+function DAQmxSetCICountEdgesInitialCnt(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCICountEdgesInitialCnt(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::uInt32)::int32
+end
+
+function DAQmxResetCICountEdgesInitialCnt(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCICountEdgesInitialCnt(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCICountEdgesActiveEdge(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCICountEdgesActiveEdge(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{int32})::int32
+end
+
+function DAQmxSetCICountEdgesActiveEdge(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCICountEdgesActiveEdge(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::int32)::int32
+end
+
+function DAQmxResetCICountEdgesActiveEdge(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCICountEdgesActiveEdge(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCICountEdgesCountResetEnable(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCICountEdgesCountResetEnable(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{bool32})::int32
+end
+
+function DAQmxSetCICountEdgesCountResetEnable(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCICountEdgesCountResetEnable(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::bool32)::int32
+end
+
+function DAQmxResetCICountEdgesCountResetEnable(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCICountEdgesCountResetEnable(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCICountEdgesCountResetResetCount(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCICountEdgesCountResetResetCount(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{uInt32})::int32
+end
+
+function DAQmxSetCICountEdgesCountResetResetCount(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCICountEdgesCountResetResetCount(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::uInt32)::int32
+end
+
+function DAQmxResetCICountEdgesCountResetResetCount(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCICountEdgesCountResetResetCount(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCICountEdgesCountResetTerm(taskHandle, channel, data, bufferSize)
+    @ccall libnidaq.DAQmxGetCICountEdgesCountResetTerm(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{Cchar}, bufferSize::uInt32)::int32
+end
+
+function DAQmxSetCICountEdgesCountResetTerm(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCICountEdgesCountResetTerm(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{Cchar})::int32
+end
+
+function DAQmxResetCICountEdgesCountResetTerm(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCICountEdgesCountResetTerm(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCICountEdgesCountResetTermCfg(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCICountEdgesCountResetTermCfg(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{int32})::int32
+end
+
+function DAQmxSetCICountEdgesCountResetTermCfg(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCICountEdgesCountResetTermCfg(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::int32)::int32
+end
+
+function DAQmxResetCICountEdgesCountResetTermCfg(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCICountEdgesCountResetTermCfg(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCICountEdgesCountResetLogicLvlBehavior(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCICountEdgesCountResetLogicLvlBehavior(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{int32})::int32
+end
+
+function DAQmxSetCICountEdgesCountResetLogicLvlBehavior(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCICountEdgesCountResetLogicLvlBehavior(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::int32)::int32
+end
+
+function DAQmxResetCICountEdgesCountResetLogicLvlBehavior(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCICountEdgesCountResetLogicLvlBehavior(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCICountEdgesCountResetThreshVoltage(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCICountEdgesCountResetThreshVoltage(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64})::int32
+end
+
+function DAQmxSetCICountEdgesCountResetThreshVoltage(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCICountEdgesCountResetThreshVoltage(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::float64)::int32
+end
+
+function DAQmxResetCICountEdgesCountResetThreshVoltage(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCICountEdgesCountResetThreshVoltage(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCICountEdgesCountResetHyst(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCICountEdgesCountResetHyst(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64})::int32
+end
+
+function DAQmxSetCICountEdgesCountResetHyst(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCICountEdgesCountResetHyst(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::float64)::int32
+end
+
+function DAQmxResetCICountEdgesCountResetHyst(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCICountEdgesCountResetHyst(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCICountEdgesCountResetDigFltrEnable(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCICountEdgesCountResetDigFltrEnable(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{bool32})::int32
+end
+
+function DAQmxSetCICountEdgesCountResetDigFltrEnable(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCICountEdgesCountResetDigFltrEnable(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::bool32)::int32
+end
+
+function DAQmxResetCICountEdgesCountResetDigFltrEnable(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCICountEdgesCountResetDigFltrEnable(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCICountEdgesCountResetDigFltrMinPulseWidth(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCICountEdgesCountResetDigFltrMinPulseWidth(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64})::int32
+end
+
+function DAQmxSetCICountEdgesCountResetDigFltrMinPulseWidth(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCICountEdgesCountResetDigFltrMinPulseWidth(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::float64)::int32
+end
+
+function DAQmxResetCICountEdgesCountResetDigFltrMinPulseWidth(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCICountEdgesCountResetDigFltrMinPulseWidth(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCICountEdgesCountResetDigFltrTimebaseSrc(taskHandle, channel, data, bufferSize)
+    @ccall libnidaq.DAQmxGetCICountEdgesCountResetDigFltrTimebaseSrc(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{Cchar}, bufferSize::uInt32)::int32
+end
+
+function DAQmxSetCICountEdgesCountResetDigFltrTimebaseSrc(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCICountEdgesCountResetDigFltrTimebaseSrc(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{Cchar})::int32
+end
+
+function DAQmxResetCICountEdgesCountResetDigFltrTimebaseSrc(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCICountEdgesCountResetDigFltrTimebaseSrc(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCICountEdgesCountResetDigFltrTimebaseRate(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCICountEdgesCountResetDigFltrTimebaseRate(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64})::int32
+end
+
+function DAQmxSetCICountEdgesCountResetDigFltrTimebaseRate(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCICountEdgesCountResetDigFltrTimebaseRate(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::float64)::int32
+end
+
+function DAQmxResetCICountEdgesCountResetDigFltrTimebaseRate(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCICountEdgesCountResetDigFltrTimebaseRate(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCICountEdgesCountResetDigSyncEnable(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCICountEdgesCountResetDigSyncEnable(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{bool32})::int32
+end
+
+function DAQmxSetCICountEdgesCountResetDigSyncEnable(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCICountEdgesCountResetDigSyncEnable(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::bool32)::int32
+end
+
+function DAQmxResetCICountEdgesCountResetDigSyncEnable(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCICountEdgesCountResetDigSyncEnable(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCICountEdgesCountResetActiveEdge(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCICountEdgesCountResetActiveEdge(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{int32})::int32
+end
+
+function DAQmxSetCICountEdgesCountResetActiveEdge(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCICountEdgesCountResetActiveEdge(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::int32)::int32
+end
+
+function DAQmxResetCICountEdgesCountResetActiveEdge(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCICountEdgesCountResetActiveEdge(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCICountEdgesGateEnable(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCICountEdgesGateEnable(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{bool32})::int32
+end
+
+function DAQmxSetCICountEdgesGateEnable(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCICountEdgesGateEnable(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::bool32)::int32
+end
+
+function DAQmxResetCICountEdgesGateEnable(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCICountEdgesGateEnable(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCICountEdgesGateTerm(taskHandle, channel, data, bufferSize)
+    @ccall libnidaq.DAQmxGetCICountEdgesGateTerm(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{Cchar}, bufferSize::uInt32)::int32
+end
+
+function DAQmxSetCICountEdgesGateTerm(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCICountEdgesGateTerm(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{Cchar})::int32
+end
+
+function DAQmxResetCICountEdgesGateTerm(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCICountEdgesGateTerm(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCICountEdgesGateTermCfg(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCICountEdgesGateTermCfg(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{int32})::int32
+end
+
+function DAQmxSetCICountEdgesGateTermCfg(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCICountEdgesGateTermCfg(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::int32)::int32
+end
+
+function DAQmxResetCICountEdgesGateTermCfg(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCICountEdgesGateTermCfg(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCICountEdgesGateLogicLvlBehavior(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCICountEdgesGateLogicLvlBehavior(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{int32})::int32
+end
+
+function DAQmxSetCICountEdgesGateLogicLvlBehavior(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCICountEdgesGateLogicLvlBehavior(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::int32)::int32
+end
+
+function DAQmxResetCICountEdgesGateLogicLvlBehavior(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCICountEdgesGateLogicLvlBehavior(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCICountEdgesGateThreshVoltage(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCICountEdgesGateThreshVoltage(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64})::int32
+end
+
+function DAQmxSetCICountEdgesGateThreshVoltage(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCICountEdgesGateThreshVoltage(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::float64)::int32
+end
+
+function DAQmxResetCICountEdgesGateThreshVoltage(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCICountEdgesGateThreshVoltage(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCICountEdgesGateHyst(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCICountEdgesGateHyst(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64})::int32
+end
+
+function DAQmxSetCICountEdgesGateHyst(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCICountEdgesGateHyst(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::float64)::int32
+end
+
+function DAQmxResetCICountEdgesGateHyst(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCICountEdgesGateHyst(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCICountEdgesGateDigFltrEnable(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCICountEdgesGateDigFltrEnable(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{bool32})::int32
+end
+
+function DAQmxSetCICountEdgesGateDigFltrEnable(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCICountEdgesGateDigFltrEnable(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::bool32)::int32
+end
+
+function DAQmxResetCICountEdgesGateDigFltrEnable(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCICountEdgesGateDigFltrEnable(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCICountEdgesGateDigFltrMinPulseWidth(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCICountEdgesGateDigFltrMinPulseWidth(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64})::int32
+end
+
+function DAQmxSetCICountEdgesGateDigFltrMinPulseWidth(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCICountEdgesGateDigFltrMinPulseWidth(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::float64)::int32
+end
+
+function DAQmxResetCICountEdgesGateDigFltrMinPulseWidth(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCICountEdgesGateDigFltrMinPulseWidth(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCICountEdgesGateDigFltrTimebaseSrc(taskHandle, channel, data, bufferSize)
+    @ccall libnidaq.DAQmxGetCICountEdgesGateDigFltrTimebaseSrc(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{Cchar}, bufferSize::uInt32)::int32
+end
+
+function DAQmxSetCICountEdgesGateDigFltrTimebaseSrc(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCICountEdgesGateDigFltrTimebaseSrc(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{Cchar})::int32
+end
+
+function DAQmxResetCICountEdgesGateDigFltrTimebaseSrc(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCICountEdgesGateDigFltrTimebaseSrc(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCICountEdgesGateDigFltrTimebaseRate(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCICountEdgesGateDigFltrTimebaseRate(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64})::int32
+end
+
+function DAQmxSetCICountEdgesGateDigFltrTimebaseRate(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCICountEdgesGateDigFltrTimebaseRate(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::float64)::int32
+end
+
+function DAQmxResetCICountEdgesGateDigFltrTimebaseRate(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCICountEdgesGateDigFltrTimebaseRate(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCICountEdgesGateWhen(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCICountEdgesGateWhen(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{int32})::int32
+end
+
+function DAQmxSetCICountEdgesGateWhen(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCICountEdgesGateWhen(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::int32)::int32
+end
+
+function DAQmxResetCICountEdgesGateWhen(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCICountEdgesGateWhen(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCIDutyCycleTerm(taskHandle, channel, data, bufferSize)
+    @ccall libnidaq.DAQmxGetCIDutyCycleTerm(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{Cchar}, bufferSize::uInt32)::int32
+end
+
+function DAQmxSetCIDutyCycleTerm(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCIDutyCycleTerm(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{Cchar})::int32
+end
+
+function DAQmxResetCIDutyCycleTerm(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCIDutyCycleTerm(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCIDutyCycleTermCfg(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCIDutyCycleTermCfg(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{int32})::int32
+end
+
+function DAQmxSetCIDutyCycleTermCfg(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCIDutyCycleTermCfg(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::int32)::int32
+end
+
+function DAQmxResetCIDutyCycleTermCfg(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCIDutyCycleTermCfg(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCIDutyCycleLogicLvlBehavior(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCIDutyCycleLogicLvlBehavior(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{int32})::int32
+end
+
+function DAQmxSetCIDutyCycleLogicLvlBehavior(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCIDutyCycleLogicLvlBehavior(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::int32)::int32
+end
+
+function DAQmxResetCIDutyCycleLogicLvlBehavior(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCIDutyCycleLogicLvlBehavior(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCIDutyCycleDigFltrEnable(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCIDutyCycleDigFltrEnable(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{bool32})::int32
+end
+
+function DAQmxSetCIDutyCycleDigFltrEnable(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCIDutyCycleDigFltrEnable(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::bool32)::int32
+end
+
+function DAQmxResetCIDutyCycleDigFltrEnable(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCIDutyCycleDigFltrEnable(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCIDutyCycleDigFltrMinPulseWidth(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCIDutyCycleDigFltrMinPulseWidth(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64})::int32
+end
+
+function DAQmxSetCIDutyCycleDigFltrMinPulseWidth(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCIDutyCycleDigFltrMinPulseWidth(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::float64)::int32
+end
+
+function DAQmxResetCIDutyCycleDigFltrMinPulseWidth(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCIDutyCycleDigFltrMinPulseWidth(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCIDutyCycleDigFltrTimebaseSrc(taskHandle, channel, data, bufferSize)
+    @ccall libnidaq.DAQmxGetCIDutyCycleDigFltrTimebaseSrc(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{Cchar}, bufferSize::uInt32)::int32
+end
+
+function DAQmxSetCIDutyCycleDigFltrTimebaseSrc(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCIDutyCycleDigFltrTimebaseSrc(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{Cchar})::int32
+end
+
+function DAQmxResetCIDutyCycleDigFltrTimebaseSrc(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCIDutyCycleDigFltrTimebaseSrc(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCIDutyCycleDigFltrTimebaseRate(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCIDutyCycleDigFltrTimebaseRate(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64})::int32
+end
+
+function DAQmxSetCIDutyCycleDigFltrTimebaseRate(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCIDutyCycleDigFltrTimebaseRate(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::float64)::int32
+end
+
+function DAQmxResetCIDutyCycleDigFltrTimebaseRate(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCIDutyCycleDigFltrTimebaseRate(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCIDutyCycleStartingEdge(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCIDutyCycleStartingEdge(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{int32})::int32
+end
+
+function DAQmxSetCIDutyCycleStartingEdge(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCIDutyCycleStartingEdge(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::int32)::int32
+end
+
+function DAQmxResetCIDutyCycleStartingEdge(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCIDutyCycleStartingEdge(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCIAngEncoderUnits(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCIAngEncoderUnits(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{int32})::int32
+end
+
+function DAQmxSetCIAngEncoderUnits(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCIAngEncoderUnits(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::int32)::int32
+end
+
+function DAQmxResetCIAngEncoderUnits(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCIAngEncoderUnits(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCIAngEncoderPulsesPerRev(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCIAngEncoderPulsesPerRev(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{uInt32})::int32
+end
+
+function DAQmxSetCIAngEncoderPulsesPerRev(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCIAngEncoderPulsesPerRev(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::uInt32)::int32
+end
+
+function DAQmxResetCIAngEncoderPulsesPerRev(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCIAngEncoderPulsesPerRev(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCIAngEncoderInitialAngle(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCIAngEncoderInitialAngle(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64})::int32
+end
+
+function DAQmxSetCIAngEncoderInitialAngle(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCIAngEncoderInitialAngle(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::float64)::int32
+end
+
+function DAQmxResetCIAngEncoderInitialAngle(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCIAngEncoderInitialAngle(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCILinEncoderUnits(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCILinEncoderUnits(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{int32})::int32
+end
+
+function DAQmxSetCILinEncoderUnits(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCILinEncoderUnits(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::int32)::int32
+end
+
+function DAQmxResetCILinEncoderUnits(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCILinEncoderUnits(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCILinEncoderDistPerPulse(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCILinEncoderDistPerPulse(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64})::int32
+end
+
+function DAQmxSetCILinEncoderDistPerPulse(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCILinEncoderDistPerPulse(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::float64)::int32
+end
+
+function DAQmxResetCILinEncoderDistPerPulse(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCILinEncoderDistPerPulse(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCILinEncoderInitialPos(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCILinEncoderInitialPos(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64})::int32
+end
+
+function DAQmxSetCILinEncoderInitialPos(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCILinEncoderInitialPos(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::float64)::int32
+end
+
+function DAQmxResetCILinEncoderInitialPos(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCILinEncoderInitialPos(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCIEncoderDecodingType(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCIEncoderDecodingType(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{int32})::int32
+end
+
+function DAQmxSetCIEncoderDecodingType(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCIEncoderDecodingType(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::int32)::int32
+end
+
+function DAQmxResetCIEncoderDecodingType(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCIEncoderDecodingType(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCIEncoderAInputTerm(taskHandle, channel, data, bufferSize)
+    @ccall libnidaq.DAQmxGetCIEncoderAInputTerm(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{Cchar}, bufferSize::uInt32)::int32
+end
+
+function DAQmxSetCIEncoderAInputTerm(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCIEncoderAInputTerm(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{Cchar})::int32
+end
+
+function DAQmxResetCIEncoderAInputTerm(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCIEncoderAInputTerm(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCIEncoderAInputTermCfg(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCIEncoderAInputTermCfg(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{int32})::int32
+end
+
+function DAQmxSetCIEncoderAInputTermCfg(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCIEncoderAInputTermCfg(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::int32)::int32
+end
+
+function DAQmxResetCIEncoderAInputTermCfg(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCIEncoderAInputTermCfg(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCIEncoderAInputLogicLvlBehavior(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCIEncoderAInputLogicLvlBehavior(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{int32})::int32
+end
+
+function DAQmxSetCIEncoderAInputLogicLvlBehavior(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCIEncoderAInputLogicLvlBehavior(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::int32)::int32
+end
+
+function DAQmxResetCIEncoderAInputLogicLvlBehavior(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCIEncoderAInputLogicLvlBehavior(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCIEncoderAInputDigFltrEnable(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCIEncoderAInputDigFltrEnable(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{bool32})::int32
+end
+
+function DAQmxSetCIEncoderAInputDigFltrEnable(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCIEncoderAInputDigFltrEnable(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::bool32)::int32
+end
+
+function DAQmxResetCIEncoderAInputDigFltrEnable(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCIEncoderAInputDigFltrEnable(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCIEncoderAInputDigFltrMinPulseWidth(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCIEncoderAInputDigFltrMinPulseWidth(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64})::int32
+end
+
+function DAQmxSetCIEncoderAInputDigFltrMinPulseWidth(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCIEncoderAInputDigFltrMinPulseWidth(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::float64)::int32
+end
+
+function DAQmxResetCIEncoderAInputDigFltrMinPulseWidth(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCIEncoderAInputDigFltrMinPulseWidth(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCIEncoderAInputDigFltrTimebaseSrc(taskHandle, channel, data, bufferSize)
+    @ccall libnidaq.DAQmxGetCIEncoderAInputDigFltrTimebaseSrc(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{Cchar}, bufferSize::uInt32)::int32
+end
+
+function DAQmxSetCIEncoderAInputDigFltrTimebaseSrc(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCIEncoderAInputDigFltrTimebaseSrc(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{Cchar})::int32
+end
+
+function DAQmxResetCIEncoderAInputDigFltrTimebaseSrc(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCIEncoderAInputDigFltrTimebaseSrc(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCIEncoderAInputDigFltrTimebaseRate(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCIEncoderAInputDigFltrTimebaseRate(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64})::int32
+end
+
+function DAQmxSetCIEncoderAInputDigFltrTimebaseRate(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCIEncoderAInputDigFltrTimebaseRate(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::float64)::int32
+end
+
+function DAQmxResetCIEncoderAInputDigFltrTimebaseRate(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCIEncoderAInputDigFltrTimebaseRate(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCIEncoderAInputDigSyncEnable(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCIEncoderAInputDigSyncEnable(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{bool32})::int32
+end
+
+function DAQmxSetCIEncoderAInputDigSyncEnable(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCIEncoderAInputDigSyncEnable(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::bool32)::int32
+end
+
+function DAQmxResetCIEncoderAInputDigSyncEnable(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCIEncoderAInputDigSyncEnable(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCIEncoderBInputTerm(taskHandle, channel, data, bufferSize)
+    @ccall libnidaq.DAQmxGetCIEncoderBInputTerm(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{Cchar}, bufferSize::uInt32)::int32
+end
+
+function DAQmxSetCIEncoderBInputTerm(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCIEncoderBInputTerm(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{Cchar})::int32
+end
+
+function DAQmxResetCIEncoderBInputTerm(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCIEncoderBInputTerm(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCIEncoderBInputTermCfg(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCIEncoderBInputTermCfg(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{int32})::int32
+end
+
+function DAQmxSetCIEncoderBInputTermCfg(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCIEncoderBInputTermCfg(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::int32)::int32
+end
+
+function DAQmxResetCIEncoderBInputTermCfg(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCIEncoderBInputTermCfg(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCIEncoderBInputLogicLvlBehavior(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCIEncoderBInputLogicLvlBehavior(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{int32})::int32
+end
+
+function DAQmxSetCIEncoderBInputLogicLvlBehavior(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCIEncoderBInputLogicLvlBehavior(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::int32)::int32
+end
+
+function DAQmxResetCIEncoderBInputLogicLvlBehavior(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCIEncoderBInputLogicLvlBehavior(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCIEncoderBInputDigFltrEnable(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCIEncoderBInputDigFltrEnable(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{bool32})::int32
+end
+
+function DAQmxSetCIEncoderBInputDigFltrEnable(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCIEncoderBInputDigFltrEnable(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::bool32)::int32
+end
+
+function DAQmxResetCIEncoderBInputDigFltrEnable(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCIEncoderBInputDigFltrEnable(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCIEncoderBInputDigFltrMinPulseWidth(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCIEncoderBInputDigFltrMinPulseWidth(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64})::int32
+end
+
+function DAQmxSetCIEncoderBInputDigFltrMinPulseWidth(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCIEncoderBInputDigFltrMinPulseWidth(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::float64)::int32
+end
+
+function DAQmxResetCIEncoderBInputDigFltrMinPulseWidth(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCIEncoderBInputDigFltrMinPulseWidth(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCIEncoderBInputDigFltrTimebaseSrc(taskHandle, channel, data, bufferSize)
+    @ccall libnidaq.DAQmxGetCIEncoderBInputDigFltrTimebaseSrc(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{Cchar}, bufferSize::uInt32)::int32
+end
+
+function DAQmxSetCIEncoderBInputDigFltrTimebaseSrc(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCIEncoderBInputDigFltrTimebaseSrc(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{Cchar})::int32
+end
+
+function DAQmxResetCIEncoderBInputDigFltrTimebaseSrc(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCIEncoderBInputDigFltrTimebaseSrc(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCIEncoderBInputDigFltrTimebaseRate(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCIEncoderBInputDigFltrTimebaseRate(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64})::int32
+end
+
+function DAQmxSetCIEncoderBInputDigFltrTimebaseRate(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCIEncoderBInputDigFltrTimebaseRate(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::float64)::int32
+end
+
+function DAQmxResetCIEncoderBInputDigFltrTimebaseRate(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCIEncoderBInputDigFltrTimebaseRate(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCIEncoderBInputDigSyncEnable(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCIEncoderBInputDigSyncEnable(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{bool32})::int32
+end
+
+function DAQmxSetCIEncoderBInputDigSyncEnable(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCIEncoderBInputDigSyncEnable(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::bool32)::int32
+end
+
+function DAQmxResetCIEncoderBInputDigSyncEnable(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCIEncoderBInputDigSyncEnable(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCIEncoderZInputTerm(taskHandle, channel, data, bufferSize)
+    @ccall libnidaq.DAQmxGetCIEncoderZInputTerm(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{Cchar}, bufferSize::uInt32)::int32
+end
+
+function DAQmxSetCIEncoderZInputTerm(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCIEncoderZInputTerm(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{Cchar})::int32
+end
+
+function DAQmxResetCIEncoderZInputTerm(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCIEncoderZInputTerm(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCIEncoderZInputTermCfg(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCIEncoderZInputTermCfg(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{int32})::int32
+end
+
+function DAQmxSetCIEncoderZInputTermCfg(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCIEncoderZInputTermCfg(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::int32)::int32
+end
+
+function DAQmxResetCIEncoderZInputTermCfg(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCIEncoderZInputTermCfg(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCIEncoderZInputLogicLvlBehavior(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCIEncoderZInputLogicLvlBehavior(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{int32})::int32
+end
+
+function DAQmxSetCIEncoderZInputLogicLvlBehavior(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCIEncoderZInputLogicLvlBehavior(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::int32)::int32
+end
+
+function DAQmxResetCIEncoderZInputLogicLvlBehavior(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCIEncoderZInputLogicLvlBehavior(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCIEncoderZInputDigFltrEnable(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCIEncoderZInputDigFltrEnable(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{bool32})::int32
+end
+
+function DAQmxSetCIEncoderZInputDigFltrEnable(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCIEncoderZInputDigFltrEnable(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::bool32)::int32
+end
+
+function DAQmxResetCIEncoderZInputDigFltrEnable(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCIEncoderZInputDigFltrEnable(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCIEncoderZInputDigFltrMinPulseWidth(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCIEncoderZInputDigFltrMinPulseWidth(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64})::int32
+end
+
+function DAQmxSetCIEncoderZInputDigFltrMinPulseWidth(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCIEncoderZInputDigFltrMinPulseWidth(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::float64)::int32
+end
+
+function DAQmxResetCIEncoderZInputDigFltrMinPulseWidth(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCIEncoderZInputDigFltrMinPulseWidth(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCIEncoderZInputDigFltrTimebaseSrc(taskHandle, channel, data, bufferSize)
+    @ccall libnidaq.DAQmxGetCIEncoderZInputDigFltrTimebaseSrc(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{Cchar}, bufferSize::uInt32)::int32
+end
+
+function DAQmxSetCIEncoderZInputDigFltrTimebaseSrc(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCIEncoderZInputDigFltrTimebaseSrc(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{Cchar})::int32
+end
+
+function DAQmxResetCIEncoderZInputDigFltrTimebaseSrc(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCIEncoderZInputDigFltrTimebaseSrc(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCIEncoderZInputDigFltrTimebaseRate(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCIEncoderZInputDigFltrTimebaseRate(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64})::int32
+end
+
+function DAQmxSetCIEncoderZInputDigFltrTimebaseRate(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCIEncoderZInputDigFltrTimebaseRate(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::float64)::int32
+end
+
+function DAQmxResetCIEncoderZInputDigFltrTimebaseRate(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCIEncoderZInputDigFltrTimebaseRate(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCIEncoderZInputDigSyncEnable(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCIEncoderZInputDigSyncEnable(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{bool32})::int32
+end
+
+function DAQmxSetCIEncoderZInputDigSyncEnable(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCIEncoderZInputDigSyncEnable(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::bool32)::int32
+end
+
+function DAQmxResetCIEncoderZInputDigSyncEnable(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCIEncoderZInputDigSyncEnable(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCIEncoderZIndexEnable(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCIEncoderZIndexEnable(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{bool32})::int32
+end
+
+function DAQmxSetCIEncoderZIndexEnable(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCIEncoderZIndexEnable(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::bool32)::int32
+end
+
+function DAQmxResetCIEncoderZIndexEnable(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCIEncoderZIndexEnable(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCIEncoderZIndexVal(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCIEncoderZIndexVal(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64})::int32
+end
+
+function DAQmxSetCIEncoderZIndexVal(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCIEncoderZIndexVal(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::float64)::int32
+end
+
+function DAQmxResetCIEncoderZIndexVal(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCIEncoderZIndexVal(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCIEncoderZIndexPhase(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCIEncoderZIndexPhase(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{int32})::int32
+end
+
+function DAQmxSetCIEncoderZIndexPhase(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCIEncoderZIndexPhase(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::int32)::int32
+end
+
+function DAQmxResetCIEncoderZIndexPhase(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCIEncoderZIndexPhase(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCIPulseWidthUnits(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCIPulseWidthUnits(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{int32})::int32
+end
+
+function DAQmxSetCIPulseWidthUnits(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCIPulseWidthUnits(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::int32)::int32
+end
+
+function DAQmxResetCIPulseWidthUnits(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCIPulseWidthUnits(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCIPulseWidthTerm(taskHandle, channel, data, bufferSize)
+    @ccall libnidaq.DAQmxGetCIPulseWidthTerm(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{Cchar}, bufferSize::uInt32)::int32
+end
+
+function DAQmxSetCIPulseWidthTerm(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCIPulseWidthTerm(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{Cchar})::int32
+end
+
+function DAQmxResetCIPulseWidthTerm(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCIPulseWidthTerm(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCIPulseWidthTermCfg(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCIPulseWidthTermCfg(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{int32})::int32
+end
+
+function DAQmxSetCIPulseWidthTermCfg(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCIPulseWidthTermCfg(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::int32)::int32
+end
+
+function DAQmxResetCIPulseWidthTermCfg(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCIPulseWidthTermCfg(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCIPulseWidthLogicLvlBehavior(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCIPulseWidthLogicLvlBehavior(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{int32})::int32
+end
+
+function DAQmxSetCIPulseWidthLogicLvlBehavior(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCIPulseWidthLogicLvlBehavior(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::int32)::int32
+end
+
+function DAQmxResetCIPulseWidthLogicLvlBehavior(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCIPulseWidthLogicLvlBehavior(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCIPulseWidthDigFltrEnable(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCIPulseWidthDigFltrEnable(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{bool32})::int32
+end
+
+function DAQmxSetCIPulseWidthDigFltrEnable(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCIPulseWidthDigFltrEnable(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::bool32)::int32
+end
+
+function DAQmxResetCIPulseWidthDigFltrEnable(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCIPulseWidthDigFltrEnable(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCIPulseWidthDigFltrMinPulseWidth(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCIPulseWidthDigFltrMinPulseWidth(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64})::int32
+end
+
+function DAQmxSetCIPulseWidthDigFltrMinPulseWidth(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCIPulseWidthDigFltrMinPulseWidth(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::float64)::int32
+end
+
+function DAQmxResetCIPulseWidthDigFltrMinPulseWidth(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCIPulseWidthDigFltrMinPulseWidth(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCIPulseWidthDigFltrTimebaseSrc(taskHandle, channel, data, bufferSize)
+    @ccall libnidaq.DAQmxGetCIPulseWidthDigFltrTimebaseSrc(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{Cchar}, bufferSize::uInt32)::int32
+end
+
+function DAQmxSetCIPulseWidthDigFltrTimebaseSrc(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCIPulseWidthDigFltrTimebaseSrc(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{Cchar})::int32
+end
+
+function DAQmxResetCIPulseWidthDigFltrTimebaseSrc(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCIPulseWidthDigFltrTimebaseSrc(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCIPulseWidthDigFltrTimebaseRate(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCIPulseWidthDigFltrTimebaseRate(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64})::int32
+end
+
+function DAQmxSetCIPulseWidthDigFltrTimebaseRate(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCIPulseWidthDigFltrTimebaseRate(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::float64)::int32
+end
+
+function DAQmxResetCIPulseWidthDigFltrTimebaseRate(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCIPulseWidthDigFltrTimebaseRate(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCIPulseWidthDigSyncEnable(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCIPulseWidthDigSyncEnable(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{bool32})::int32
+end
+
+function DAQmxSetCIPulseWidthDigSyncEnable(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCIPulseWidthDigSyncEnable(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::bool32)::int32
+end
+
+function DAQmxResetCIPulseWidthDigSyncEnable(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCIPulseWidthDigSyncEnable(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCIPulseWidthStartingEdge(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCIPulseWidthStartingEdge(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{int32})::int32
+end
+
+function DAQmxSetCIPulseWidthStartingEdge(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCIPulseWidthStartingEdge(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::int32)::int32
+end
+
+function DAQmxResetCIPulseWidthStartingEdge(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCIPulseWidthStartingEdge(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCITimestampUnits(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCITimestampUnits(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{int32})::int32
+end
+
+function DAQmxSetCITimestampUnits(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCITimestampUnits(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::int32)::int32
+end
+
+function DAQmxResetCITimestampUnits(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCITimestampUnits(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCITimestampInitialSeconds(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCITimestampInitialSeconds(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{uInt32})::int32
+end
+
+function DAQmxSetCITimestampInitialSeconds(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCITimestampInitialSeconds(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::uInt32)::int32
+end
+
+function DAQmxResetCITimestampInitialSeconds(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCITimestampInitialSeconds(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCIGPSSyncMethod(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCIGPSSyncMethod(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{int32})::int32
+end
+
+function DAQmxSetCIGPSSyncMethod(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCIGPSSyncMethod(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::int32)::int32
+end
+
+function DAQmxResetCIGPSSyncMethod(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCIGPSSyncMethod(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCIGPSSyncSrc(taskHandle, channel, data, bufferSize)
+    @ccall libnidaq.DAQmxGetCIGPSSyncSrc(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{Cchar}, bufferSize::uInt32)::int32
+end
+
+function DAQmxSetCIGPSSyncSrc(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCIGPSSyncSrc(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{Cchar})::int32
+end
+
+function DAQmxResetCIGPSSyncSrc(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCIGPSSyncSrc(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCIVelocityAngEncoderUnits(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCIVelocityAngEncoderUnits(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{int32})::int32
+end
+
+function DAQmxSetCIVelocityAngEncoderUnits(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCIVelocityAngEncoderUnits(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::int32)::int32
+end
+
+function DAQmxResetCIVelocityAngEncoderUnits(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCIVelocityAngEncoderUnits(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCIVelocityAngEncoderPulsesPerRev(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCIVelocityAngEncoderPulsesPerRev(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{uInt32})::int32
+end
+
+function DAQmxSetCIVelocityAngEncoderPulsesPerRev(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCIVelocityAngEncoderPulsesPerRev(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::uInt32)::int32
+end
+
+function DAQmxResetCIVelocityAngEncoderPulsesPerRev(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCIVelocityAngEncoderPulsesPerRev(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCIVelocityLinEncoderUnits(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCIVelocityLinEncoderUnits(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{int32})::int32
+end
+
+function DAQmxSetCIVelocityLinEncoderUnits(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCIVelocityLinEncoderUnits(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::int32)::int32
+end
+
+function DAQmxResetCIVelocityLinEncoderUnits(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCIVelocityLinEncoderUnits(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCIVelocityLinEncoderDistPerPulse(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCIVelocityLinEncoderDistPerPulse(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64})::int32
+end
+
+function DAQmxSetCIVelocityLinEncoderDistPerPulse(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCIVelocityLinEncoderDistPerPulse(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::float64)::int32
+end
+
+function DAQmxResetCIVelocityLinEncoderDistPerPulse(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCIVelocityLinEncoderDistPerPulse(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCIVelocityEncoderDecodingType(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCIVelocityEncoderDecodingType(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{int32})::int32
+end
+
+function DAQmxSetCIVelocityEncoderDecodingType(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCIVelocityEncoderDecodingType(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::int32)::int32
+end
+
+function DAQmxResetCIVelocityEncoderDecodingType(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCIVelocityEncoderDecodingType(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCIVelocityEncoderAInputTerm(taskHandle, channel, data, bufferSize)
+    @ccall libnidaq.DAQmxGetCIVelocityEncoderAInputTerm(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{Cchar}, bufferSize::uInt32)::int32
+end
+
+function DAQmxSetCIVelocityEncoderAInputTerm(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCIVelocityEncoderAInputTerm(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{Cchar})::int32
+end
+
+function DAQmxResetCIVelocityEncoderAInputTerm(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCIVelocityEncoderAInputTerm(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCIVelocityEncoderAInputTermCfg(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCIVelocityEncoderAInputTermCfg(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{int32})::int32
+end
+
+function DAQmxSetCIVelocityEncoderAInputTermCfg(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCIVelocityEncoderAInputTermCfg(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::int32)::int32
+end
+
+function DAQmxResetCIVelocityEncoderAInputTermCfg(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCIVelocityEncoderAInputTermCfg(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCIVelocityEncoderAInputLogicLvlBehavior(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCIVelocityEncoderAInputLogicLvlBehavior(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{int32})::int32
+end
+
+function DAQmxSetCIVelocityEncoderAInputLogicLvlBehavior(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCIVelocityEncoderAInputLogicLvlBehavior(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::int32)::int32
+end
+
+function DAQmxResetCIVelocityEncoderAInputLogicLvlBehavior(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCIVelocityEncoderAInputLogicLvlBehavior(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCIVelocityEncoderAInputDigFltrEnable(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCIVelocityEncoderAInputDigFltrEnable(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{bool32})::int32
+end
+
+function DAQmxSetCIVelocityEncoderAInputDigFltrEnable(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCIVelocityEncoderAInputDigFltrEnable(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::bool32)::int32
+end
+
+function DAQmxResetCIVelocityEncoderAInputDigFltrEnable(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCIVelocityEncoderAInputDigFltrEnable(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCIVelocityEncoderAInputDigFltrMinPulseWidth(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCIVelocityEncoderAInputDigFltrMinPulseWidth(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64})::int32
+end
+
+function DAQmxSetCIVelocityEncoderAInputDigFltrMinPulseWidth(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCIVelocityEncoderAInputDigFltrMinPulseWidth(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::float64)::int32
+end
+
+function DAQmxResetCIVelocityEncoderAInputDigFltrMinPulseWidth(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCIVelocityEncoderAInputDigFltrMinPulseWidth(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCIVelocityEncoderAInputDigFltrTimebaseSrc(taskHandle, channel, data, bufferSize)
+    @ccall libnidaq.DAQmxGetCIVelocityEncoderAInputDigFltrTimebaseSrc(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{Cchar}, bufferSize::uInt32)::int32
+end
+
+function DAQmxSetCIVelocityEncoderAInputDigFltrTimebaseSrc(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCIVelocityEncoderAInputDigFltrTimebaseSrc(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{Cchar})::int32
+end
+
+function DAQmxResetCIVelocityEncoderAInputDigFltrTimebaseSrc(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCIVelocityEncoderAInputDigFltrTimebaseSrc(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCIVelocityEncoderAInputDigFltrTimebaseRate(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCIVelocityEncoderAInputDigFltrTimebaseRate(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64})::int32
+end
+
+function DAQmxSetCIVelocityEncoderAInputDigFltrTimebaseRate(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCIVelocityEncoderAInputDigFltrTimebaseRate(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::float64)::int32
+end
+
+function DAQmxResetCIVelocityEncoderAInputDigFltrTimebaseRate(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCIVelocityEncoderAInputDigFltrTimebaseRate(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCIVelocityEncoderBInputTerm(taskHandle, channel, data, bufferSize)
+    @ccall libnidaq.DAQmxGetCIVelocityEncoderBInputTerm(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{Cchar}, bufferSize::uInt32)::int32
+end
+
+function DAQmxSetCIVelocityEncoderBInputTerm(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCIVelocityEncoderBInputTerm(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{Cchar})::int32
+end
+
+function DAQmxResetCIVelocityEncoderBInputTerm(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCIVelocityEncoderBInputTerm(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCIVelocityEncoderBInputTermCfg(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCIVelocityEncoderBInputTermCfg(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{int32})::int32
+end
+
+function DAQmxSetCIVelocityEncoderBInputTermCfg(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCIVelocityEncoderBInputTermCfg(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::int32)::int32
+end
+
+function DAQmxResetCIVelocityEncoderBInputTermCfg(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCIVelocityEncoderBInputTermCfg(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCIVelocityEncoderBInputLogicLvlBehavior(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCIVelocityEncoderBInputLogicLvlBehavior(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{int32})::int32
+end
+
+function DAQmxSetCIVelocityEncoderBInputLogicLvlBehavior(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCIVelocityEncoderBInputLogicLvlBehavior(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::int32)::int32
+end
+
+function DAQmxResetCIVelocityEncoderBInputLogicLvlBehavior(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCIVelocityEncoderBInputLogicLvlBehavior(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCIVelocityEncoderBInputDigFltrEnable(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCIVelocityEncoderBInputDigFltrEnable(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{bool32})::int32
+end
+
+function DAQmxSetCIVelocityEncoderBInputDigFltrEnable(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCIVelocityEncoderBInputDigFltrEnable(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::bool32)::int32
+end
+
+function DAQmxResetCIVelocityEncoderBInputDigFltrEnable(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCIVelocityEncoderBInputDigFltrEnable(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCIVelocityEncoderBInputDigFltrMinPulseWidth(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCIVelocityEncoderBInputDigFltrMinPulseWidth(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64})::int32
+end
+
+function DAQmxSetCIVelocityEncoderBInputDigFltrMinPulseWidth(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCIVelocityEncoderBInputDigFltrMinPulseWidth(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::float64)::int32
+end
+
+function DAQmxResetCIVelocityEncoderBInputDigFltrMinPulseWidth(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCIVelocityEncoderBInputDigFltrMinPulseWidth(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCIVelocityEncoderBInputDigFltrTimebaseSrc(taskHandle, channel, data, bufferSize)
+    @ccall libnidaq.DAQmxGetCIVelocityEncoderBInputDigFltrTimebaseSrc(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{Cchar}, bufferSize::uInt32)::int32
+end
+
+function DAQmxSetCIVelocityEncoderBInputDigFltrTimebaseSrc(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCIVelocityEncoderBInputDigFltrTimebaseSrc(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{Cchar})::int32
+end
+
+function DAQmxResetCIVelocityEncoderBInputDigFltrTimebaseSrc(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCIVelocityEncoderBInputDigFltrTimebaseSrc(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCIVelocityEncoderBInputDigFltrTimebaseRate(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCIVelocityEncoderBInputDigFltrTimebaseRate(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64})::int32
+end
+
+function DAQmxSetCIVelocityEncoderBInputDigFltrTimebaseRate(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCIVelocityEncoderBInputDigFltrTimebaseRate(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::float64)::int32
+end
+
+function DAQmxResetCIVelocityEncoderBInputDigFltrTimebaseRate(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCIVelocityEncoderBInputDigFltrTimebaseRate(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCIVelocityMeasTime(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCIVelocityMeasTime(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64})::int32
+end
+
+function DAQmxSetCIVelocityMeasTime(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCIVelocityMeasTime(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::float64)::int32
+end
+
+function DAQmxResetCIVelocityMeasTime(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCIVelocityMeasTime(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCIVelocityDiv(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCIVelocityDiv(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{uInt32})::int32
+end
+
+function DAQmxSetCIVelocityDiv(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCIVelocityDiv(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::uInt32)::int32
+end
+
+function DAQmxResetCIVelocityDiv(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCIVelocityDiv(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCITwoEdgeSepUnits(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCITwoEdgeSepUnits(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{int32})::int32
+end
+
+function DAQmxSetCITwoEdgeSepUnits(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCITwoEdgeSepUnits(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::int32)::int32
+end
+
+function DAQmxResetCITwoEdgeSepUnits(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCITwoEdgeSepUnits(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCITwoEdgeSepFirstTerm(taskHandle, channel, data, bufferSize)
+    @ccall libnidaq.DAQmxGetCITwoEdgeSepFirstTerm(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{Cchar}, bufferSize::uInt32)::int32
+end
+
+function DAQmxSetCITwoEdgeSepFirstTerm(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCITwoEdgeSepFirstTerm(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{Cchar})::int32
+end
+
+function DAQmxResetCITwoEdgeSepFirstTerm(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCITwoEdgeSepFirstTerm(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCITwoEdgeSepFirstTermCfg(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCITwoEdgeSepFirstTermCfg(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{int32})::int32
+end
+
+function DAQmxSetCITwoEdgeSepFirstTermCfg(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCITwoEdgeSepFirstTermCfg(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::int32)::int32
+end
+
+function DAQmxResetCITwoEdgeSepFirstTermCfg(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCITwoEdgeSepFirstTermCfg(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCITwoEdgeSepFirstLogicLvlBehavior(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCITwoEdgeSepFirstLogicLvlBehavior(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{int32})::int32
+end
+
+function DAQmxSetCITwoEdgeSepFirstLogicLvlBehavior(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCITwoEdgeSepFirstLogicLvlBehavior(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::int32)::int32
+end
+
+function DAQmxResetCITwoEdgeSepFirstLogicLvlBehavior(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCITwoEdgeSepFirstLogicLvlBehavior(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCITwoEdgeSepFirstDigFltrEnable(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCITwoEdgeSepFirstDigFltrEnable(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{bool32})::int32
+end
+
+function DAQmxSetCITwoEdgeSepFirstDigFltrEnable(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCITwoEdgeSepFirstDigFltrEnable(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::bool32)::int32
+end
+
+function DAQmxResetCITwoEdgeSepFirstDigFltrEnable(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCITwoEdgeSepFirstDigFltrEnable(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCITwoEdgeSepFirstDigFltrMinPulseWidth(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCITwoEdgeSepFirstDigFltrMinPulseWidth(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64})::int32
+end
+
+function DAQmxSetCITwoEdgeSepFirstDigFltrMinPulseWidth(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCITwoEdgeSepFirstDigFltrMinPulseWidth(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::float64)::int32
+end
+
+function DAQmxResetCITwoEdgeSepFirstDigFltrMinPulseWidth(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCITwoEdgeSepFirstDigFltrMinPulseWidth(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCITwoEdgeSepFirstDigFltrTimebaseSrc(taskHandle, channel, data, bufferSize)
+    @ccall libnidaq.DAQmxGetCITwoEdgeSepFirstDigFltrTimebaseSrc(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{Cchar}, bufferSize::uInt32)::int32
+end
+
+function DAQmxSetCITwoEdgeSepFirstDigFltrTimebaseSrc(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCITwoEdgeSepFirstDigFltrTimebaseSrc(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{Cchar})::int32
+end
+
+function DAQmxResetCITwoEdgeSepFirstDigFltrTimebaseSrc(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCITwoEdgeSepFirstDigFltrTimebaseSrc(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCITwoEdgeSepFirstDigFltrTimebaseRate(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCITwoEdgeSepFirstDigFltrTimebaseRate(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{float64})::int32
+end
+
+function DAQmxSetCITwoEdgeSepFirstDigFltrTimebaseRate(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCITwoEdgeSepFirstDigFltrTimebaseRate(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::float64)::int32
+end
+
+function DAQmxResetCITwoEdgeSepFirstDigFltrTimebaseRate(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCITwoEdgeSepFirstDigFltrTimebaseRate(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCITwoEdgeSepFirstDigSyncEnable(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCITwoEdgeSepFirstDigSyncEnable(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{bool32})::int32
+end
+
+function DAQmxSetCITwoEdgeSepFirstDigSyncEnable(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCITwoEdgeSepFirstDigSyncEnable(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::bool32)::int32
+end
+
+function DAQmxResetCITwoEdgeSepFirstDigSyncEnable(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCITwoEdgeSepFirstDigSyncEnable(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCITwoEdgeSepFirstEdge(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCITwoEdgeSepFirstEdge(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{int32})::int32
+end
+
+function DAQmxSetCITwoEdgeSepFirstEdge(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCITwoEdgeSepFirstEdge(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::int32)::int32
+end
+
+function DAQmxResetCITwoEdgeSepFirstEdge(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCITwoEdgeSepFirstEdge(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCITwoEdgeSepSecondTerm(taskHandle, channel, data, bufferSize)
+    @ccall libnidaq.DAQmxGetCITwoEdgeSepSecondTerm(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{Cchar}, bufferSize::uInt32)::int32
+end
+
+function DAQmxSetCITwoEdgeSepSecondTerm(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCITwoEdgeSepSecondTerm(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{Cchar})::int32
+end
+
+function DAQmxResetCITwoEdgeSepSecondTerm(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCITwoEdgeSepSecondTerm(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCITwoEdgeSepSecondTermCfg(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCITwoEdgeSepSecondTermCfg(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{int32})::int32
+end
+
+function DAQmxSetCITwoEdgeSepSecondTermCfg(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCITwoEdgeSepSecondTermCfg(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::int32)::int32
+end
+
+function DAQmxResetCITwoEdgeSepSecondTermCfg(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCITwoEdgeSepSecondTermCfg(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCITwoEdgeSepSecondLogicLvlBehavior(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCITwoEdgeSepSecondLogicLvlBehavior(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{int32})::int32
+end
+
+function DAQmxSetCITwoEdgeSepSecondLogicLvlBehavior(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCITwoEdgeSepSecondLogicLvlBehavior(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::int32)::int32
+end
+
+function DAQmxResetCITwoEdgeSepSecondLogicLvlBehavior(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCITwoEdgeSepSecondLogicLvlBehavior(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
+function DAQmxGetCITwoEdgeSepSecondDigFltrEnable(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxGetCITwoEdgeSepSecondDigFltrEnable(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::Ptr{bool32})::int32
+end
+
+function DAQmxSetCITwoEdgeSepSecondDigFltrEnable(taskHandle, channel, data)
+    @ccall libnidaq.DAQmxSetCITwoEdgeSepSecondDigFltrEnable(taskHandle::TaskHandle, channel::Ptr{Cchar}, data::bool32)::int32
+end
+
+function DAQmxResetCITwoEdgeSepSecondDigFltrEnable(taskHandle, channel)
+    @ccall libnidaq.DAQmxResetCITwoEdgeSepSecondDigFltrEnable(taskHandle::TaskHandle, channel::Ptr{Cchar})::int32
+end
+
