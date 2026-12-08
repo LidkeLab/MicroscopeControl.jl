@@ -294,6 +294,52 @@ task_call_names(t) = first.(task_calls(t))
         @test e.handle == C_NULL
     end
 
+    @testset "the calls a counter-and-clocked-output instrument makes" begin
+        # The names and shapes an instrument package that counts photons on counter inputs and clocks digital
+        # outputs uses (its own list), on one gated-counting cycle.
+        FK.reset!()
+        ci = N.CITask()
+        N.add_ci_count_edges!(ci, "Dev1/ctr0"; edge = N.Rising, terminal = "/Dev1/PFI8")
+        N.configure_timing!(ci; source = "/Dev1/PFI12", active_edge = N.Falling, sample_mode = N.ContinuousSamples,
+                            samples_per_channel = 2000)
+        p = N.CITask()
+        N.add_ci_period!(p, "Dev1/ctr2"; units = :Seconds, meas_method = :LowFreq1Ctr, terminal = "/Dev1/PFI10")
+        @test task_calls(p) == [
+            (:DAQmxCreateCIPeriodChan, Any["Dev1/ctr2", "", 1e-6, 1.0, Int32(N.DAQmx_Val_Seconds),
+                                           Int32(N.DAQmx_Val_Rising), Int32(N.DAQmx_Val_LowFreq1Ctr), 0.001,
+                                           UInt32(4), C_NULL]),
+            (:DAQmxSetCIPeriodTerm, Any["Dev1/ctr2", "/Dev1/PFI10"])]
+        d = N.DOTask("Dev1/port0/line0:7"; line_grouping = N.ChannelForAllLines)
+        N.configure_implicit_timing!(d; sample_mode = N.FiniteSamples, samples_per_channel = 3)
+        @test N.write(d, UInt32[1, 0, 1]; auto_start = false) == 3
+        @test task_calls(d)[end][1] === :DAQmxWriteDigitalU32
+        @test task_calls(d)[end][2][[1, 2, 5]] == Any[Int32(3), UInt32(0), UInt32[1, 0, 1]]
+        N.write_scalar(d, UInt32(0x81))
+        @test task_calls(d)[end] == (:DAQmxWriteDigitalScalarU32, Any[UInt32(1), 10.0, UInt32(0x81), C_NULL])
+        N.start!(ci); N.start!(d)
+        FK.scalar[:available] = UInt32(2); FK.scalar[:generated] = UInt64(3); FK.scalar[:done] = UInt32(1)
+        @test N.available_samples(ci) == 2
+        @test N.total_samples_generated(d) == 3
+        @test N.is_done(d) === true
+        FK.samples[:DAQmxReadCounterF64] = Any[[100.0, 250.0]]
+        @test N.read(ci, Float64; samples_per_channel = 2, timeout = 1.0) == [100.0, 250.0]
+        di = N.DITask("Dev1/port1/line0:3"; line_grouping = N.ChannelForAllLines)
+        FK.samples[:DAQmxReadDigitalU32] = Any[UInt32[0x5, 0xa]]
+        @test N.read(di, UInt32; samples_per_channel = 2) == UInt32[0x5, 0xa]
+        @test task_calls(di)[end][2][3] == Int32(N.DAQmx_Val_GroupByScanNumber)
+        FK.scalar[:di] = UInt32(0x3)
+        @test N.read_scalar(di) == 0x3
+        FK.scalar[:ci] = UInt32(7)
+        @test N.read_scalar(ci) == 7
+        # Raw calls it made itself, now through the generated wrappers; `libnidaq` and `task.handle` as before.
+        @test N.libnidaq isa String && ci.handle isa N.TaskHandle
+        for f in (:DAQmxGetCICountEdgesTerm, :DAQmxGetCIPulseWidthTerm, :DAQmxCreateCIPulseWidthChan, :DAQmxSetDOTristate)
+            @test isdefined(N, f)
+        end
+        foreach(N.stop!, (ci, d)); foreach(N.clear!, (ci, p, d, di))
+        @test isempty(FK.live)
+    end
+
     @testset "thermocouple CJC source values" begin
         # DAQmx.jl sent DAQmx_Val_External for :ConstVal and 10232, no NI value, for :Chan.
         FK.reset!()

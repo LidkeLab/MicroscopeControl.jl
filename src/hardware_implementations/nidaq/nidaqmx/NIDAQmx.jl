@@ -29,15 +29,24 @@ lacks (one newer than its version) throws when it is called. Ask the driver's ve
 
 # What is tested, and what is not
 
-The suite never reaches a library: it replaces the raw wrappers with a recorder (`test/nidaqmx_fake.jl`) and checks
-which wrappers the Julia layer calls and with what. Tested that way: task creation and clearing; analog voltage
-channels, scalar reads and writes; digital channels and scalar reads and writes; device and channel listing and
-voltage ranges; counter-input count-edges and pulse-width channels with a terminal; counter-output pulse channels;
-sample-clock and implicit timing; digital start triggers; finite and continuous array reads and array writes; error
-mapping. **Everything else in the Julia layer is untested** (the other analog and counter channel kinds, analog and
-reference triggers, the property table, buffer configuration, calibration and reset), and nothing at all has run
-against NI's driver here. The raw wrappers' types come from the header; 157 of them were compared with DAQmx.jl's
-hand-written signatures and agree.
+The suite never reaches NI's library. It replaces the raw wrappers the Julia layer calls with a recorder
+(`test/nidaqmx_fake.jl`) that converts each argument to the C type the header declares, as `ccall` would, and checks
+which wrappers are called with what. Tested that way: creating and clearing tasks (a refused clear keeps the handle);
+analog voltage input and output channels; thermocouple channels' cold-junction source codes; digital channels with
+either line grouping; counter inputs counting edges, measuring pulse width and measuring period, each on a terminal;
+counter-output pulses by time and by frequency on a terminal; sample-clock and implicit timing; digital edge start
+triggers; start, stop, wait and done; scalar reads (analog, digital, counter) and writes (analog, digital); array
+reads (analog `Float64` in both fill modes and `Int16`, digital `UInt32`, counter `UInt32` and `Float64`), finite and
+continuous, and with `samples_per_channel = -1`; array writes (analog in both layouts, digital `UInt8` and `UInt32`);
+available and generated sample counts; device names, channel and line lists, voltage ranges; errors with NI's
+extended message or its short description, and warnings. A child process checks that loading makes no NI call and
+that a function the library lacks fails only when called.
+
+**Untested:** the other analog channel kinds (current, RTD, resistance, accelerometer, function generator), the other
+counter channels (frequency, two-edge separation, encoders, pulses by ticks), analog and reference triggers, change
+detection and handshaking timing, the property table, buffer configuration, device attributes other than the lists
+above, calibration and reset. Nothing here has run against NI's driver. The raw wrappers' C types come from NI's
+header; 157 of them were compared with DAQmx.jl's hand-written signatures and agree.
 """
 module NIDAQmx
 

@@ -16,6 +16,11 @@ mc_internal(obj) = !mc_public(obj)
 const AGENT_PUBLIC_OBJECTS = Any[getfield(MicroscopeControl.Agent, n) for n in names(MicroscopeControl.Agent)
                                  if isdefined(MicroscopeControl.Agent, n)]
 agent_internal(obj) = !any(o -> o === obj, AGENT_PUBLIC_OBJECTS)
+# NIDAQmx, a public submodule too: the Julia layer's names (exported from it, or declared `public` there) and the
+# `read`/`write` methods it adds go in its page's main section; every other docstring in its "Internals".
+const NIDAQMX_PUBLIC_OBJECTS = Any[getfield(MicroscopeControl.NIDAQmx, n) for n in names(MicroscopeControl.NIDAQmx)
+                                   if isdefined(MicroscopeControl.NIDAQmx, n)]
+nidaqmx_public(obj) = obj === Base.read || obj === Base.write || any(o -> o === obj, NIDAQMX_PUBLIC_OBJECTS)
 
 doc = makedocs(;
     modules=[MicroscopeControl],
@@ -40,6 +45,7 @@ doc = makedocs(;
             "Stages" => "api/stages.md",
             "Light sources" => "api/lightsources.md",
             "DAQ and FPGA boards" => "api/daq.md",
+            "NI-DAQmx" => "api/nidaqmx.md",
             "Attenuators" => "api/attenuators.md",
             "Spatial light modulators" => "api/slm.md",
             "Triggerscope" => "api/triggerscope.md",

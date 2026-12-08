@@ -240,9 +240,9 @@ deletion fails the command.
 `MicroscopeControl.LightsOffError` to inspect its `failures` name/error pairs, and
 treat every light named there as possibly emitting.
 
-**[limitation, 0.2.7-DEV]** A failed task deletion may leave the channel reserved and
-`light_off` throwing with `is_on = true`. DAQmx.jl's explicit `clear!` keeps
-the handle on error, and its `Task` finalizer retries clear at garbage
+**[limitation, 0.3.0-DEV]** A failed task deletion may leave the channel reserved and
+`light_off` throwing with `is_on = true`. `MicroscopeControl.NIDAQmx`'s explicit `clear!` keeps
+the handle on error, and a `DAQTask`'s finalizer retries clear at garbage
 collection. Try `GC.gc()`, then `light_off`; if that still fails, restart Julia and call
 `initialize`, which writes 0. Whether a failed deletion actually leaves a
 channel reserved is untested on hardware.

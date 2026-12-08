@@ -190,7 +190,8 @@ answer(::Val{:DAQmxGetTaskChannels}, h, buf, size) = answer_string(join(get(chan
 
 for f in (:DAQmxCreateAIVoltageChan, :DAQmxCreateAOVoltageChan, :DAQmxCreateDIChan, :DAQmxCreateDOChan,
           :DAQmxCreateCICountEdgesChan, :DAQmxCreateCIPulseWidthChan, :DAQmxCreateCOPulseChanFreq,
-          :DAQmxCreateCOPulseChanTime, :DAQmxCreateCOPulseChanTicks, :DAQmxCreateAIThrmcplChan)
+          :DAQmxCreateCOPulseChanTime, :DAQmxCreateCOPulseChanTicks, :DAQmxCreateAIThrmcplChan,
+          :DAQmxCreateCIPeriodChan)
     @eval answer(::Val{$(QuoteNode(f))}, h, physical, assigned, rest...) = (new_channel!(h, physical, assigned); nothing)
 end
 
@@ -214,6 +215,9 @@ answer(::Val{:DAQmxReadAnalogScalarF64}, h, timeout, ref, reserved) = (ref[] = g
 answer(::Val{:DAQmxReadDigitalScalarU32}, h, timeout, ref, reserved) = (ref[] = get(scalar, :di, 0x0); nothing)
 answer(::Val{:DAQmxReadCounterScalarU32}, h, timeout, ref, reserved) = (ref[] = get(scalar, :ci, 0x0); nothing)
 answer(::Val{:DAQmxGetBufInputBufSize}, h, ref) = (ref[] = input_buffer[]; nothing)
+answer(::Val{:DAQmxIsTaskDone}, h, ref) = (ref[] = get(scalar, :done, 0x0); nothing)
+answer(::Val{:DAQmxGetReadAvailSampPerChan}, h, ref) = (ref[] = get(scalar, :available, 0x0); nothing)
+answer(::Val{:DAQmxGetWriteTotalSampPerChanGenerated}, h, ref) = (ref[] = get(scalar, :generated, 0x0); nothing)
 
 # Array readers: the next queued block (rows are samples, columns channels), written in the layout asked for.
 function read_block!(name, h, nsamps, buf, bufsize, nread; fill_mode = nothing)
@@ -263,7 +267,8 @@ const WRAPPED = [
     :DAQmxCreateAIVoltageChan, :DAQmxCreateAOVoltageChan, :DAQmxCreateDIChan, :DAQmxCreateDOChan,
     :DAQmxCreateCICountEdgesChan, :DAQmxCreateCIPulseWidthChan,
     :DAQmxCreateCOPulseChanFreq, :DAQmxCreateCOPulseChanTime, :DAQmxCreateCOPulseChanTicks,
-    :DAQmxCreateAIThrmcplChan, :DAQmxSetCICountEdgesTerm, :DAQmxSetCIPulseWidthTerm, :DAQmxSetCOPulseTerm,
+    :DAQmxCreateAIThrmcplChan, :DAQmxCreateCIPeriodChan, :DAQmxSetCICountEdgesTerm, :DAQmxSetCIPulseWidthTerm,
+    :DAQmxSetCIPeriodTerm, :DAQmxSetCOPulseTerm, :DAQmxGetReadAvailSampPerChan, :DAQmxGetWriteTotalSampPerChanGenerated,
     :DAQmxCfgSampClkTiming, :DAQmxCfgImplicitTiming, :DAQmxCfgDigEdgeStartTrig,
     :DAQmxGetBufInputBufSize,
     :DAQmxReadAnalogScalarF64, :DAQmxReadDigitalScalarU32, :DAQmxReadCounterScalarU32,
