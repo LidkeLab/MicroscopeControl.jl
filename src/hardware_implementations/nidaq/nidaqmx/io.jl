@@ -41,7 +41,7 @@ function _read_array(reader, task::DAQTask, ::Type{T}, samples_per_channel::Inte
     room = _read_room(task, samples_per_channel)
     data = Vector{T}(undef, room * nchan)
     nread = Ref{int32}(0)
-    @check reader(task.handle, Int32(samples_per_channel), Float64(timeout), _val(fill_mode), data,
+    @check reader(task, Int32(samples_per_channel), Float64(timeout), _val(fill_mode), data,
                   UInt32(length(data)), nread, C_NULL)
     return _shape(data, Int(nread[]), nchan, room, fill_mode)
 end
@@ -85,7 +85,7 @@ function Base.read(task::CITask, ::Type{T}; samples_per_channel::Integer = -1,
     room = _read_room(task, samples_per_channel)
     data = Vector{T}(undef, room)
     nread = Ref{int32}(0)
-    @check reader(task.handle, Int32(samples_per_channel), Float64(timeout), data, UInt32(length(data)), nread,
+    @check reader(task, Int32(samples_per_channel), Float64(timeout), data, UInt32(length(data)), nread,
                   C_NULL)
     return data[1:nread[]]
 end
@@ -97,7 +97,7 @@ Read one sample from a one-channel analog input task (`DAQmxReadAnalogScalarF64`
 """
 function read_scalar(task::AITask; timeout::Real = 10.0)
     value = Ref{float64}(0.0)
-    @check DAQmxReadAnalogScalarF64(task.handle, Float64(timeout), value, C_NULL)
+    @check DAQmxReadAnalogScalarF64(task, Float64(timeout), value, C_NULL)
     return value[]
 end
 
@@ -109,7 +109,7 @@ line `n` of the port, even when the channel holds one line.
 """
 function read_scalar(task::DITask; timeout::Real = 10.0)
     value = Ref{uInt32}(0)
-    @check DAQmxReadDigitalScalarU32(task.handle, Float64(timeout), value, C_NULL)
+    @check DAQmxReadDigitalScalarU32(task, Float64(timeout), value, C_NULL)
     return value[]
 end
 
@@ -120,7 +120,7 @@ Read one count from a counter input task (`DAQmxReadCounterScalarU32`).
 """
 function read_scalar(task::CITask; timeout::Real = 10.0)
     value = Ref{uInt32}(0)
-    @check DAQmxReadCounterScalarU32(task.handle, Float64(timeout), value, C_NULL)
+    @check DAQmxReadCounterScalarU32(task, Float64(timeout), value, C_NULL)
     return value[]
 end
 
@@ -148,7 +148,7 @@ function _write_array(writer, task::DAQTask, data::AbstractArray, ::Type{T}, aut
                       data_layout::FillMode) where {T}
     n, buf = _write_buffer(task, data, T, data_layout)
     written = Ref{int32}(0)
-    @check writer(task.handle, Int32(n), _bool32(auto_start), Float64(timeout), _val(data_layout), buf, written,
+    @check writer(task, Int32(n), _bool32(auto_start), Float64(timeout), _val(data_layout), buf, written,
                   C_NULL)
     return Int(written[])
 end
@@ -184,7 +184,7 @@ end
 Write one sample to a one-channel analog output task (`DAQmxWriteAnalogScalarF64`).
 """
 function write_scalar(task::AOTask, value::Real; auto_start::Bool = true, timeout::Real = 10.0)
-    @check DAQmxWriteAnalogScalarF64(task.handle, _bool32(auto_start), Float64(timeout), Float64(value), C_NULL)
+    @check DAQmxWriteAnalogScalarF64(task, _bool32(auto_start), Float64(timeout), Float64(value), C_NULL)
     return nothing
 end
 
@@ -195,7 +195,7 @@ Write one sample to a one-channel digital output task (`DAQmxWriteDigitalScalarU
 drives line `n` of the port, even when the channel holds one line.
 """
 function write_scalar(task::DOTask, value::Integer; auto_start::Bool = true, timeout::Real = 10.0)
-    @check DAQmxWriteDigitalScalarU32(task.handle, _bool32(auto_start), Float64(timeout), UInt32(value), C_NULL)
+    @check DAQmxWriteDigitalScalarU32(task, _bool32(auto_start), Float64(timeout), UInt32(value), C_NULL)
     return nothing
 end
 
@@ -210,7 +210,7 @@ Samples per channel waiting in the input buffer (`DAQmxGetReadAvailSampPerChan`)
 """
 function available_samples(task::DAQTask)
     n = Ref{uInt32}(0)
-    @check DAQmxGetReadAvailSampPerChan(task.handle, n)
+    @check DAQmxGetReadAvailSampPerChan(task, n)
     return Int(n[])
 end
 
@@ -221,7 +221,7 @@ Free space in the output buffer, in samples per channel (`DAQmxGetWriteSpaceAvai
 """
 function space_available(task::DAQTask)
     n = Ref{uInt32}(0)
-    @check DAQmxGetWriteSpaceAvail(task.handle, n)
+    @check DAQmxGetWriteSpaceAvail(task, n)
     return Int(n[])
 end
 
@@ -232,7 +232,7 @@ Samples per channel acquired since the task started (`DAQmxGetReadTotalSampPerCh
 """
 function total_samples_acquired(task::DAQTask)
     n = Ref{uInt64}(0)
-    @check DAQmxGetReadTotalSampPerChanAcquired(task.handle, n)
+    @check DAQmxGetReadTotalSampPerChanAcquired(task, n)
     return Int(n[])
 end
 
@@ -243,6 +243,6 @@ Samples per channel generated since the task started (`DAQmxGetWriteTotalSampPer
 """
 function total_samples_generated(task::DAQTask)
     n = Ref{uInt64}(0)
-    @check DAQmxGetWriteTotalSampPerChanGenerated(task.handle, n)
+    @check DAQmxGetWriteTotalSampPerChanGenerated(task, n)
     return Int(n[])
 end

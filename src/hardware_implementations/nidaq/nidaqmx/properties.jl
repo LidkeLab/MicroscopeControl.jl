@@ -59,7 +59,7 @@ The channel's type: `:AI`, `:AO`, `:DI`, `:DO`, `:CI`, `:CO`, or `:Unknown`.
 """
 function channel_type(task::DAQTask, channel::AbstractString)
     val = Ref{int32}(0)
-    @check DAQmxGetChanType(task.handle, String(channel), val)
+    @check DAQmxGetChanType(task, String(channel), val)
     for (code, sym) in ((DAQmx_Val_AI, :AI), (DAQmx_Val_AO, :AO), (DAQmx_Val_DI, :DI), (DAQmx_Val_DO, :DO),
                         (DAQmx_Val_CI, :CI), (DAQmx_Val_CO, :CO))
         val[] == code && return sym
@@ -77,7 +77,7 @@ function measurement_type(task::DAQTask, channel::AbstractString)
                   CO = DAQmxGetCOOutputType), channel_type(task, channel), nothing)
     getter === nothing && return Int32(0)
     val = Ref{int32}(0)
-    @check getter(task.handle, String(channel), val)
+    @check getter(task, String(channel), val)
     return val[]
 end
 
@@ -94,7 +94,7 @@ A channel property from [`CHANNEL_PROPERTIES`](@ref).
 function get_channel_property(task::DAQTask, channel::AbstractString, property::Symbol)
     p = _property(CHANNEL_PROPERTIES, "channel", property)
     val = Ref{p.value_type}(zero(p.value_type))
-    @check _raw(p.getter)(task.handle, String(channel), val)
+    @check _raw(p.getter)(task, String(channel), val)
     return val[]
 end
 
@@ -106,7 +106,7 @@ Set a channel property from [`CHANNEL_PROPERTIES`](@ref); a read-only one throws
 function set_channel_property!(task::DAQTask, channel::AbstractString, property::Symbol, value)
     p = _property(CHANNEL_PROPERTIES, "channel", property)
     is_settable(p) || throw(ArgumentError("Property $property is read-only"))
-    @check _raw(p.setter)(task.handle, String(channel), convert(p.value_type, value))
+    @check _raw(p.setter)(task, String(channel), convert(p.value_type, value))
     return nothing
 end
 
@@ -118,7 +118,7 @@ A task property from [`TASK_PROPERTIES`](@ref).
 function get_task_property(task::DAQTask, property::Symbol)
     p = _property(TASK_PROPERTIES, "task", property)
     val = Ref{p.value_type}(zero(p.value_type))
-    @check _raw(p.getter)(task.handle, val)
+    @check _raw(p.getter)(task, val)
     return val[]
 end
 
@@ -130,7 +130,7 @@ Set a task property from [`TASK_PROPERTIES`](@ref); a read-only one throws an `A
 function set_task_property!(task::DAQTask, property::Symbol, value)
     p = _property(TASK_PROPERTIES, "task", property)
     is_settable(p) || throw(ArgumentError("Property $property is read-only"))
-    @check _raw(p.setter)(task.handle, convert(p.value_type, value))
+    @check _raw(p.setter)(task, convert(p.value_type, value))
     return nothing
 end
 

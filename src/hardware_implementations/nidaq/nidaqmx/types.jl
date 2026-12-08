@@ -24,6 +24,11 @@ Fields: `handle`, NI's task handle (`C_NULL` once cleared), and `name`.
 
 [`clear!`](@ref) releases the task in NI-DAQmx. A task not cleared is cleared by its finalizer when it is garbage
 collected; a finalizer's failure is not reported.
+
+A task can be passed to a raw wrapper wherever NI takes a `TaskHandle` (`DAQmxStartTask(task)`): `ccall` converts it
+to its handle and keeps the task alive for the call, so its finalizer cannot clear the handle while NI is using it.
+Every call in the Julia layer passes the task this way. A caller that passes `task.handle` instead must keep `task`
+alive itself (`GC.@preserve task DAQmxStartTask(task.handle)`).
 """
 mutable struct DAQTask{K<:TaskKind}
     handle::TaskHandle
@@ -33,13 +38,18 @@ mutable struct DAQTask{K<:TaskKind}
         task = new{K}(handle, String(name))
         finalizer(task) do t
             if t.handle != C_NULL
-                DAQmxClearTask(t.handle)
+                DAQmxClearTask(t)
                 t.handle = C_NULL
             end
         end
         return task
     end
 end
+
+# A task where NI takes a TaskHandle: `ccall` keeps the result of `cconvert` (the task) alive for the call and passes
+# what `unsafe_convert` makes of it (the handle).
+Base.cconvert(::Type{TaskHandle}, task::DAQTask) = task
+Base.unsafe_convert(::Type{TaskHandle}, task::DAQTask) = task.handle
 
 const AITask = DAQTask{AnalogInputKind}
 const AOTask = DAQTask{AnalogOutputKind}
@@ -247,7 +257,8 @@ end
 """
     task_handle(task::DAQTask) -> TaskHandle
 
-NI's handle for the task, for a raw wrapper.
+NI's handle for the task. A raw wrapper also takes the task itself, which keeps it alive for the call (see
+[`DAQTask`](@ref)); with the bare handle, the caller keeps the task alive.
 """
 task_handle(task::DAQTask) = task.handle
 

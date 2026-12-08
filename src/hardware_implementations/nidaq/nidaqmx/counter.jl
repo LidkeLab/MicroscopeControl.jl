@@ -16,7 +16,7 @@ _virtual(counter::AbstractString, name::AbstractString) = String(isempty(name) ?
 
 # Route `terminal` to the channel with `setter` (a raw DAQmxSet...Term wrapper), unless it is empty.
 function _set_terminal(setter, task::DAQTask, channel::AbstractString, terminal::AbstractString)
-    isempty(terminal) || @check setter(task.handle, String(channel), String(terminal))
+    isempty(terminal) || @check setter(task, String(channel), String(terminal))
     return nothing
 end
 
@@ -31,7 +31,7 @@ function add_ci_count_edges!(task::CITask, counter::AbstractString;
                              edge::Edge = Rising, initial_count::Integer = 0,
                              count_direction::CountDirection = CountUp,
                              terminal::AbstractString = "", name::AbstractString = "")
-    @check DAQmxCreateCICountEdgesChan(task.handle, String(counter), String(name), _val(edge),
+    @check DAQmxCreateCICountEdgesChan(task, String(counter), String(name), _val(edge),
                                        UInt32(initial_count), _val(count_direction))
     _set_terminal(DAQmxSetCICountEdgesTerm, task, _virtual(counter, name), terminal)
     return task
@@ -54,7 +54,7 @@ function add_ci_freq!(task::CITask, counter::AbstractString;
     units_code = _code("units", units, (:Hz => DAQmx_Val_Hz, :Ticks => DAQmx_Val_Ticks,
                                         :FromCustomScale => DAQmx_Val_FromCustomScale))
     method_code = _code("meas_method", meas_method, _MEAS_METHODS)
-    @check DAQmxCreateCIFreqChan(task.handle, String(counter), String(name), Float64(min_val), Float64(max_val),
+    @check DAQmxCreateCIFreqChan(task, String(counter), String(name), Float64(min_val), Float64(max_val),
                                  units_code, _val(edge), method_code, Float64(meas_time), UInt32(divisor),
                                  _optstr(custom_scale))
     _set_terminal(DAQmxSetCIFreqTerm, task, _virtual(counter, name), terminal)
@@ -76,7 +76,7 @@ function add_ci_period!(task::CITask, counter::AbstractString;
                         name::AbstractString = "", custom_scale::AbstractString = "")
     units_code = _code("units", units, _SECONDS_UNITS)
     method_code = _code("meas_method", meas_method, _MEAS_METHODS)
-    @check DAQmxCreateCIPeriodChan(task.handle, String(counter), String(name), Float64(min_val), Float64(max_val),
+    @check DAQmxCreateCIPeriodChan(task, String(counter), String(name), Float64(min_val), Float64(max_val),
                                    units_code, _val(edge), method_code, Float64(meas_time), UInt32(divisor),
                                    _optstr(custom_scale))
     _set_terminal(DAQmxSetCIPeriodTerm, task, _virtual(counter, name), terminal)
@@ -96,7 +96,7 @@ function add_ci_pulse_width!(task::CITask, counter::AbstractString;
                              terminal::AbstractString = "", name::AbstractString = "",
                              custom_scale::AbstractString = "")
     units_code = _code("units", units, _SECONDS_UNITS)
-    @check DAQmxCreateCIPulseWidthChan(task.handle, String(counter), String(name), Float64(min_val),
+    @check DAQmxCreateCIPulseWidthChan(task, String(counter), String(name), Float64(min_val),
                                        Float64(max_val), units_code, _val(starting_edge), _optstr(custom_scale))
     _set_terminal(DAQmxSetCIPulseWidthTerm, task, _virtual(counter, name), terminal)
     return task
@@ -117,7 +117,7 @@ function add_ci_two_edge_sep!(task::CITask, counter::AbstractString;
                               second_terminal::AbstractString = "", name::AbstractString = "",
                               custom_scale::AbstractString = "")
     units_code = _code("units", units, _SECONDS_UNITS)
-    @check DAQmxCreateCITwoEdgeSepChan(task.handle, String(counter), String(name), Float64(min_val),
+    @check DAQmxCreateCITwoEdgeSepChan(task, String(counter), String(name), Float64(min_val),
                                        Float64(max_val), units_code, _val(first_edge), _val(second_edge),
                                        _optstr(custom_scale))
     chan = _virtual(counter, name)
@@ -150,7 +150,7 @@ function add_ci_ang_encoder!(task::CITask, counter::AbstractString;
                              name::AbstractString = "", custom_scale::AbstractString = "")
     units_code = _code("units", units, (:Degrees => DAQmx_Val_Degrees, :Radians => DAQmx_Val_Radians,
                                         :Ticks => DAQmx_Val_Ticks, :FromCustomScale => DAQmx_Val_FromCustomScale))
-    @check DAQmxCreateCIAngEncoderChan(task.handle, String(counter), String(name), _val(decoding_type),
+    @check DAQmxCreateCIAngEncoderChan(task, String(counter), String(name), _val(decoding_type),
                                        _bool32(z_idx_enable), Float64(z_idx_val), _val(z_idx_phase), units_code,
                                        UInt32(pulses_per_rev), Float64(initial_angle), _optstr(custom_scale))
     _set_encoder_terminals(task, _virtual(counter, name), a_terminal, b_terminal, z_terminal)
@@ -174,7 +174,7 @@ function add_ci_lin_encoder!(task::CITask, counter::AbstractString;
                              name::AbstractString = "", custom_scale::AbstractString = "")
     units_code = _code("units", units, (:Meters => DAQmx_Val_Meters, :Inches => DAQmx_Val_Inches,
                                         :Ticks => DAQmx_Val_Ticks, :FromCustomScale => DAQmx_Val_FromCustomScale))
-    @check DAQmxCreateCILinEncoderChan(task.handle, String(counter), String(name), _val(decoding_type),
+    @check DAQmxCreateCILinEncoderChan(task, String(counter), String(name), _val(decoding_type),
                                        _bool32(z_idx_enable), Float64(z_idx_val), _val(z_idx_phase), units_code,
                                        Float64(dist_per_pulse), Float64(initial_pos), _optstr(custom_scale))
     _set_encoder_terminals(task, _virtual(counter, name), a_terminal, b_terminal, z_terminal)
@@ -198,7 +198,7 @@ function add_co_pulse_freq!(task::COTask, counter::AbstractString;
                             duty_cycle::Real = 0.5, terminal::AbstractString = "",
                             name::AbstractString = "")
     units_code = _code("units", units, (:Hz => DAQmx_Val_Hz,))
-    @check DAQmxCreateCOPulseChanFreq(task.handle, String(counter), String(name), units_code, _val(idle_state),
+    @check DAQmxCreateCOPulseChanFreq(task, String(counter), String(name), units_code, _val(idle_state),
                                       Float64(initial_delay), Float64(freq), Float64(duty_cycle))
     _set_terminal(DAQmxSetCOPulseTerm, task, _virtual(counter, name), terminal)
     return task
@@ -217,7 +217,7 @@ function add_co_pulse_time!(task::COTask, counter::AbstractString;
                             high_time::Real = 0.001, terminal::AbstractString = "",
                             name::AbstractString = "")
     units_code = _code("units", units, (:Seconds => DAQmx_Val_Seconds,))
-    @check DAQmxCreateCOPulseChanTime(task.handle, String(counter), String(name), units_code, _val(idle_state),
+    @check DAQmxCreateCOPulseChanTime(task, String(counter), String(name), units_code, _val(idle_state),
                                       Float64(initial_delay), Float64(low_time), Float64(high_time))
     _set_terminal(DAQmxSetCOPulseTerm, task, _virtual(counter, name), terminal)
     return task
@@ -235,7 +235,7 @@ function add_co_pulse_ticks!(task::COTask, counter::AbstractString;
                              initial_delay::Integer = 0, low_ticks::Integer = 100,
                              high_ticks::Integer = 100, terminal::AbstractString = "",
                              name::AbstractString = "")
-    @check DAQmxCreateCOPulseChanTicks(task.handle, String(counter), String(name), _optstr(source_terminal),
+    @check DAQmxCreateCOPulseChanTicks(task, String(counter), String(name), _optstr(source_terminal),
                                        _val(idle_state), Int32(initial_delay), Int32(low_ticks), Int32(high_ticks))
     _set_terminal(DAQmxSetCOPulseTerm, task, _virtual(counter, name), terminal)
     return task

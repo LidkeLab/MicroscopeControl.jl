@@ -24,7 +24,7 @@ function add_ai_voltage!(task::AITask, channel::AbstractString;
                          units::Symbol = :Volts, name::AbstractString = "",
                          custom_scale::AbstractString = "")
     units_code = _code("units", units, (:Volts => DAQmx_Val_Volts, :FromCustomScale => DAQmx_Val_FromCustomScale))
-    @check DAQmxCreateAIVoltageChan(task.handle, String(channel), String(name), _val(terminal_config),
+    @check DAQmxCreateAIVoltageChan(task, String(channel), String(name), _val(terminal_config),
                                     Float64(min_val), Float64(max_val), units_code, _optstr(custom_scale))
     return task
 end
@@ -46,7 +46,7 @@ function add_ai_current!(task::AITask, channel::AbstractString;
     units_code = _code("units", units, (:Amps => DAQmx_Val_Amps, :FromCustomScale => DAQmx_Val_FromCustomScale))
     shunt_code = _code("shunt_resistor_loc", shunt_resistor_loc,
                        (:Default => DAQmx_Val_Default, :Internal => DAQmx_Val_Internal, :External => DAQmx_Val_External))
-    @check DAQmxCreateAICurrentChan(task.handle, String(channel), String(name), _val(terminal_config),
+    @check DAQmxCreateAICurrentChan(task, String(channel), String(name), _val(terminal_config),
                                     Float64(min_val), Float64(max_val), units_code, shunt_code,
                                     Float64(ext_shunt_resistor_val), _optstr(custom_scale))
     return task
@@ -73,7 +73,7 @@ function add_ai_thermocouple!(task::AITask, channel::AbstractString;
                      :B_Type => DAQmx_Val_B_Type_TC, :E_Type => DAQmx_Val_E_Type_TC))
     cjc_code = _code("cjc_source", cjc_source,
                      (:BuiltIn => DAQmx_Val_BuiltIn, :ConstVal => DAQmx_Val_ConstVal, :Chan => DAQmx_Val_Chan))
-    @check DAQmxCreateAIThrmcplChan(task.handle, String(channel), String(name), Float64(min_val), Float64(max_val),
+    @check DAQmxCreateAIThrmcplChan(task, String(channel), String(name), Float64(min_val), Float64(max_val),
                                     units_code, tc_code, cjc_code, Float64(cjc_val), _optstr(cjc_channel))
     return task
 end
@@ -98,7 +98,7 @@ function add_ai_rtd!(task::AITask, channel::AbstractString;
                      (:Pt3750 => DAQmx_Val_Pt3750, :Pt3851 => DAQmx_Val_Pt3851, :Pt3911 => DAQmx_Val_Pt3911,
                       :Pt3916 => DAQmx_Val_Pt3916, :Pt3920 => DAQmx_Val_Pt3920, :Pt3928 => DAQmx_Val_Pt3928,
                       :Custom => DAQmx_Val_Custom))
-    @check DAQmxCreateAIRTDChan(task.handle, String(channel), String(name), Float64(min_val), Float64(max_val),
+    @check DAQmxCreateAIRTDChan(task, String(channel), String(name), Float64(min_val), Float64(max_val),
                                 units_code, rtd_code, _val(resistance_config), _val(current_excit_source),
                                 Float64(current_excit_val), Float64(r0))
     return task
@@ -118,7 +118,7 @@ function add_ai_resistance!(task::AITask, channel::AbstractString;
                             current_excit_val::Real = 0.001, name::AbstractString = "",
                             custom_scale::AbstractString = "")
     units_code = _code("units", units, (:Ohms => DAQmx_Val_Ohms, :FromCustomScale => DAQmx_Val_FromCustomScale))
-    @check DAQmxCreateAIResistanceChan(task.handle, String(channel), String(name), Float64(min_val),
+    @check DAQmxCreateAIResistanceChan(task, String(channel), String(name), Float64(min_val),
                                        Float64(max_val), units_code, _val(resistance_config),
                                        _val(current_excit_source), Float64(current_excit_val),
                                        _optstr(custom_scale))
@@ -145,7 +145,7 @@ function add_ai_accel!(task::AITask, channel::AbstractString;
                                         :FromCustomScale => DAQmx_Val_FromCustomScale))
     sens_code = _code("sensitivity_units", sensitivity_units,
                       (:mVoltsPerG => DAQmx_Val_mVoltsPerG, :VoltsPerG => DAQmx_Val_VoltsPerG))
-    @check DAQmxCreateAIAccelChan(task.handle, String(channel), String(name), _val(terminal_config),
+    @check DAQmxCreateAIAccelChan(task, String(channel), String(name), _val(terminal_config),
                                   Float64(min_val), Float64(max_val), units_code, Float64(sensitivity), sens_code,
                                   _val(current_excit_source), Float64(current_excit_val), _optstr(custom_scale))
     return task
@@ -166,7 +166,7 @@ function add_ao_voltage!(task::AOTask, channel::AbstractString;
                          units::Symbol = :Volts, name::AbstractString = "",
                          custom_scale::AbstractString = "")
     units_code = _code("units", units, (:Volts => DAQmx_Val_Volts, :FromCustomScale => DAQmx_Val_FromCustomScale))
-    @check DAQmxCreateAOVoltageChan(task.handle, String(channel), String(name), Float64(min_val), Float64(max_val),
+    @check DAQmxCreateAOVoltageChan(task, String(channel), String(name), Float64(min_val), Float64(max_val),
                                     units_code, _optstr(custom_scale))
     return task
 end
@@ -182,7 +182,7 @@ function add_ao_current!(task::AOTask, channel::AbstractString;
                          units::Symbol = :Amps, name::AbstractString = "",
                          custom_scale::AbstractString = "")
     units_code = _code("units", units, (:Amps => DAQmx_Val_Amps, :FromCustomScale => DAQmx_Val_FromCustomScale))
-    @check DAQmxCreateAOCurrentChan(task.handle, String(channel), String(name), Float64(min_val), Float64(max_val),
+    @check DAQmxCreateAOCurrentChan(task, String(channel), String(name), Float64(min_val), Float64(max_val),
                                     units_code, _optstr(custom_scale))
     return task
 end
@@ -199,7 +199,7 @@ function add_ao_funcgen!(task::AOTask, channel::AbstractString;
                          name::AbstractString = "")
     type_code = _code("type", type, (:Sine => DAQmx_Val_Sine, :Triangle => DAQmx_Val_Triangle,
                                      :Square => DAQmx_Val_Square, :Sawtooth => DAQmx_Val_Sawtooth))
-    @check DAQmxCreateAOFuncGenChan(task.handle, String(channel), String(name), type_code, Float64(freq),
+    @check DAQmxCreateAOFuncGenChan(task, String(channel), String(name), type_code, Float64(freq),
                                     Float64(amplitude), Float64(offset))
     return task
 end

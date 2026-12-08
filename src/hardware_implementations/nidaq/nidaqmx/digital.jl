@@ -8,7 +8,7 @@ Add digital input lines (`"Dev1/port0/line0:7"` or a port, `"Dev1/port0"`) to th
 """
 function add_di_chan!(task::DITask, lines::AbstractString;
                       line_grouping::LineGrouping = ChannelPerLine, name::AbstractString = "")
-    @check DAQmxCreateDIChan(task.handle, String(lines), String(name), _val(line_grouping))
+    @check DAQmxCreateDIChan(task, String(lines), String(name), _val(line_grouping))
     return task
 end
 
@@ -19,7 +19,7 @@ Add digital output lines to the task (`DAQmxCreateDOChan`); see [`add_di_chan!`]
 """
 function add_do_chan!(task::DOTask, lines::AbstractString;
                       line_grouping::LineGrouping = ChannelPerLine, name::AbstractString = "")
-    @check DAQmxCreateDOChan(task.handle, String(lines), String(name), _val(line_grouping))
+    @check DAQmxCreateDOChan(task, String(lines), String(name), _val(line_grouping))
     return task
 end
 

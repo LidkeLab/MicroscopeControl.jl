@@ -11,7 +11,7 @@ samples; for a continuous one it sizes the buffer.
 function configure_timing!(task::DAQTask; source::AbstractString = "", rate::Real = 1000.0,
                            active_edge::Edge = Rising, sample_mode::SampleMode = FiniteSamples,
                            samples_per_channel::Integer = 1000)
-    @check DAQmxCfgSampClkTiming(task.handle, _optstr(source), Float64(rate), _val(active_edge), _val(sample_mode),
+    @check DAQmxCfgSampClkTiming(task, _optstr(source), Float64(rate), _val(active_edge), _val(sample_mode),
                                  UInt64(samples_per_channel))
     return task
 end
@@ -24,7 +24,7 @@ measurements are: `samples_per_channel` pulses for a finite train.
 """
 function configure_implicit_timing!(task::DAQTask; sample_mode::SampleMode = FiniteSamples,
                                     samples_per_channel::Integer = 1000)
-    @check DAQmxCfgImplicitTiming(task.handle, _val(sample_mode), UInt64(samples_per_channel))
+    @check DAQmxCfgImplicitTiming(task, _val(sample_mode), UInt64(samples_per_channel))
     return task
 end
 
@@ -38,7 +38,7 @@ function configure_change_detection_timing!(task::DITask; rising_edge_channels::
                                             falling_edge_channels::AbstractString = "",
                                             sample_mode::SampleMode = FiniteSamples,
                                             samples_per_channel::Integer = 1000)
-    @check DAQmxCfgChangeDetectionTiming(task.handle, _optstr(rising_edge_channels), _optstr(falling_edge_channels),
+    @check DAQmxCfgChangeDetectionTiming(task, _optstr(rising_edge_channels), _optstr(falling_edge_channels),
                                          _val(sample_mode), UInt64(samples_per_channel))
     return task
 end
@@ -50,7 +50,7 @@ Time the task by handshaking (`DAQmxCfgHandshakingTiming`).
 """
 function configure_handshaking_timing!(task::DAQTask; sample_mode::SampleMode = FiniteSamples,
                                        samples_per_channel::Integer = 1000)
-    @check DAQmxCfgHandshakingTiming(task.handle, _val(sample_mode), UInt64(samples_per_channel))
+    @check DAQmxCfgHandshakingTiming(task, _val(sample_mode), UInt64(samples_per_channel))
     return task
 end
 
@@ -65,7 +65,7 @@ Start the task on an edge at `source` (`"/Dev1/PFI0"`, or another task's signal 
 (`DAQmxCfgDigEdgeStartTrig`). [`start!`](@ref) then arms it.
 """
 function configure_digital_start_trigger!(task::DAQTask, source::AbstractString; edge::Edge = Rising)
-    @check DAQmxCfgDigEdgeStartTrig(task.handle, String(source), _val(edge))
+    @check DAQmxCfgDigEdgeStartTrig(task, String(source), _val(edge))
     return task
 end
 
@@ -76,7 +76,7 @@ Start the task when the analog signal at `source` crosses `level` (`DAQmxCfgAnlg
 """
 function configure_analog_start_trigger!(task::DAQTask, source::AbstractString; slope::Slope = RisingSlope,
                                          level::Real = 0.0)
-    @check DAQmxCfgAnlgEdgeStartTrig(task.handle, String(source), _val(slope), Float64(level))
+    @check DAQmxCfgAnlgEdgeStartTrig(task, String(source), _val(slope), Float64(level))
     return task
 end
 
@@ -91,7 +91,7 @@ function configure_analog_window_start_trigger!(task::DAQTask, source::AbstractS
                                                 when::Symbol = :EnteringWindow, window_top::Real = 1.0,
                                                 window_bottom::Real = -1.0)
     when_code = _code("when", when, (:EnteringWindow => DAQmx_Val_EnteringWin, :LeavingWindow => DAQmx_Val_LeavingWin))
-    @check DAQmxCfgAnlgWindowStartTrig(task.handle, String(source), when_code, Float64(window_top),
+    @check DAQmxCfgAnlgWindowStartTrig(task, String(source), when_code, Float64(window_top),
                                        Float64(window_bottom))
     return task
 end
@@ -102,7 +102,7 @@ end
 Start the task when it is started, with no trigger (`DAQmxDisableStartTrig`).
 """
 function disable_start_trigger!(task::DAQTask)
-    @check DAQmxDisableStartTrig(task.handle)
+    @check DAQmxDisableStartTrig(task)
     return task
 end
 
@@ -113,7 +113,7 @@ A digital reference trigger (`DAQmxCfgDigEdgeRefTrig`): keep `pretrigger_samples
 """
 function configure_digital_ref_trigger!(task::DAQTask, source::AbstractString; edge::Edge = Rising,
                                         pretrigger_samples::Integer = 100)
-    @check DAQmxCfgDigEdgeRefTrig(task.handle, String(source), _val(edge), UInt32(pretrigger_samples))
+    @check DAQmxCfgDigEdgeRefTrig(task, String(source), _val(edge), UInt32(pretrigger_samples))
     return task
 end
 
@@ -124,7 +124,7 @@ An analog reference trigger (`DAQmxCfgAnlgEdgeRefTrig`).
 """
 function configure_analog_ref_trigger!(task::DAQTask, source::AbstractString; slope::Slope = RisingSlope,
                                        level::Real = 0.0, pretrigger_samples::Integer = 100)
-    @check DAQmxCfgAnlgEdgeRefTrig(task.handle, String(source), _val(slope), Float64(level),
+    @check DAQmxCfgAnlgEdgeRefTrig(task, String(source), _val(slope), Float64(level),
                                    UInt32(pretrigger_samples))
     return task
 end
@@ -135,7 +135,7 @@ end
 Remove the reference trigger (`DAQmxDisableRefTrig`).
 """
 function disable_ref_trigger!(task::DAQTask)
-    @check DAQmxDisableRefTrig(task.handle)
+    @check DAQmxDisableRefTrig(task)
     return task
 end
 
@@ -150,7 +150,7 @@ The sample clock rate NI is using, in samples per second (it may differ from the
 """
 function sample_rate(task::DAQTask)
     rate = Ref{float64}(0.0)
-    @check DAQmxGetSampClkRate(task.handle, rate)
+    @check DAQmxGetSampClkRate(task, rate)
     return rate[]
 end
 
@@ -160,7 +160,7 @@ end
 Set the sample clock rate.
 """
 function set_sample_rate!(task::DAQTask, rate::Real)
-    @check DAQmxSetSampClkRate(task.handle, Float64(rate))
+    @check DAQmxSetSampClkRate(task, Float64(rate))
     return task
 end
 
@@ -169,7 +169,7 @@ end
 
 The sample clock's source terminal.
 """
-sample_clock_source(task::DAQTask) = _get_string((buf, n) -> DAQmxGetSampClkSrc(task.handle, buf, n))
+sample_clock_source(task::DAQTask) = _get_string((buf, n) -> DAQmxGetSampClkSrc(task, buf, n))
 
 """
     set_sample_clock_source!(task::DAQTask, source::AbstractString)
@@ -177,7 +177,7 @@ sample_clock_source(task::DAQTask) = _get_string((buf, n) -> DAQmxGetSampClkSrc(
 Set the sample clock's source terminal.
 """
 function set_sample_clock_source!(task::DAQTask, source::AbstractString)
-    @check DAQmxSetSampClkSrc(task.handle, String(source))
+    @check DAQmxSetSampClkSrc(task, String(source))
     return task
 end
 
@@ -188,7 +188,7 @@ The task's samples per channel (`DAQmx_SampQuant_SampPerChan`).
 """
 function samples_per_channel(task::DAQTask)
     n = Ref{uInt64}(0)
-    @check DAQmxGetSampQuantSampPerChan(task.handle, n)
+    @check DAQmxGetSampQuantSampPerChan(task, n)
     return Int(n[])
 end
 
@@ -198,7 +198,7 @@ end
 Set the task's samples per channel.
 """
 function set_samples_per_channel!(task::DAQTask, count::Integer)
-    @check DAQmxSetSampQuantSampPerChan(task.handle, UInt64(count))
+    @check DAQmxSetSampQuantSampPerChan(task, UInt64(count))
     return task
 end
 
@@ -212,7 +212,7 @@ end
 Set the input buffer's size in samples per channel (`DAQmxCfgInputBuffer`).
 """
 function configure_input_buffer!(task::DAQTask, samples_per_channel::Integer)
-    @check DAQmxCfgInputBuffer(task.handle, UInt32(samples_per_channel))
+    @check DAQmxCfgInputBuffer(task, UInt32(samples_per_channel))
     return task
 end
 
@@ -222,7 +222,7 @@ end
 Set the output buffer's size in samples per channel (`DAQmxCfgOutputBuffer`).
 """
 function configure_output_buffer!(task::DAQTask, samples_per_channel::Integer)
-    @check DAQmxCfgOutputBuffer(task.handle, UInt32(samples_per_channel))
+    @check DAQmxCfgOutputBuffer(task, UInt32(samples_per_channel))
     return task
 end
 
@@ -233,7 +233,7 @@ The input buffer's size in samples per channel (`DAQmxGetBufInputBufSize`).
 """
 function input_buffer_size(task::DAQTask)
     n = Ref{uInt32}(0)
-    @check DAQmxGetBufInputBufSize(task.handle, n)
+    @check DAQmxGetBufInputBufSize(task, n)
     return Int(n[])
 end
 
@@ -243,7 +243,7 @@ end
 Set the input buffer's size in samples per channel.
 """
 function set_input_buffer_size!(task::DAQTask, size::Integer)
-    @check DAQmxSetBufInputBufSize(task.handle, UInt32(size))
+    @check DAQmxSetBufInputBufSize(task, UInt32(size))
     return task
 end
 
@@ -254,7 +254,7 @@ The output buffer's size in samples per channel (`DAQmxGetBufOutputBufSize`).
 """
 function output_buffer_size(task::DAQTask)
     n = Ref{uInt32}(0)
-    @check DAQmxGetBufOutputBufSize(task.handle, n)
+    @check DAQmxGetBufOutputBufSize(task, n)
     return Int(n[])
 end
 
@@ -264,6 +264,6 @@ end
 Set the output buffer's size in samples per channel.
 """
 function set_output_buffer_size!(task::DAQTask, size::Integer)
-    @check DAQmxSetBufOutputBufSize(task.handle, UInt32(size))
+    @check DAQmxSetBufOutputBufSize(task, UInt32(size))
     return task
 end

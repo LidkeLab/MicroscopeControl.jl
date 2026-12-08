@@ -22,9 +22,10 @@ clear!(ci)
 ```
 
 The raw layer is one function per C function in NI's header, under NI's name, public but not exported: write
-`NIDAQmx.DAQmxSetCIPeriodTerm(task.handle, "Dev1/ctr0", "/Dev1/PFI10")` and pass the status it returns to
+`NIDAQmx.DAQmxSetCIPeriodTerm(task, "Dev1/ctr0", "/Dev1/PFI10")` and pass the status it returns to
 [`check_error`](@ref). Its arguments are untyped: a `String` for a string, a `Vector` for an array, a `Ref` for an
-out-parameter. The constants (`DAQmx_Val_*`, `DAQmx_*` attribute ids, `DAQmxError*` and `DAQmxWarning*` codes) are
+out-parameter, and the task itself where NI takes a task handle, so that `ccall` keeps the task alive for the call.
+Code that passes `task.handle` must keep the task alive itself (`GC.@preserve task ...`). The constants (`DAQmx_Val_*`, `DAQmx_*` attribute ids, `DAQmxError*` and `DAQmxWarning*` codes) are
 public too. The raw functions are not documented one by one here; NI's C reference documents them under the same
 names.
 

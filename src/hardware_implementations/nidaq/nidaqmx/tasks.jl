@@ -6,7 +6,7 @@
 Start the task (`DAQmxStartTask`).
 """
 function start!(task::DAQTask)
-    @check DAQmxStartTask(task.handle)
+    @check DAQmxStartTask(task)
     return nothing
 end
 
@@ -16,7 +16,7 @@ end
 Stop the task (`DAQmxStopTask`); it keeps its configuration and can be started again.
 """
 function stop!(task::DAQTask)
-    @check DAQmxStopTask(task.handle)
+    @check DAQmxStopTask(task)
     return nothing
 end
 
@@ -28,7 +28,7 @@ nothing. If NI refuses, the handle is kept, so a later `clear!` or the finalizer
 """
 function clear!(task::DAQTask)
     if task.handle != C_NULL
-        @check DAQmxClearTask(task.handle)
+        @check DAQmxClearTask(task)
         task.handle = C_NULL
     end
     return nothing
@@ -41,7 +41,7 @@ Wait until the task has acquired or generated all its samples (`DAQmxWaitUntilTa
 `-1` waits without limit.
 """
 function wait_until_done(task::DAQTask; timeout::Real = -1.0)
-    @check DAQmxWaitUntilTaskDone(task.handle, Float64(timeout))
+    @check DAQmxWaitUntilTaskDone(task, Float64(timeout))
     return nothing
 end
 
@@ -52,7 +52,7 @@ Whether the task has finished (`DAQmxIsTaskDone`).
 """
 function is_done(task::DAQTask)
     done = Ref{bool32}(0)
-    @check DAQmxIsTaskDone(task.handle, done)
+    @check DAQmxIsTaskDone(task, done)
     return done[] != 0
 end
 
@@ -71,7 +71,7 @@ Move the task through NI's state model (`DAQmxTaskControl`): `:start`, `:stop`, 
 function control!(task::DAQTask, action::Symbol)
     haskey(_TASK_ACTIONS, action) || throw(ArgumentError(
         "Unknown action: $action. Expected one of: $(join(sort!(collect(keys(_TASK_ACTIONS))), ", "))"))
-    @check DAQmxTaskControl(task.handle, _TASK_ACTIONS[action])
+    @check DAQmxTaskControl(task, _TASK_ACTIONS[action])
     return nothing
 end
 
@@ -82,7 +82,7 @@ How many virtual channels the task holds.
 """
 function num_channels(task::DAQTask)
     n = Ref{uInt32}(0)
-    @check DAQmxGetTaskNumChans(task.handle, n)
+    @check DAQmxGetTaskNumChans(task, n)
     return Int(n[])
 end
 
@@ -91,7 +91,7 @@ end
 
 The task's name as NI-DAQmx holds it.
 """
-task_name(task::DAQTask) = _get_string((buf, n) -> DAQmxGetTaskName(task.handle, buf, n))
+task_name(task::DAQTask) = _get_string((buf, n) -> DAQmxGetTaskName(task, buf, n))
 
 _split_list(s::AbstractString) = String[strip(x) for x in split(s, ",") if !isempty(strip(x))]
 
@@ -101,11 +101,11 @@ _split_list(s::AbstractString) = String[strip(x) for x in split(s, ",") if !isem
 The task's virtual channel names: each the name assigned when the channel was made, or its physical name if none
 was.
 """
-channel_names(task::DAQTask) = _split_list(_get_string((buf, n) -> DAQmxGetTaskChannels(task.handle, buf, n)))
+channel_names(task::DAQTask) = _split_list(_get_string((buf, n) -> DAQmxGetTaskChannels(task, buf, n)))
 
 """
     device_names(task::DAQTask) -> Vector{String}
 
 The devices the task uses.
 """
-device_names(task::DAQTask) = _split_list(_get_string((buf, n) -> DAQmxGetTaskDevices(task.handle, buf, n)))
+device_names(task::DAQTask) = _split_list(_get_string((buf, n) -> DAQmxGetTaskDevices(task, buf, n)))

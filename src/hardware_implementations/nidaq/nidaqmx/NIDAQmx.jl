@@ -14,7 +14,11 @@ endorsed by National Instruments.
   `DAQmx_AI_Max`, the `DAQmxError...` and `DAQmxWarning...` codes). Public, not exported: write
   `NIDAQmx.DAQmxCreateTask`. Each returns NI's `int32` status unchanged; pass it to [`check_error`](@ref).
   Arguments are untyped: pass a `String` for a `const char[]`, a `Vector` for an array, a `Ref` for an
-  out-parameter, and `ccall` keeps it alive for the call. The 41 variadic functions (`DAQmxGetTaskAttribute`,
+  out-parameter, and `ccall` keeps it alive for the call. Where NI takes a `TaskHandle`, pass the task itself:
+  `check_error(NIDAQmx.DAQmxSetCIPeriodTerm(task, "Dev1/ctr0", "/Dev1/PFI10"))`. `ccall` then keeps the task
+  alive for the call. A caller that passes `task.handle` must keep `task` alive itself
+  (`GC.@preserve task NIDAQmx.DAQmxStartTask(task.handle)`): otherwise, if that was the task's last use, its
+  finalizer can clear the handle while NI is still using it. The 41 variadic functions (`DAQmxGetTaskAttribute`,
   `DAQmxSetChanAttribute`, ...) pass their trailing arguments with C's default promotions, and a `Ref` or `Vector`
   among them as a pointer to its contents; pass each value as the C type NI documents for it (`Int32(x)` for an
   `int32`, `UInt64(x)` for a `uInt64`).

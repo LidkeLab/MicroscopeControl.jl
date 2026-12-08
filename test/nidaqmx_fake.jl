@@ -65,11 +65,16 @@ end
 
 # ---- what was called ----
 
-"One replaced call: the wrapper, its arguments as passed, and whether a bare pointer was passed where the C side takes a pointer."
+"""
+One replaced call: the wrapper; its arguments, as passed except that a task-handle argument is logged as the handle
+NI would get; whether a bare pointer was passed where the C side takes a pointer; and whether every task-handle
+argument was the `DAQTask` itself (which `ccall` keeps alive for the call) rather than its bare handle.
+"""
 struct Call
     name::Symbol
     args::Vector{Any}
     bare_pointer::Bool
+    task_passed::Bool
 end
 
 "Every replaced call, in order, since the last `reset!`."
@@ -113,6 +118,7 @@ function reset!()
     empty!(live)
     empty!(channels)
     empty!(terminals)
+    empty!(collect_during)
     empty!(fail_once)
     empty!(strings)
     empty!(ranges)
@@ -125,24 +131,34 @@ function reset!()
     return nothing
 end
 
-# Convert every argument to its declared C type as `ccall` would, and note a bare pointer passed for a pointer.
+# Convert every argument to its declared C type as `ccall` would. Returns the arguments as NI would see the task
+# handles (a task passed for a handle becomes its handle; everything else as passed, buffers being the same object
+# NI writes into), whether a bare pointer was passed for a pointer, and whether every handle came as the task itself.
 function convert_args(name::Symbol, args)
     haskey(SIGNATURES, name) || error("FakeNIDAQmx: no generated wrapper named $name")
     _, types, handles = SIGNATURES[name]
     length(args) == length(types) || throw(MethodError(getfield(N, name), Tuple(args)))
     bare = false
+    task_passed = true
+    seen = Any[]
     for (arg, T, ishandle) in zip(args, types, handles)
         converted = Base.cconvert(T, arg)
-        GC.@preserve converted Base.unsafe_convert(T, converted)
+        c = GC.@preserve converted Base.unsafe_convert(T, converted)
+        if ishandle
+            arg isa N.DAQTask || (task_passed = false)
+            push!(seen, c)
+        else
+            push!(seen, arg)
+        end
         if T <: Ptr && !ishandle && arg isa Ptr && arg != C_NULL
             bare = true
         end
     end
-    return bare
+    return seen, bare, task_passed
 end
 
-# Copy an argument for the log: buffers the library writes into are logged as passed (the same object).
-snapshot(x) = x isa String ? x : x
+"Wrappers during which the stand-in runs the garbage collector, as a long NI call would let it run."
+const collect_during = Set{Symbol}()
 
 "The status a call returns: a failure set for it once, else 0."
 function status!(name::Symbol)
@@ -265,11 +281,17 @@ end
 
 "Run a replaced wrapper: convert, log, answer, return its status."
 function call!(name::Symbol, args...)
-    bare = convert_args(name, args)
-    push!(calls, Call(name, Any[snapshot(a) for a in args], bare))
+    seen, bare, task_passed = convert_args(name, args)
+    push!(calls, Call(name, seen, bare, task_passed))
+    if name in collect_during
+        # A finalizer that clears a task NI is still using shows here as a handle that is no longer live.
+        GC.gc(true); GC.gc(true)
+        h = seen[1]
+        h in live || return Int32(-200088)   # NI: the task handle is not valid
+    end
     code = status!(name)
     code < 0 && return code
-    a = answer(Val(name), args...)
+    a = answer(Val(name), seen...)
     return a isa Integer ? Int32(a) : code
 end
 

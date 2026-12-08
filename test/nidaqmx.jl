@@ -15,6 +15,9 @@ const FK = Main.FakeNIDAQmx
 task_calls(t) = [(c.name, c.args[2:end]) for c in FK.for_task(t.handle)]
 task_call_names(t) = first.(task_calls(t))
 
+# A task made and waited on inside one compiled call: the call in progress is its only reference.
+@noinline wait_on_temporary_task() = (N.wait_until_done(N.DOTask("Dev1/port0/line0"); timeout = 1.0); GC.gc(true))
+
 @testset "NIDAQmx" begin
     @testset "generated module: every function and constant in the header" begin
         funcs = [n for n in names(N; all = true) if startswith(string(n), "DAQmx") && getfield(N, n) isa Function]
@@ -58,14 +61,41 @@ task_call_names(t) = first.(task_calls(t))
         s = "Dev1"
         GC.@preserve s N.DAQmxGetDevAOPhysicalChans(Ptr{Cchar}(pointer(s)), C_NULL, UInt32(0))
         @test FK.calls[end].bare_pointer
-        # No `pointer(` or `GC.@preserve` in the hand-written layer: it passes Strings, Vectors and Refs.
+        # No `pointer(` in the hand-written layer: it passes Strings, Vectors and Refs. Its one `unsafe_convert` is the
+        # task-to-handle conversion, which `ccall` applies to a task it keeps alive.
         dir = joinpath(pkgdir(MC), "src", "hardware_implementations", "nidaq", "nidaqmx")
         for f in readdir(dir; join = true)
             (endswith(f, ".jl") && basename(f) != "libnidaqmx.jl") || continue
             text = read(f, String)
             @test (basename(f), occursin(r"\bpointer\(", text)) == (basename(f), false)
-            @test (basename(f), occursin("unsafe_convert", text)) == (basename(f), false)
+            unsafe = [m.match for m in eachmatch(r"(?m)^(?!\s*#)[^\n]*unsafe_convert[^\n]*", text)]
+            @test (basename(f), unsafe) == (basename(f), basename(f) == "types.jl" ?
+                ["Base.unsafe_convert(::Type{TaskHandle}, task::DAQTask) = task.handle"] : String[])
         end
+    end
+
+    @testset "a task stays alive for every NI call that uses its handle" begin
+        # The layer passes the task itself where NI takes a handle, so `ccall` keeps it alive for the call. Passing
+        # `task.handle` let a task whose last use was that call be finalized, and its handle cleared, during the call.
+        FK.reset!()
+        ai = N.AITask("Dev1/ai0")
+        N.configure_timing!(ai; rate = 100, samples_per_channel = 2)
+        N.start!(ai); N.is_done(ai); N.wait_until_done(ai; timeout = 1); N.stop!(ai)
+        FK.samples[:DAQmxReadAnalogF64] = Any[[1.0, 2.0]]
+        N.read(ai; samples_per_channel = 2); N.read_scalar(ai); N.channel_names(ai); N.num_channels(ai)
+        co = N.COTask("Dev1/ctr0"; method = :pulse_time, terminal = "/Dev1/PFI12")
+        N.configure_implicit_timing!(co; samples_per_channel = 5)
+        d = N.DOTask("Dev1/port0/line0"); N.write_scalar(d, 1); N.write(d, UInt32[0, 1])
+        N.clear!(ai); N.clear!(co); N.clear!(d)
+        handled = [c for c in FK.calls if !isempty(FK.SIGNATURES[c.name][3]) && any(FK.SIGNATURES[c.name][3])]
+        @test length(handled) >= 15
+        @test [c.name for c in handled if !c.task_passed] == Symbol[]
+        # A task whose only reference is the call in progress: NI still has a valid handle when the collector runs
+        # during the call (the stand-in answers -200088, as NI would for a cleared handle, if it was finalized).
+        FK.reset!()
+        push!(FK.collect_during, :DAQmxWaitUntilTaskDone)
+        @test wait_on_temporary_task() === nothing
+        @test FK.calls_to(:DAQmxWaitUntilTaskDone)[1].task_passed
     end
 
     @testset "defect 2: no exported Task (or other Base name); the task type is DAQTask" begin
