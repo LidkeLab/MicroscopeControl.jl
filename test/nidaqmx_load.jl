@@ -1,9 +1,9 @@
 # Loading MicroscopeControl makes no NI-DAQmx call, and a function the installed driver lacks fails only when it is
-# called, a variadic wrapper passes its trailing arguments as C reads them, and a fixed-signature wrapper converts a
-# layer's Int64 constant to the int32 NI takes. A child process loads the package with a stub C library under NI's
-# library name first on the library path; the stub logs being opened and each call. The child runs without the
-# recording stand-in, so these calls go through the generated wrappers' own `ccall`. Linux with a C compiler only;
-# elsewhere the test says it was skipped.
+# called, a variadic wrapper passes its trailing arguments as C reads them, and a fixed-signature wrapper converts an
+# Int64 constant, from the layer or passed to the raw wrapper directly, to the int32 NI takes. A child process loads
+# the package with a stub C library under NI's library name first on the library path; the stub logs being opened and
+# each call. The child runs without the recording stand-in, so these calls go through the generated wrappers' own
+# `ccall`. Linux with a C compiler only; elsewhere the test says it was skipped.
 module NIDAQmxLoadTests
 
 using Test
@@ -78,6 +78,15 @@ const N = MicroscopeControl.NIDAQmx
                 println("variadic: ", status, " ", Int(out[]), " ", String(buf[1:(findfirst(iszero, buf) - 1)]))
                 t = N.CITask()
                 N.add_ci_pulse_width!(t, "Dev1/ctr1"; units = :Seconds, min_val = 1e-6, max_val = 0.1)
+                # The raw wrapper itself, given NI's constants as Julia has them: Int64, not the int32 C takes.
+                println("constants: ", typeof(N.DAQmx_Val_Seconds), " ", typeof(N.DAQmx_Val_Rising))
+                raw = try
+                    N.DAQmxCreateCIPulseWidthChan(t, "Dev1/ctr2", "", 1e-6, 0.1, N.DAQmx_Val_Seconds, N.DAQmx_Val_Rising,
+                                                  C_NULL)
+                catch e
+                    sprint(showerror, e)
+                end
+                println("raw pulse width: ", raw)
                 N.clear!(t)
                 println("pulse width: done")
                 """
@@ -91,8 +100,12 @@ const N = MicroscopeControl.NIDAQmx
             @test occursin("after load: nothing", out)
             @test occursin("version: NI-DAQmx v26.8.0", out)
             pulse = "pulse 0x1234 Dev1/ctr1 [] 1e-06 0.1 $(N.DAQmx_Val_Seconds) $(N.DAQmx_Val_Rising) NULL"
+            raw_pulse = "pulse 0x1234 Dev1/ctr2 [] 1e-06 0.1 $(N.DAQmx_Val_Seconds) $(N.DAQmx_Val_Rising) NULL"
             @test split(strip(read(log, String)), "\n") ==
-                  ["opened", "major", "minor", "update", "variadic", "create", pulse, "clear"]
+                  ["opened", "major", "minor", "update", "variadic", "create", pulse, raw_pulse, "clear"]
+            # A raw caller passing NI's Int64 constants straight to the generated wrapper reaches C with the codes.
+            @test occursin("constants: Int64 Int64", out)
+            @test occursin("raw pulse width: 0\n", out)
             # The loader's own diagnostic for a symbol the library lacks, not some other failure.
             @test occursin("missing: could not load symbol \"DAQmxStartTask\"", out)
             @test occursin("pulse width: done", out)

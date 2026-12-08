@@ -107,6 +107,14 @@ task_call_names(t) = first.(task_calls(t))
         handled = [c for c in FK.calls if !isempty(FK.SIGNATURES[c.name][3]) && any(FK.SIGNATURES[c.name][3])]
         @test length(handled) >= 15
         @test [c.name for c in handled if !c.task_passed] == Symbol[]
+        # The conversion `ccall` applies to a task: `cconvert` hands back the task itself, which `ccall` keeps alive
+        # for the call, and only `unsafe_convert` takes its handle. A `cconvert` that returned the bare handle would
+        # pass the same pointer while leaving the task free to be finalized, and cleared, during the call.
+        t = N.AITask()
+        @test Base.cconvert(N.TaskHandle, t) === t
+        @test Base.unsafe_convert(N.TaskHandle, Base.cconvert(N.TaskHandle, t)) === t.handle
+        @test t.handle isa N.TaskHandle && t.handle != C_NULL
+        N.clear!(t)
         # A task whose only reference is the call in progress: NI still has a valid handle when the collector runs
         # during the call (the stand-in answers -200088, as NI would for a cleared handle, if it was finalized).
         FK.reset!()
