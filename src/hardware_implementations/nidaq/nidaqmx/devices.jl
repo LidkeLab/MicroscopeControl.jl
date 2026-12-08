@@ -70,8 +70,27 @@ function is_simulated(device::AbstractString)
     return sim[] != 0
 end
 
-# A comma-separated list property of a device; an NI error throws.
-_device_list(get, device::AbstractString) = _split_list(_get_string((buf, n) -> get(String(device), buf, n)))
+# A comma-separated list property of a device, NI's ranges expanded; an NI error throws.
+_device_list(get, device::AbstractString) =
+    _expand_channels(_split_list(_get_string((buf, n) -> get(String(device), buf, n))))
+
+# NI's range syntax in a list of physical channels, expanded as NI's own bindings expand it: `Dev1/ai0:3` is
+# `Dev1/ai0` ... `Dev1/ai3`, `Dev1/port0/line7:4` counts down, and the end may repeat the prefix
+# (`Dev1/ai0:Dev1/ai3`). Leading zeros keep their width. A name with a colon that is not such a range stays as given.
+_expand_channels(names::Vector{String}) = reduce(vcat, (_expand_channel(n) for n in names); init = String[])
+function _expand_channel(name::String)
+    parts = split(name, ':')
+    length(parts) == 2 || return [name]
+    first_part = match(r"^(.*?)(\d+)$", parts[1])
+    last_part = match(r"^(.*?)(\d+)$", parts[2])
+    (first_part === nothing || last_part === nothing) && return [name]
+    prefix = first_part.captures[1]
+    isempty(last_part.captures[1]) || last_part.captures[1] == prefix || return [name]
+    from, to = parse(Int, first_part.captures[2]), parse(Int, last_part.captures[2])
+    digits = first_part.captures[2]
+    width = startswith(digits, "0") && length(digits) > 1 ? length(digits) : 0
+    return [string(prefix, lpad(k, width, '0')) for k in from:(from <= to ? 1 : -1):to]
+end
 
 """
     ai_channels(device) -> Vector{String}
@@ -145,15 +164,18 @@ The device's terminals (`["/Dev1/PFI0", ...]`), for triggers, clocks and counter
 terminals(device::Device) = terminals(device.name)
 terminals(device::AbstractString) = _device_list(DAQmxGetDevTerminals, device)
 
-# A float64-array range property: NI answers NULL/0 with the number of elements, which come as min, max pairs.
+# A float64-array range property: NI answers NULL/0 with the number of elements, which come as min, max pairs. A fill
+# NI answers as too small (the list grew in between) is asked for once more.
 function _get_ranges(get, device::AbstractString)
     name = String(device)
-    n = get(name, C_NULL, UInt32(0))
-    n < 0 && check_error(n)
-    n == 0 && return Matrix{Float64}(undef, 0, 2)
-    data = zeros(Float64, n)
-    check_error(get(name, data, UInt32(n)))
-    return collect(transpose(reshape(data, 2, n ÷ 2)))
+    data = _sized_query(_ARRAY_TOO_SMALL) do
+        n = get(name, C_NULL, UInt32(0))
+        n < 0 && check_error(n)
+        n == 0 && return (Int32(0), Float64[])
+        data = zeros(Float64, n)
+        return (get(name, data, UInt32(n)), data)
+    end
+    return collect(transpose(reshape(data, 2, length(data) ÷ 2)))
 end
 
 """

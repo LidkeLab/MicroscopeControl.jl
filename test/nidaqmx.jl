@@ -16,6 +16,7 @@ task_calls(t) = [(c.name, c.args[2:end]) for c in FK.for_task(t.handle)]
 task_call_names(t) = first.(task_calls(t))
 
 # A task made and waited on inside one compiled call: the call in progress is its only reference.
+@noinline leave_task() = (N.DOTask("Dev1/port0/line0"); nothing)
 @noinline wait_on_temporary_task() = (N.wait_until_done(N.DOTask("Dev1/port0/line0"); timeout = 1.0); GC.gc(true))
 
 @testset "NIDAQmx" begin
@@ -96,6 +97,11 @@ task_call_names(t) = first.(task_calls(t))
         push!(FK.collect_during, :DAQmxWaitUntilTaskDone)
         @test wait_on_temporary_task() === nothing
         @test FK.calls_to(:DAQmxWaitUntilTaskDone)[1].task_passed
+        # A task an earlier test left uncleared: its finalizer's clear never lands in a later test's call log.
+        leave_task()
+        FK.reset!()
+        GC.gc(true); GC.gc(true)
+        @test isempty(FK.calls)
     end
 
     @testset "defect 2: no exported Task (or other Base name); the task type is DAQTask" begin
@@ -128,9 +134,10 @@ task_call_names(t) = first.(task_calls(t))
         N.add_ci_pulse_width!(t, "Dev1/ctr2"; units = :Ticks)
         @test task_calls(t)[end][2][5] == N.DAQmx_Val_Ticks
         # The same class elsewhere: frequency, two-edge separation, counter output, analog window trigger.
-        N.add_co_pulse_freq!(N.COTask(), "Dev1/ctr0"; freq = 100)
+        co = N.add_co_pulse_freq!(N.COTask(), "Dev1/ctr0"; freq = 100)
         @test FK.calls_to(:DAQmxCreateCOPulseChanFreq)[end].args[4] == N.DAQmx_Val_Hz
-        N.clear!(t)
+        N.clear!(t); N.clear!(co)
+        @test isempty(FK.live)
     end
 
     @testset "defect 4: a counter input counts the terminal it is given" begin

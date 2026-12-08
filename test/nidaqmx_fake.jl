@@ -125,7 +125,13 @@ const written = Dict{Ptr{Cvoid},Int}()
 "The most samples per channel one array write moves (fewer than asked models a write NI cut short)."
 const write_limit = Ref{Int}(typemax(Int))
 
+"Handles of tasks an earlier test left behind, cleared by their finalizers after `reset!`: kept out of `calls`."
+const stale_clears = Ptr{Cvoid}[]
+
 function reset!()
+    # Collect what earlier tests left, so those tasks' finalizers run now rather than inside a later test's calls.
+    GC.gc(true); GC.gc(true)
+    empty!(stale_clears)
     empty!(calls)
     empty!(live)
     empty!(channels)
@@ -142,6 +148,7 @@ function reset!()
     empty!(fail_once)
     empty!(strings)
     empty!(ranges)
+    empty!(grows)
     empty!(scalar)
     empty!(samples)
     input_buffer[] = 4096
@@ -187,23 +194,38 @@ function status!(name::Symbol)
     return Int32(code)
 end
 
-# Write `s` into a caller's buffer as NI does: called with C_NULL/0, answer the size needed (NUL included).
+# Write `s` into a caller's buffer as NI does: called with C_NULL/0, answer the size needed (NUL included); given a
+# buffer too small, fill it with what fits and answer NI's warning that the string was truncated.
 function answer_string(s::String, buf, bufsize)
     (buf === C_NULL || bufsize == 0) && return Int32(ncodeunits(s) + 1)
+    length(buf) >= bufsize || error("FakeNIDAQmx: a string getter was told its buffer holds $bufsize bytes; it holds $(length(buf))")
     bytes = codeunits(s)
     n = min(length(bytes), Int(bufsize) - 1)
     for i in 1:n
         buf[i] = bytes[i]
     end
     buf[n + 1] = 0x00
+    return length(bytes) + 1 > bufsize ? Int32(N.DAQmxWarningCAPIStringTruncatedToFitBuffer) : Int32(0)
+end
+
+# An array getter: called with C_NULL/0, the element count; given a buffer too small, an error. (Which "too small" error
+# NI answers an array getter with is not recorded; the layer asks again on either of NI's two.)
+function answer_array(values::Vector{Float64}, buf, bufsize)
+    (buf === C_NULL || bufsize == 0) && return Int32(length(values))
+    length(buf) >= bufsize || error("FakeNIDAQmx: an array getter was told its buffer holds $bufsize values; it holds $(length(buf))")
+    length(values) <= bufsize || return Int32(N.DAQmxErrorReadBufferTooSmall)
+    buf[1:length(values)] .= values
     return Int32(0)
 end
 
-function answer_array(values::Vector{Float64}, buf, bufsize)
-    (buf === C_NULL || bufsize == 0) && return Int32(length(values))
-    n = min(length(values), Int(bufsize))
-    buf[1:n] .= values[1:n]
-    return Int32(0)
+"Values that grow between a size query and its fill: after each size query of a key of `strings` or `ranges`, the key takes the next value queued here."
+const grows = Dict{Any,Vector{Any}}()
+function stored_answer(store, key, buf, size)
+    a = (store === strings ? answer_string : answer_array)(get(store, key, store === strings ? "" : Float64[]), buf, size)
+    if buf === C_NULL && !isempty(get(grows, key, Any[]))
+        store[key] = popfirst!(grows[key])
+    end
+    return a
 end
 
 "The physical channel string behind each virtual channel, per (task handle, virtual name)."
@@ -262,16 +284,16 @@ for f in (:DAQmxCreateAIVoltageChan, :DAQmxCreateAOVoltageChan,
 end
 
 for f in (:DAQmxGetSysDevNames,)
-    @eval answer(::Val{$(QuoteNode(f))}, buf, size) = answer_string(get(strings, $(QuoteNode(f)), ""), buf, size)
+    @eval answer(::Val{$(QuoteNode(f))}, buf, size) = stored_answer(strings, $(QuoteNode(f)), buf, size)
 end
 for f in (:DAQmxGetDevAIPhysicalChans, :DAQmxGetDevAOPhysicalChans, :DAQmxGetDevDILines, :DAQmxGetDevDOLines,
           :DAQmxGetDevCIPhysicalChans, :DAQmxGetDevCOPhysicalChans, :DAQmxGetDevProductType)
     @eval answer(::Val{$(QuoteNode(f))}, device, buf, size) =
-        answer_string(get(strings, ($(QuoteNode(f)), device), ""), buf, size)
+        stored_answer(strings, ($(QuoteNode(f)), device), buf, size)
 end
 for f in (:DAQmxGetDevAIVoltageRngs, :DAQmxGetDevAOVoltageRngs)
     @eval answer(::Val{$(QuoteNode(f))}, device, buf, size) =
-        answer_array(get(ranges, ($(QuoteNode(f)), device), Float64[]), buf, size)
+        stored_answer(ranges, ($(QuoteNode(f)), device), buf, size)
 end
 
 # Counter-input terminals: what a ...Term setter set, a ...Term getter reads back.
@@ -349,6 +371,11 @@ failed!(name, code) = (extended[] = give_extended[] ? "Fake NI-DAQmx: $name fail
 "Run a replaced wrapper: convert, log, answer, return its status."
 function call!(name::Symbol, args...)
     seen, bare, task_passed = convert_args(name, args)
+    if name === :DAQmxClearTask && !(seen[1] in live)
+        # A task from before the last reset! (its finalizer, as a rule): not this test's call.
+        push!(stale_clears, seen[1])
+        return Int32(0)
+    end
     push!(calls, Call(name, seen, bare, task_passed))
     if name in collect_during
         # A finalizer that clears a task NI is still using shows here as a handle that is no longer live.

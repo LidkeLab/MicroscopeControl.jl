@@ -35,20 +35,39 @@ function _buffer_string(buf::Vector{UInt8})
     return String(buf[1:(n === nothing ? length(buf) : n - 1)])
 end
 
+# NI's answers to a fill call whose buffer is too small for the value, which happens when the value grew after NI
+# answered its size (a device added between the two calls): an error, or a warning with the value truncated.
+const _STRING_TOO_SMALL = (DAQmxErrorBufferTooSmallForString, DAQmxWarningCAPIStringTruncatedToFitBuffer)
+const _ARRAY_TOO_SMALL = (DAQmxErrorWriteBufferTooSmall, DAQmxErrorReadBufferTooSmall)
+
+# Run `query()` (a size query and a fill, returning (status, value)); when NI says the buffer was too small,
+# ask once more. A second too-small answer throws, a truncation warning included, rather than return part of a value.
+function _sized_query(query, too_small)
+    status, value = query()
+    status in too_small || (check_error(status); return value)
+    status, value = query()
+    status in too_small || (check_error(status); return value)
+    throw(DAQmxError(status, string(get_error_message(status),
+                                    " (twice: the value grew between NI's answer of its size and the read)")))
+end
+
 """
     _get_string(get) -> String
 
 Call `get(buffer, size)`, a raw string getter with its other arguments bound, twice: once with `C_NULL` and `0`,
 which NI answers with the size the string needs (its NUL included), then with a buffer of that size. A negative
-answer to either call throws a [`DAQmxError`](@ref).
+answer to either call throws a [`DAQmxError`](@ref). If NI answers the second call that the buffer was too small (the
+string grew in between), both calls are made once more.
 """
-function _get_string(get)
+_get_string(get) = _sized_query(() -> _string_once(get), _STRING_TOO_SMALL)
+
+function _string_once(get)
     n = get(C_NULL, UInt32(0))
     n < 0 && check_error(n)
-    n == 0 && return ""
+    n == 0 && return (Int32(0), "")
     buf = zeros(UInt8, n)
-    check_error(get(buf, UInt32(n)))
-    return _buffer_string(buf)
+    status = get(buf, UInt32(n))
+    return (status, _buffer_string(buf))
 end
 
 """

@@ -41,6 +41,32 @@ task_calls(t) = [(c.name, c.args[2:end]) for c in FK.for_task(t.handle)]
         FK.fail_once[:DAQmxGetDevAOPhysicalChans] = -200220
         err = try showchannels(daq, "AO", "Dev9"); nothing catch e; e end
         @test err isa N.DAQmxError && err.code == -200220
+        # NI's range syntax, mixed with single names: each channel on its own.
+        FK.strings[(:DAQmxGetDevAIPhysicalChans, "Dev1")] = "Dev1/ai0:3, Dev1/ai8"
+        @test showchannels(daq, "AI", "Dev1") == ["Dev1/ai0", "Dev1/ai1", "Dev1/ai2", "Dev1/ai3", "Dev1/ai8"]
+        FK.strings[(:DAQmxGetDevDOLines, "Dev1")] =
+            "Dev1/port0/line0:7, Dev1/port1/line3:1, Dev1/port2/line08:Dev1/port2/line10"
+        @test showchannels(daq, "DO", "Dev1") == vcat(["Dev1/port0/line$k" for k in 0:7],
+                                                      ["Dev1/port1/line3", "Dev1/port1/line2", "Dev1/port1/line1"],
+                                                      ["Dev1/port2/line08", "Dev1/port2/line09", "Dev1/port2/line10"])
+        # Not a range: as given.
+        @test N._expand_channels(["Dev1/x:y", "Dev1/ai0:Dev2/ai3"]) == ["Dev1/x:y", "Dev1/ai0:Dev2/ai3"]
+        # A list that grows between NI's answer of its size and the read: asked again, never returned cut short.
+        FK.strings[(:DAQmxGetDevAIPhysicalChans, "Dev3")] = "Dev3/ai0"
+        FK.grows[(:DAQmxGetDevAIPhysicalChans, "Dev3")] = Any["Dev3/ai0, Dev3/ai1"]
+        empty!(FK.calls)
+        @test showchannels(daq, "AI", "Dev3") == ["Dev3/ai0", "Dev3/ai1"]
+        @test length(FK.calls_to(:DAQmxGetDevAIPhysicalChans)) == 4
+        # It grew again before the second read: an error, not part of a name.
+        FK.strings[:DAQmxGetSysDevNames] = "Dev1"
+        FK.grows[:DAQmxGetSysDevNames] = Any["Dev1, Dev2", "Dev1, Dev2, Dev3"]
+        err = try showdevices(daq); nothing catch e; e end
+        @test err isa N.DAQmxError && err.code == N.DAQmxWarningCAPIStringTruncatedToFitBuffer
+        # A range list the same way.
+        FK.ranges[(:DAQmxGetDevAOVoltageRngs, "Dev3")] = [-5.0, 5.0]
+        FK.grows[(:DAQmxGetDevAOVoltageRngs, "Dev3")] = Any[[-5.0, 5.0, -10.0, 10.0]]
+        @test N.ao_voltage_ranges("Dev3") == [-5.0 5.0; -10.0 10.0]
+        FK.strings[:DAQmxGetSysDevNames] = "Dev1, Dev2"
     end
 
     @testset "analog output: ranged task, scalar write, delete" begin

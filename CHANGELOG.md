@@ -393,6 +393,11 @@ source, not observed. Hardware checks are owed at each instrument's repin.
     similar constant) no longer throws a `MethodError`: an `Int64` constant reached a wrapper typed `int32`.
   - A counter input can be told which terminal to count (the `terminal` keywords above); before, nothing set it.
   - A failed size query of a channel, line or range list throws NI's error instead of answering an empty list.
+  - A device's channel, line and terminal lists expand NI's range syntax (`Dev1/ai0:3`, `Dev1/port0/line7:0`), so
+    each entry is one channel, as NI's own bindings return them.
+  - A string or range query whose value grows between NI's answer of its size and the read (NI's "buffer too small"
+    error, or its warning that the string was truncated) is asked once more; if it grew again, it throws instead of
+    returning part of a name.
   - Array reads. `samples_per_channel = -1` is resolved to a count before NI is called, as NI's Python API does: 1 for
     an untimed task, the task's samples per channel for a finite one, the samples waiting now for a continuous one.
     DAQmx.jl passed -1 with room for 1024 samples. A read is sized and shaped by the channels it covers
