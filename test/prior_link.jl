@@ -218,7 +218,7 @@ OUTPUT_PAD(n) = zeros(UInt8, PS.OUTPUT_BYTES - n)
         link, fake = warm(proscan_node("/dev/hidraw0"; replies = Dict("GAP" => "one\rtwo\r")))
         fake.nodes[1].model.idle_between = 8
         @test PS.ask(link, "GAP") == "one"
-        @test link.last_text_ns > PS.NO_TEXT_NS
+        @test link.last_text_ns > 0
         fake.nodes[1].model.idle_between = 0
         @test PS.ask(link, "VERSION") == "two"
         PS.close!(link)
@@ -259,18 +259,66 @@ OUTPUT_PAD(n) = zeros(UInt8, PS.OUTPUT_BYTES - n)
     end
 
     @testset "the settle ends on a read that found nothing, never on one that returned a report" begin
-        # an exchange that timed out leaves its answer due L after the write; the next exchange's quiet wait expires
-        # about 55 ms later. For no L may the window expire on a read that returned an idle report with the old
-        # answer already queued behind it, and the next command be sent into it
+        # a command that timed out leaves its answer ("STALE", distinct from the next command's) due L after the write;
+        # the next exchange's quiet wait runs about 55 ms. For no L may the settle send into text that waits unread
+        # (the fake flags that write, and `quiet` checks it); when the stale answer starts inside the wait the next
+        # answer is its own, and when it starts after the send (L of 58 ms and more) it is taken as that command's
+        # answer, the stated limitation
         for latency in 45_000_000:250_000:70_000_000
-            link, fake = warm(proscan_node("/dev/hidraw0"))
+            link, fake = warm(proscan_node("/dev/hidraw0"; replies = Dict("OLD" => "STALE\r")))
             link.timeout_s = 0.005
             fake.nodes[1].model.latency_ns = latency
-            @test caught(() -> PS.ask(link, "VERSION")) isa PS.IncompleteAnswer
+            @test caught(() -> PS.ask(link, "OLD")) isa PS.IncompleteAnswer
             fake.nodes[1].model.latency_ns = SLOT_NS
             link.timeout_s = 2.0
-            @test PS.ask(link, "VERSION") == "100"
+            answer = PS.ask(link, "VERSION")
+            @test answer == "100" || (latency >= 58_000_000 && answer == "STALE")
             @test quiet(fake)
+        end
+    end
+
+    @testset "an empty read counts by when it started, whatever pause follows it" begin
+        # clean mode: the reply "xx\rTAIL\r" is read for one line; the settle's first read finds nothing, the thread
+        # loses 10 ms, and by then "TAIL" has arrived. That read started less than TAIL_NS after the last text, so it
+        # does not end the settle, and VERSION is not answered "TAIL"
+        link, fake = warm(proscan_node("/dev/hidraw0"; replies = Dict("TWO" => "xx\rTAIL\r")))
+        @test PS.ask(link, "TWO") == "xx"
+        stall_empty_read!(fake, 10_000_000)
+        @test PS.ask(link, "VERSION") == "100"
+        @test PS.ask(link, "VERSION") == "100"
+        @test quiet(fake)
+        PS.close!(link)
+        # quiet wait: after a timeout the stale answer is due 20 ms after the write; the first empty read of the
+        # settle is followed by a 51 ms pause, the stale answer arrives meanwhile, and that read started inside the
+        # window
+        link, fake = warm(proscan_node("/dev/hidraw0"; replies = Dict("OLD" => "STALE\r"), latency_ns = 20_000_000))
+        link.timeout_s = 0.005
+        @test caught(() -> PS.ask(link, "OLD")) isa PS.IncompleteAnswer
+        fake.nodes[1].model.latency_ns = SLOT_NS
+        link.timeout_s = 2.0
+        stall_empty_read!(fake, 51_000_000)
+        @test PS.ask(link, "VERSION") == "100"
+        @test quiet(fake)
+        PS.close!(link)
+    end
+
+    @testset "text seen after a clean exchange switches the settle to the quiet wait" begin
+        # an unlisted three-line answer, 10 idle reports between its lines, read for one line; the caller then waits
+        # 12 or 15 ms, inside the second gap, and asks VERSION: the tail alone would end the settle between the lines
+        idle = UInt8[0xf0; 0x00; zeros(UInt8, 30)]
+        byte(b) = UInt8[0xf0; 0x01; UInt8(b); zeros(UInt8, 29)]
+        for wait_ms in (12, 15)
+            link, fake = warm(proscan_node("/dev/hidraw0"))
+            model = fake.nodes[1].model
+            model.raw_reports = [[byte('a'), byte('\r')]; fill(idle, 10); [byte('b'), byte('b'), byte('\r')];
+                                 fill(idle, 10); [byte('c'), byte('c'), byte('c'), byte('\r')]]
+            @test PS.ask(link, "THREE") == "a"
+            model.raw_reports = nothing
+            advance!(fake, wait_ms * 1_000_000)
+            @test PS.ask(link, "VERSION") == "100"
+            @test PS.ask(link, "DATE"; lines = 2)[1] == DATE_FIRST
+            @test quiet(fake)
+            PS.close!(link)
         end
     end
 
@@ -284,29 +332,40 @@ OUTPUT_PAD(n) = zeros(UInt8, PS.OUTPUT_BYTES - n)
         @test fake.nodes[1].dropped_text > 0
         @test occursin("\"VERSION\"", text(err)) && occursin("dropped", text(err)) && !occursin("stall", text(err))
         @test !link.clean
+        @test quiet(fake)
 
         # the same, with the front of a position answer dropped: the part that survived is not returned as the answer
         link, fake = warm(proscan_node("/dev/hidraw0"; latency_ns = 60_000_000, replies = Dict("PS" => "-1234,56\r")))
         stall_read!(fake, 100_000_000; after_write = true)
         err = caught(() -> PS.ask(link, "PS"))
         @test err isa PS.IncompleteAnswer && err.reason === :overflow && fake.nodes[1].dropped_text > 0
-        @test isempty(err.lines) && !isempty(err.partial) && startswith("-1234,56", err.partial) && err.partial != "-1234,56"
+        @test isempty(err.lines) && !isempty(err.partial) && startswith("-1234,56", err.partial)
+        @test err.partial != "-1234,56" && quiet(fake)
 
         # (b) 50 ms lost inside a read in the middle of an answer fills no queue: the whole answer, and no error
         link, fake = warm(proscan_node("/dev/hidraw0"; latency_ns = 5_000_000, replies = Dict("PS" => "-1234,56\r")))
         stall_read!(fake, 50_000_000; after_text = 3, after_write = true)
         @test PS.ask(link, "PS") == "-1234,56"
-        @test fake.nodes[1].dropped_text == 0 && link.clean
+        @test fake.nodes[1].dropped_text == 0 && link.clean && quiet(fake)
+
+        # a reader away 55 ms in the middle of `?` loses nothing and gets the whole answer
+        link, fake = warm(proscan_node("/dev/hidraw0"))
+        stall_read!(fake, 55_000_000; after_text = 100, after_write = true)
+        @test PS.ask(link, "?"; lines = :end) == Main.PriorFake.PROSCAN_INFO
+        @test fake.nodes[1].dropped_text == 0 && quiet(fake)
 
         # (c) 100 ms lost inside the write, with the answer due after the queue filled
         link, fake = warm(proscan_node("/dev/hidraw0"; latency_ns = 70_000_000))
         stall_write!(fake, 100_000_000)
         err = caught(() -> PS.ask(link, "VERSION"))
         @test err isa PS.IncompleteAnswer && err.reason === :overflow && fake.nodes[1].dropped_text > 0
+        @test quiet(fake)
 
-        # (d) in the quiet wait: a late answer is due after the queue fills, the thread loses 100 ms, and the front of it
+        # (d) in the quiet wait: a late answer is due after the queue fills, the thread loses 100 ms, and the front of
+        # it
         # is dropped; the rest is still coming when the 63 idle reports have been read, so the window restarts
-        link, fake = opened(proscan_node("/dev/hidraw0"; latency_ns = 120_000_000, replies = Dict("LONG" => "x"^80 * "\r"));
+        link, fake = opened(proscan_node("/dev/hidraw0"; latency_ns = 120_000_000,
+                                         replies = Dict("LONG" => "x"^80 * "\r"));
                             timeout_s = 0.05)
         err = caught(() -> PS.ask(link, "LONG"))
         @test err isa PS.IncompleteAnswer && err.reason === :timeout
@@ -322,16 +381,81 @@ OUTPUT_PAD(n) = zeros(UInt8, PS.OUTPUT_BYTES - n)
         @test quiet(fake)
     end
 
+    @testset "a quiet wait that cannot finish names the reader that keeps falling behind" begin
+        # another task in the thread holds it 62 ms each time the link yields: the queue is full at every read, the
+        # window restarts every time, and the controller, which is quiet, is not the one to blame
+        link, fake = opened(proscan_node("/dev/hidraw0"))
+        stop = Ref(false)
+        hog = @async while !stop[]
+            advance!(fake, 62_000_000)
+            yield()
+        end
+        err = caught(() -> PS.ask(link, "VERSION"))                 # the first exchange after open! is a quiet wait
+        stop[] = true
+        wait(hog)
+        @test err isa ErrorException && occursin("could not see 50 ms of quiet", err.msg)
+        @test occursin("fell a full queue (63 reports) behind", err.msg) && occursin("yielding", err.msg)
+        @test occursin("times", err.msg) && !occursin("controller never went quiet", err.msg)
+        # without a hog the same link settles and answers
+        @test PS.ask(link, "VERSION") == "100"
+        @test quiet(fake)
+        PS.close!(link)
+    end
+
+    @testset "the overflow check follows the report's bytes: the 63rd report of a run is intact" begin
+        # a 100 ms stall in the first read after the write, the answer's latency swept across the moment the 63-report
+        # queue fills: where no report was dropped the answer comes back, where one was the exchange throws
+        returned_at_edge = false
+        for latency in 55_000_000:100_000:66_000_000
+            link, fake = warm(proscan_node("/dev/hidraw0"; latency_ns = latency))
+            stall_read!(fake, 100_000_000; after_write = true)
+            err = caught(() -> PS.ask(link, "VERSION"))
+            if fake.nodes[1].dropped_text == 0
+                @test err === nothing
+                returned_at_edge = true
+            else
+                @test err isa PS.IncompleteAnswer && err.reason === :overflow
+            end
+            @test quiet(fake)
+        end
+        @test returned_at_edge
+        # with no idle reports the queue holds only answer reports: a 63-byte reply (62 characters and its CR) fills it
+        # exactly and completes on the 63rd read; a 64-byte one is incomplete after 63 reads and throws, with the 64th
+        # report dropped after a long stall, and also after a short one that dropped nothing
+        reply(n) = "x"^(n - 1) * "\r"
+        link, fake = warm(proscan_node("/dev/hidraw0"; idle_stream = false, replies = Dict("R63" => reply(63))))
+        stall_read!(fake, 100_000_000; after_write = true)
+        @test PS.ask(link, "R63") == "x"^62
+        @test fake.nodes[1].dropped_text == 0 && quiet(fake)
+        returned = overflowed_without_loss = 0
+        for stall in 55_000_000:250_000:70_000_000
+            link, fake = warm(proscan_node("/dev/hidraw0"; idle_stream = false, replies = Dict("R64" => reply(64))))
+            stall_read!(fake, stall; after_write = true)
+            err = caught(() -> PS.ask(link, "R64"))
+            if err === nothing
+                returned += 1
+            else
+                @test err isa PS.IncompleteAnswer && err.reason === :overflow
+                overflowed_without_loss += fake.nodes[1].dropped_text == 0
+            end
+            fake.nodes[1].dropped_text > 0 && @test err isa PS.IncompleteAnswer
+            @test quiet(fake)
+        end
+        @test returned > 0 && overflowed_without_loss > 0         # the possible overflow on a healthy controller
+    end
+
     @testset "nothing is accepted after the deadline, which counts from the send" begin
         # a complete reply read just after the deadline is refused
         # (no idle reports, so the first report read after the deadline is the text itself)
-        link, fake = warm(proscan_node("/dev/hidraw0"; latency_ns = 3_000_000, idle_stream = false))
+        link, fake = warm(proscan_node("/dev/hidraw0"; latency_ns = 3_000_000, idle_stream = false,
+                                       replies = Dict("OLD" => "STALE\r")))
         link.timeout_s = 0.0005
-        err = caught(() -> PS.ask(link, "VERSION"))
+        err = caught(() -> PS.ask(link, "OLD"))
         @test err isa PS.IncompleteAnswer && err.reason === :timeout
         @test isempty(err.lines)
         link.timeout_s = 2.0
         @test PS.ask(link, "VERSION") == "100"                   # and the late reply was not this one's answer
+        @test quiet(fake)
 
         # the wait before the send does not use up the wait for the answer: the first exchange after open! waits
         # 50 ms for quiet, and the answer comes 78 ms after the send, inside a deadline of 100 ms from the send
@@ -372,8 +496,8 @@ OUTPUT_PAD(n) = zeros(UInt8, PS.OUTPUT_BYTES - n)
         @test err isa PS.PriorError
         @test (err.command, err.code, err.name) == ("BOGUS", 5, "COMMAND NOT FOUND")
         @test occursin("COMMAND NOT FOUND", text(err)) && occursin("BOGUS", text(err))
-        for (code, name) in ((1, "NO STAGE"), (8, "VALUE OUT OF RANGE"), (21, "INVALID CHECKSUM"), (60, "ENCODER ERROR"),
-                             (61, "ENCODER RUN OFF"), (99, "unknown error code 99"))
+        for (code, name) in ((1, "NO STAGE"), (8, "VALUE OUT OF RANGE"), (21, "INVALID CHECKSUM"),
+                             (60, "ENCODER ERROR"), (61, "ENCODER RUN OFF"), (99, "unknown error code 99"))
             fake.nodes[1].model.errors["VERSION"] = code
             err = caught(() -> PS.ask(link, "VERSION"))
             @test err isa PS.PriorError && (err.code, err.name) == (code, name)
@@ -453,39 +577,58 @@ OUTPUT_PAD(n) = zeros(UInt8, PS.OUTPUT_BYTES - n)
     end
 
     @testset "a command's word is what the guards go by" begin
-        for (command, word) in (("FILTER,1", "FILTER"), ("FILTER 1", "FILTER"), ("shutter=1", "SHUTTER"), ("<STAGE", "STAGE"),
-                                ("  < focus", "FOCUS"), ("\$,S", "\$"), ("?", "?"), ("DATE", "DATE"), ("x;y", "X"),
-                                ("x:y", "X"), ("x\ty", "X"), ("", ""), ("<", ""))
+        for (command, word) in (("FILTER,1", "FILTER"), ("FILTER 1", "FILTER"), ("shutter=1", "SHUTTER"),
+                                ("<STAGE", "STAGE"), ("  < focus", "FOCUS"), ("\$,S", "\$"), ("?", "?"),
+                                ("DATE", "DATE"), ("x;y", "X"), ("x:y", "X"), ("x\ty", "X"), ("", ""), ("<", ""),
+                                (",SERIAL", "SERIAL"), (";STAGE", "STAGE"), ("=SERIAL", "SERIAL"),
+                                (":valuedis", "VALUEDIS"), (" ,;<x,y", "X"))
             @test PS.command_word(command) == word
         end
     end
 
-    @testset "a multi-line answer asked short, SERIAL, VALUEDIS and control characters are refused before anything is written" begin
+    @testset "a multi-line answer asked short, VALUEDIS and control characters are refused before any write" begin
         link, fake = opened(proscan_node("/dev/hidraw0"))
         before = (length(outputs(fake)), length(commands(fake)))
         # the multi-line forms, however they are written: `FILTER,w` and `SHUTTER,s` take an argument
         for (command, lines) in (("STAGE", 1), ("stage", 2), ("?", 1), (" FOCUS ", 1), ("FILTER", 1), ("SHUTTER", 1),
                                  ("DATE", 1), ("DATE", :end), ("FILTER,1", 1), ("FILTER 1", 1), ("SHUTTER,1", 1),
-                                 ("shutter 1", 1), ("FILTER=1", 1), ("<STAGE", 1), ("< ?", 1), ("DATE,x", 1))
+                                 ("shutter 1", 1), ("FILTER=1", 1), ("DATE,x", 1), (";STAGE", 1), (",?", 1),
+                                 ("=FILTER 1", 1), (":DATE", :end))
             err = try PS.ask(link, command; lines) catch e e end
             @test err isa ArgumentError && occursin("ask it with lines =", err.msg)
         end
-        for command in ("VALUEDIS", "valuedis", "<VALUEDIS", " < ValueDis,1", "VALUEDIS;2")
+        for command in ("VALUEDIS", "valuedis", " ValueDis,1", "VALUEDIS;2", ",VALUEDIS", ":valuedis")
             @test_throws ArgumentError PS.ask(link, command)
         end
-        for command in ("\0SERIAL", "<SERIAL", "VERSION\0", "A\x01B", "A\x7fB", "\eVERSION")
+        for command in ("\0SERIAL", "VERSION\0", "A\x01B", "A\x7fB", "\eVERSION")
             @test_throws ArgumentError PS.ask(link, command)
         end
         @test (length(outputs(fake)), length(commands(fake))) == before
         @test PS.ask(link, "?"; lines = :end)[end] == "END"            # the right count still asks
-        @test_throws PS.PriorError PS.ask(link, "FILTER,1"; lines = :end)   # the right count passes the guard (the model answers E,5)
+        # the right count passes the guard (the model answers E,5)
+        @test_throws PS.PriorError PS.ask(link, "FILTER,1"; lines = :end)
+        PS.close!(link)
+    end
+
+    @testset "a command that forwards to a daisy-chained controller is refused" begin
+        # a forwarded reply carries a `<` prefix that is not parsed (`<E,5` would come back as a success)
+        link, fake = opened(proscan_node("/dev/hidraw0"))
+        before = (length(outputs(fake)), length(commands(fake)))
+        for (command, lines) in (("<STAGE", 1), ("<?", 1), ("< ?", :end), ("\t<STAGE", :end), ("<SERIAL", 1),
+                                 (" < ValueDis", 1), ("<VERSION", 1), ("<", 1))
+            err = caught(() -> PS.ask(link, command; lines))
+            @test err isa ArgumentError && occursin("daisy-chained", err.msg)
+        end
+        @test (length(outputs(fake)), length(commands(fake))) == before && quiet(fake)
+        @test PS.ask(link, "VERSION") == "100"            # a `<` that is not the first character is just text
         PS.close!(link)
     end
 
     @testset "SERIAL is refused before anything is written" begin
         link, fake = opened(proscan_node("/dev/hidraw0"))
         before = (length(outputs(fake)), length(commands(fake)))
-        for command in ("SERIAL", "serial", " Serial,1", "SERIAL,x", "<SERIAL", "< serial", "SERIAL=1", "SERIAL;1")
+        for command in ("SERIAL", "serial", " Serial,1", "SERIAL,x", "<SERIAL", "< serial", "SERIAL=1", "SERIAL;1",
+                        ",SERIAL", "=SERIAL", ":serial", ";,SERIAL")
             @test_throws ArgumentError PS.ask(link, command)
         end
         @test (length(outputs(fake)), length(commands(fake))) == before
@@ -648,7 +791,8 @@ OUTPUT_PAD(n) = zeros(UInt8, PS.OUTPUT_BYTES - n)
                           nanoscanz_node("/dev/hidraw1"))
         link = PS.HidLink(; sys = fake)
         err = caught(() -> PS.open!(link, :proscan))
-        @test err isa ErrorException && occursin("found 1", err.msg) && occursin("none of them gave a complete answer", err.msg)
+        @test err isa ErrorException && occursin("found 1", err.msg)
+        @test occursin("none of them gave a complete answer", err.msg)
         @test !isopen(link) && open_paths(fake) == String[]
 
         # a node that is silent has not named itself: the other one is the match
@@ -688,7 +832,8 @@ OUTPUT_PAD(n) = zeros(UInt8, PS.OUTPUT_BYTES - n)
         # listing: the failure is in the row, and the node is closed
         fake = FakeHidraw(proscan_node("/dev/hidraw0"; close_errno = Libc.EIO), proscan_node("/dev/hidraw1"))
         rows = PS.list_controllers(; sys = fake)
-        @test rows[1].info == PROSCAN_FIRST && occursin("close failed", rows[1].error) && occursin("Input/output", rows[1].error)
+        @test rows[1].info == PROSCAN_FIRST && occursin("close failed", rows[1].error)
+        @test occursin("Input/output", rows[1].error)
         @test rows[2].error == ""
         @test open_paths(fake) == String[]
 
@@ -732,14 +877,16 @@ OUTPUT_PAD(n) = zeros(UInt8, PS.OUTPUT_BYTES - n)
     end
 
     @testset "list_controllers closes every node" begin
-        fake = FakeHidraw(proscan_node("/dev/hidraw0"; usb_port = "port-a"), nanoscanz_node("/dev/hidraw1"; usb_port = "port-b"),
+        fake = FakeHidraw(proscan_node("/dev/hidraw0"; usb_port = "port-a"),
+                          nanoscanz_node("/dev/hidraw1"; usb_port = "port-b"),
                           silent_node("/dev/hidraw2"; usb_port = "port-c"),
                           proscan_node("/dev/hidraw3"; open_errno = Libc.EACCES, usb_port = "port-d"))
         rows = PS.list_controllers(; sys = fake)
         @test [r.path for r in rows] == ["/dev/hidraw0", "/dev/hidraw1", "/dev/hidraw2", "/dev/hidraw3"]
         @test [r.usb_port for r in rows] == ["port-a", "port-b", "port-c", "port-d"]
         @test rows[1].info == PROSCAN_FIRST && rows[1].date == DATE_FIRST
-        @test rows[2].info == "PIEZO INFORMATION" && rows[2].date == "Prior Scientific Instruments Piezo test controller"
+        @test rows[2].info == "PIEZO INFORMATION"
+        @test rows[2].date == "Prior Scientific Instruments Piezo test controller"
         @test rows[1].error == "" && rows[2].error == ""
         @test rows[3].info == "" && occursin("\"?\"", rows[3].error)
         @test rows[4].info == "" && rows[4].error != ""
@@ -825,6 +972,19 @@ OUTPUT_PAD(n) = zeros(UInt8, PS.OUTPUT_BYTES - n)
         t2 = @async PS.list_controllers(; sys = fake)
         @test [r.error for r in fetch(t1)] == ["", ""] && [r.error for r in fetch(t2)] == ["", ""]
         @test open_paths(fake) == String[] && quiet(fake)
+        # a search stays one until every descriptor it opened is closed: two complete ProScans make the first search
+        # ambiguous and it is still closing them (the fake yields while it does) when a second search begins; the
+        # second must not open either one silently
+        fake = FakeHidraw(proscan_node("/dev/hidraw0"; close_yields = 3),
+                          proscan_node("/dev/hidraw1"; close_yields = 3))
+        a = PS.HidLink(; sys = fake)
+        b = PS.HidLink(; sys = fake)
+        ta = @async caught(() -> PS.open!(a, :proscan))
+        tb = @async caught(() -> PS.open!(b, :proscan))
+        for err in (fetch(ta), fetch(tb))
+            @test err isa ErrorException && occursin("found 2", err.msg) && !occursin("held by another", err.msg)
+        end
+        @test !isopen(a) && !isopen(b) && open_paths(fake) == String[] && quiet(fake)
         # and a listing beside a search
         fake = FakeHidraw(proscan_node("/dev/hidraw0"), nanoscanz_node("/dev/hidraw1"))
         a = PS.HidLink(; sys = fake)
@@ -848,26 +1008,33 @@ OUTPUT_PAD(n) = zeros(UInt8, PS.OUTPUT_BYTES - n)
         PS.close!(link)
     end
 
-    @testset "a node opened again still has the answer its controller was sending" begin
-        fake = FakeHidraw(proscan_node("/dev/hidraw0"))
-        a = PS.HidLink(; sys = fake, timeout_s = 0.05)
-        PS.open!(a, :proscan)
-        err = caught(() -> PS.ask(a, "?"; lines = :end))           # 0.33 s of text, a deadline of 0.05 s
-        @test err isa PS.IncompleteAnswer
-        pending = length(fake.nodes[1].answer)
-        @test pending > 200
-        texts() = count(r -> r.kind === :input && r.bytes[2] != 0, reports(fake))
-        read_before = texts()
-        PS.close!(a)
+    @testset "a controller keeps sending while its node is closed" begin
+        # a `?` read for 0.05 s leaves most of its 0.33 s of text unsent; the node is closed, and opened again after
+        # `gap` ns. The reports whose slot came meanwhile went nowhere; the rest reach the next search, which waits them
+        # out before it asks, and the link's first exchange is its own
         answer_bytes = length(codeunits(join(Main.PriorFake.PROSCAN_INFO .* "\r")))
-        b = PS.HidLink(; sys = fake)
-        PS.open!(b, :proscan)                                      # its probe waits out the old answer, then asks
-        @test texts() - read_before == pending + answer_bytes      # the controller kept sending it
-        @test isempty(fake.nodes[1].answer)
-        @test PS.ask(b, "VERSION") == "100"                        # and the link's first exchange is its own
-        @test PS.ask(b, "DATE"; lines = 2) == [DATE_FIRST, DATE_SECOND]
-        @test quiet(fake)
-        PS.close!(b)
+        for gap in (0, 100_000_000, 500_000_000)
+            fake = FakeHidraw(proscan_node("/dev/hidraw0"))
+            a = PS.HidLink(; sys = fake, timeout_s = 0.05)
+            PS.open!(a, :proscan)
+            err = caught(() -> PS.ask(a, "?"; lines = :end))
+            @test err isa PS.IncompleteAnswer
+            pending = length(fake.nodes[1].answer)
+            @test pending > 200
+            texts() = count(r -> r.kind === :input && r.bytes[2] != 0, reports(fake))
+            read_before = texts()
+            PS.close!(a)
+            advance!(fake, gap)
+            b = PS.HidLink(; sys = fake)
+            PS.open!(b, :proscan)
+            left = texts() - read_before - answer_bytes            # what the search read of the old answer
+            @test abs(left - max(pending - gap ÷ 1_000_000, 0)) <= 3      # one report per millisecond went unread
+            @test isempty(fake.nodes[1].answer)
+            @test PS.ask(b, "VERSION") == "100"
+            @test PS.ask(b, "DATE"; lines = 2) == [DATE_FIRST, DATE_SECOND]
+            @test quiet(fake)
+            PS.close!(b)
+        end
     end
 
     @testset "the fake's controller answers commands written back to back, in order and whole" begin
@@ -887,8 +1054,11 @@ OUTPUT_PAD(n) = zeros(UInt8, PS.OUTPUT_BYTES - n)
                 append!(got, report[3:2+report[2]])
             end
         end
-        @test String(got) == Main.PriorFake.DATE_LINES[:proscan][1] * "\r" * Main.PriorFake.DATE_LINES[:proscan][2] * "\r" * "100\r"
-        @test fake.nodes[1].dropped_text == 0 && quiet(fake)
+        date = Main.PriorFake.DATE_LINES[:proscan]
+        @test String(got) == date[1] * "\r" * date[2] * "\r" * "100\r"
+        # the second write is into waiting text on purpose, which the fake flags: that one violation, and no other
+        @test fake.nodes[1].dropped_text == 0
+        @test length(violations(fake)) == 1 && occursin("while text waits unread", only(violations(fake)))
         PS.hid_close(fake, h)
     end
 
@@ -913,7 +1083,8 @@ OUTPUT_PAD(n) = zeros(UInt8, PS.OUTPUT_BYTES - n)
         fake = FakeHidraw(proscan_node("/dev/hidraw0"))
         h = PS.hid_open(fake, "/dev/hidraw0")
         report = UInt8[0, 0x30, 2, UInt8('?'), 0x0d, zeros(UInt8, 28)...]
-        @test_throws SystemError PS.hid_write(fake, h, report)               # without the lock, and before the feature report
+        # without the lock, and before the feature report
+        @test_throws SystemError PS.hid_write(fake, h, report)
         @test PS.hid_lock(fake, h)
         @test_throws SystemError PS.hid_write(fake, h, report)               # before the feature report
         PS.hid_set_feature(fake, h, UInt8[0, 0x80, 0x25, 0, 0, 0x01])        # not 8N1
@@ -1054,7 +1225,7 @@ OUTPUT_PAD(n) = zeros(UInt8, PS.OUTPUT_BYTES - n)
                 b = PS.hid_open(sys, path)
                 try
                     @test PS.hid_lock(sys, a)
-                    PS.hid_close(sys, a)                                         # the contended call is in a child, below
+                    PS.hid_close(sys, a)                                 # the contended call is in a child, below
                     @test PS.hid_lock(sys, b)                                    # freed with the descriptor
                 finally
                     PS.hid_close(sys, b)
@@ -1087,12 +1258,15 @@ OUTPUT_PAD(n) = zeros(UInt8, PS.OUTPUT_BYTES - n)
                 Child.hid_close(sys, b)
                 rm(path)
                 """
-            log = tempname()
-            proc = run(pipeline(`$(Base.julia_cmd()) --startup-file=no -e $code`; stdout = log, stderr = log); wait = false)
+            out, err = tempname(), tempname()           # two files: a warning on stderr cannot erase the result line
+            cmd = `$(Base.julia_cmd()) --startup-file=no -e $code`
+            proc = run(pipeline(cmd; stdout = out, stderr = err); wait = false)
             finished = timedwait(() -> !process_running(proc), 60.0; pollint = 0.1) === :ok
             finished || (kill(proc, Base.SIGKILL); wait(proc))
-            output = read(log, String)
-            rm(log; force = true)
+            output = read(out, String)
+            finished || @info "child's stderr" read(err, String)
+            rm(out; force = true)
+            rm(err; force = true)
             @test finished
             @test finished && success(proc) && occursin("RESULT true false", output)
             finished || @info "contended flock child did not finish in 60 s" output
