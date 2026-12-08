@@ -74,9 +74,11 @@ end
 _device_list(get, device::AbstractString) =
     _expand_channels(_split_list(_get_string((buf, n) -> get(String(device), buf, n))))
 
-# NI's range syntax in a list of physical channels, expanded as NI's own bindings expand it: `Dev1/ai0:3` is
-# `Dev1/ai0` ... `Dev1/ai3`, `Dev1/port0/line7:4` counts down, and the end may repeat the prefix
+# NI's range syntax in a list of physical or virtual channels, expanded as NI's own bindings expand it: `Dev1/ai0:3` is
+# `Dev1/ai0` ... `Dev1/ai3`, `Dev1/port0/line7:4` counts down, and the end may repeat the prefix, in any case
 # (`Dev1/ai0:Dev1/ai3`). Leading zeros keep their width. A name with a colon that is not such a range stays as given.
+# On the device NI's driver was checked on, every list came back one name per entry, with no ranges (the archive's
+# `NationalInstruments/SDK/nidaqmx/BINDING.md`, "Checked on NI's driver"); the expansion is for an answer that has them.
 _expand_channels(names::Vector{String}) = reduce(vcat, (_expand_channel(n) for n in names); init = String[])
 function _expand_channel(name::String)
     parts = split(name, ':')
@@ -85,7 +87,7 @@ function _expand_channel(name::String)
     last_part = match(r"^(.*?)(\d+)$", parts[2])
     (first_part === nothing || last_part === nothing) && return [name]
     prefix = first_part.captures[1]
-    isempty(last_part.captures[1]) || last_part.captures[1] == prefix || return [name]
+    isempty(last_part.captures[1]) || lowercase(last_part.captures[1]) == lowercase(prefix) || return [name]
     from, to = parse(Int, first_part.captures[2]), parse(Int, last_part.captures[2])
     digits = first_part.captures[2]
     width = startswith(digits, "0") && length(digits) > 1 ? length(digits) : 0

@@ -205,10 +205,56 @@ task_calls(t) = [(c.name, c.args[2:end]) for c in FK.for_task(t.handle)]
         setvoltage(daq, n, [1.0, 0.0])
         @test task_calls(n)[end][2][5] == UInt32[1 << 5, 0]
         deletetask(daq, n)
-        # A line range in one channel: refused, not guessed.
+        # Several lines grouped into ONE channel, as a range or a list: NI's data for that channel is port format, so
+        # the value is the port word, scalar, array or matrix column alike.
         r = N.DOTask("Dev1/port0/line0:3"; line_grouping = N.ChannelForAllLines)
-        @test_throws ErrorException setvoltage(daq, r, 1.0)
+        @test N.physical_channel_names(r) == ["Dev1/port0/line0:3"]
+        setvoltage(daq, r, 5.0)
+        @test task_calls(r)[end][2][3] === UInt32(5)
+        setvoltage(daq, r, [5.0, 10.0])
+        @test task_calls(r)[end][2][5] == UInt32[5, 10]
         deletetask(daq, r)
+        g = N.DOTask("Dev1/port0/line0,Dev1/port0/line3"; line_grouping = N.ChannelForAllLines)
+        @test N.channel_names(g) == ["Dev1/port0/line0..."]   # NI's name for such a channel: no comma to split on
+        setvoltage(daq, g, 9.0)
+        @test task_calls(g)[end][2][3] === UInt32(9)
+        setvoltage(daq, g, [1.0, 9.0])
+        @test task_calls(g)[end][2][5] == UInt32[1, 9]          # the list's last line (line3) used to take the 1: 8
+        setvoltage(daq, g, reshape([9.0, 0.0], 2, 1))
+        @test task_calls(g)[end][2][5] == UInt32[9, 0]
+        deletetask(daq, g)
+        # NI's names are case-insensitive: `Line` gets a channel per line as `line` does, and each is a level.
+        c = createtask(daq, "DO", "Dev1/Port0/Line0:1")
+        @test task_calls(c)[1] == (:DAQmxCreateDOChan, Any["Dev1/Port0/Line0:1", "", Int32(N.DAQmx_Val_ChanPerLine)])
+        @test N.channel_names(c) == ["Dev1/Port0/Line0", "Dev1/Port0/Line1"]
+        setvoltage(daq, c, [1.0 0.0; 0.0 1.0])
+        @test task_calls(c)[end][2][5] == vec(UInt32[1 0; 0 2])
+        addchannel!(daq, c, "DO", "Dev1/PORT0/LINE5")
+        @test task_calls(c)[end] == (:DAQmxCreateDOChan, Any["Dev1/PORT0/LINE5", "", Int32(N.DAQmx_Val_ChanPerLine)])
+        deletetask(daq, c)
+        @test isempty(FK.live)
+    end
+
+    @testset "task channel names: NI's ranges expanded, one physical lookup per channel" begin
+        FK.reset!()
+        # Two lines with one name assigned: NI names them gate0 and gate1 and may list them as the range `gate0:1`.
+        q = N.DOTask("Dev1/port0/line1:2"; name = "gate")
+        @test N._get_string((buf, n) -> N.DAQmxGetTaskChannels(q, buf, n)) == "gate0:1"
+        @test N.channel_names(q) == ["gate0", "gate1"]
+        empty!(FK.calls)
+        setvoltage(daq, q, [1.0 0.0; 1.0 1.0])
+        looked_up = [c.args[2] for c in FK.calls if c.name === :DAQmxGetPhysicalChanName]
+        @test unique(looked_up) == ["gate0", "gate1"]   # each channel on its own, never the range
+        @test task_calls(q)[end][2][[1, 5]] == Any[Int32(2), vec(UInt32[2 0; 2 4])]
+        deletetask(daq, q)
+        # Lines with no name: each is named after its line and listed compressed; the range expands back.
+        u = createtask(daq, "DO", "Dev1/port0/line4:6")
+        @test N._get_string((buf, n) -> N.DAQmxGetTaskChannels(u, buf, n)) == "Dev1/port0/line4:6"
+        @test N.channel_names(u) == ["Dev1/port0/line4", "Dev1/port0/line5", "Dev1/port0/line6"]
+        @test N.physical_channel_names(u) == N.channel_names(u)
+        deletetask(daq, u)
+        # The end of a range may repeat its prefix in another case.
+        @test N._expand_channels(["Gate0:gate1"]) == ["Gate0", "Gate1"]
         @test isempty(FK.live)
     end
 
@@ -240,6 +286,22 @@ task_calls(t) = [(c.name, c.args[2:end]) for c in FK.for_task(t.handle)]
         @test DAQ.di_level(["Dev1/port0/line7"], 0x80) === 1.0
         @test DAQ.di_level(["Dev1/port0/line7"], 0x7f) === 0.0
         @test DAQ.di_level(["Dev1/port0/line0:3"], 4) === 4.0
+        @test DAQ.di_level(["Dev1/Port0/Line3"], 8) === 1.0
+        # Several lines grouped into one channel, as a list: the word as read, not the list's last line's bit.
+        g = N.DITask("Dev1/port0/line0,Dev1/port0/line3"; line_grouping = N.ChannelForAllLines)
+        FK.scalar[:di] = UInt32(1)
+        @test readvoltage(daq, g) === 1.0
+        FK.scalar[:di] = UInt32(9)
+        @test readvoltage(daq, g) === 9.0
+        deletetask(daq, g)
+        # Capitalization does not change the grouping: a channel per line, and the level of each.
+        c = createtask(daq, "DI", "Dev1/Port1/Line3")
+        @test task_calls(c)[1] == (:DAQmxCreateDIChan, Any["Dev1/Port1/Line3", "", Int32(N.DAQmx_Val_ChanPerLine)])
+        FK.scalar[:di] = UInt32(8)
+        @test readvoltage(daq, c) === 1.0
+        addchannel!(daq, c, "DI", "Dev1/Port1/Line4")
+        @test task_calls(c)[end][2][3] == Int32(N.DAQmx_Val_ChanPerLine)
+        deletetask(daq, c)
     end
 
     @testset "a failed read stops the task; a refused channel leaves no task" begin

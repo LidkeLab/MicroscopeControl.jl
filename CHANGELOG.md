@@ -403,7 +403,8 @@ source, not observed. Hardware checks are owed at each instrument's repin.
   - A counter input can be told which terminal to count (the `terminal` keywords above); before, nothing set it.
   - A failed size query of a channel, line or range list throws NI's error instead of answering an empty list.
   - A device's channel, line and terminal lists expand NI's range syntax (`Dev1/ai0:3`, `Dev1/port0/line7:0`), so
-    each entry is one channel, as NI's own bindings return them.
+    each entry is one channel, as NI's own bindings return them. So does a task's `channel_names` (`gate0:1` is
+    `gate0` and `gate1`), so `physical_channel_names` looks up each virtual channel on its own.
   - A string or range query whose value grows between NI's answer of its size and the read (NI's "buffer too small"
     error, or its warning that the string was truncated) is asked once more; if it grew again, it throws instead of
     returning part of a name.
@@ -431,6 +432,11 @@ source, not observed. Hardware checks are owed at each instrument's repin.
   column to its channel the same way.
 - `NIdaq`: a digital task on a line given a name of its own reads and writes that line: the driver asks NI for the
   physical channel (`physical_channel_names`) instead of refusing the name.
+- `NIdaq`: a digital channel on several lines grouped into one channel (a range `.../line0:3` or a list) reads and
+  writes the port word, scalar, array or matrix column alike, since NI's data for such a channel is port format. Only
+  a channel on exactly one line takes a level, 0 or 1; the list `.../line0,.../line3` was read as its last line, so a
+  written 1 became 8. Line names match in any case, as NI's do: `Dev1/Port0/Line0:1` gets a channel per line, as
+  `Dev1/port0/line0:1` does.
 - `NIdaq`: `createtask` and `addchannel!` on a whole digital port (`Dev1/port0`) make one channel for all its lines, as
   NI requires for a port; DAQmx.jl's driver asked for a channel per line, which NI expands into several channels.
 - `NIdaq`: every `createtask` path clears the task it made when NI refuses the channel, the unranged and digital ones

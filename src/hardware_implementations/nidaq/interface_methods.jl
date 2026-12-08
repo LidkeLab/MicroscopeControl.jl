@@ -72,11 +72,26 @@ end
 ranged_task(alloc, add!, channel::String, lo::Float64, hi::Float64) =
     setup_task(alloc, task -> add!(task, channel, lo, hi))
 
-# How digital lines are grouped: a channel string naming lines (`.../port0/line1`, `.../port0/line0:7`) gets a channel
-# per line; one naming whole ports (`.../port0`) one channel for all the port's lines, which is what NI requires for a
-# port.
+"""
+    single_line(channel::AbstractString) -> Union{Int,Nothing}
+
+`K` when the physical channel name `channel` is exactly one digital line, `.../portN/lineK` with no `,` and no `:`
+anywhere in it; `nothing` for anything else (a whole port, a range such as `.../line0:3`, a list). NI's channel names
+are case-insensitive, and so is this. A name ending `/lineK` with no port before it (`Dev1/line5`) counts as line `K`,
+as the driver has always read it. The one test of "one line" that `do_port_word` and `di_level` share; the line
+grouping `createtask` and `addchannel!` choose follows the same case-insensitive reading of `/line`.
+"""
+function single_line(channel::AbstractString)
+    (occursin(',', channel) || occursin(':', channel)) && return nothing
+    m = match(r"/(?:port\d+/)?line(\d+)$"i, channel)
+    return m === nothing ? nothing : parse(Int, m.captures[1])
+end
+
+# How digital lines are grouped, by `createtask` and `addchannel!` alike: a channel string naming lines (`/line`, in any
+# case: `.../port0/line1`, `.../Port0/Line0:7`, a list of lines) gets a channel per line; one naming whole ports
+# (`.../port0`) one channel for all the port's lines, which is what NI requires for a port.
 line_grouping(channel::AbstractString) =
-    occursin("/line", channel) ? NIDAQmx.ChannelPerLine : NIDAQmx.ChannelForAllLines
+    occursin(r"/line"i, channel) ? NIDAQmx.ChannelPerLine : NIDAQmx.ChannelForAllLines
 
 """
     createtask(daq::NIdaq,tasktype::String,channel::String; min_val=nothing, max_val=nothing)
@@ -93,8 +108,8 @@ Create a task of a given task type and channel.
   `NationalInstruments/SDK/nidaqmx/BINDING.md`) rather than the driver choosing another. With neither,
   the driver queries the device: the last range it lists for "AI", the first for "AO".
 
-A "DI" or "DO" channel naming lines (`Dev1/port0/line1`) is made with a channel per line; one naming a whole port
-(`Dev1/port0`) with one channel for all its lines, as NI requires for a port.
+A "DI" or "DO" channel naming lines (`Dev1/port0/line1`, `Dev1/port0/line0:3`, in any case) is made with a channel per
+line; one naming a whole port (`Dev1/port0`) with one channel for all its lines, as NI requires for a port.
 
 # Returns
 - `t::NIDAQmx.DAQTask`: the task, an `NIDAQmx.AITask`, `AOTask`, `DITask` or `DOTask`.
@@ -196,56 +211,46 @@ ever worked. Confirmed on hardware (NI-DAQmx 23.5, USB-6008): a TTL shutter on `
 and did respond to `2`. The archive's `NationalInstruments/SDK/nidaqmx/BINDING.md` (section "Digital lines") records
 the fact and its source.
 
-So the word depends on what the task holds:
-- one **line** channel (`.../portN/lineK`): the value is a level, and the word is `UInt32(value != 0) << K`. Any
+So the word depends on what the task's one channel covers (see [`single_line`](@ref)):
+- exactly one **line** (`.../portN/lineK`): the value is a level, and the word is `UInt32(value != 0) << K`. Any
   value other than `0` or `1` is rejected: it is almost certainly a caller pre-shifting to work around this very
   defect, and shifting it again would drive a *different* line.
-- one **port** channel (`.../portN`): the value is already a port word and is passed through.
-- anything else (more than one channel, or one channel on a line range such as `.../line0:3`): rejected. One value
-  across several lines needs a rule for which bit each line takes, and guessing is what produced the defect.
+- anything else (a whole port `.../portN`, or several lines grouped into one channel, as a range `.../line0:3` or a
+  list `.../line0,.../line3`): NI's data for such a channel is port format, so the value **is** the port word and is
+  passed through. A value that is not a word (negative, fractional, above 32 bits) throws `InexactError`.
+
+More than one channel is rejected: one value across several channels has no single word. Write a matrix, one column
+per channel, with the array `setvoltage`.
 
 This is split out from `setvoltage` so it can be tested without a DAQ.
 """
 function do_port_word(channels::Vector{String}, value::Float64)
     length(channels) == 1 || error(
         "setvoltage(::NIdaq, ::DOTask, value): the task holds $(length(channels)) channels " *
-        "($(join(channels, ", "))). A single scalar across several digital lines is ambiguous; " *
-        "use one task per line, or write the port word to a port-wide task.")
+        "($(join(channels, ", "))). A single scalar across several digital channels is ambiguous; " *
+        "write a matrix with one column per channel, or use one task per line, or a port-wide task with the port word.")
     channel = channels[1]
-    line = match(r"/line(\d+)$", channel)
-    port = match(r"/port\d+$", channel)
-    if line === nothing && port === nothing
-        # A line range (`.../line0:3`) in one channel: one value across several lines needs a rule this driver does
-        # not have. Refuse rather than guess.
-        error("setvoltage(::NIdaq, ::DOTask, value): the task's channel is on \"$(channel)\", which is neither " *
-              "one line (`.../portN/lineK`) nor a whole port (`.../portN`). Digital writes are port format " *
-              "(bit n = line n), so the value to send depends on which it is. Use one task per line, " *
-              "or a port-wide task with the port word.")
-    end
-    if port !== nothing
-        # A port-wide task: the caller's value IS the port word.
-        return UInt32(value)
-    end
-    m = line
+    line = single_line(channel)
+    line === nothing && return UInt32(value)   # a port, or lines grouped into one channel: the value IS the port word
     (value == 0 || value == 1) || error(
         "setvoltage(::NIdaq, ::DOTask, value): $(channel) is a single line, so value must be " *
         "0 or 1, got $(value). If you are pre-shifting a port word to work around digital " *
         "writes not reaching lines above line 0, stop: that is fixed, and shifting again would " *
         "drive a different line.")
-    return UInt32(value != 0) << parse(Int, m.captures[1])
+    return UInt32(value != 0) << line
 end
 
 """
     setvoltage(daq::NIdaq,t::NIDAQmx.DOTask,voltage::Float64)
 
 Set the state of a digital output task. For a single-line task `voltage` is a
-level, `0` or `1`; for a port-wide task it is the port word. See
-[`do_port_word`](@ref), which explains why those differ.
+level, `0` or `1`; for a port-wide task, or several lines grouped into one channel,
+it is the port word. See [`do_port_word`](@ref), which explains why those differ.
 
 # Arguments
 - `daq::NIdaq`: A NIdaq type.
 - `t::NIDAQmx.DOTask`: An `NIDAQmx.DOTask`.
-- `voltage::Float64`: `0` or `1` for a line task; the port word for a port task.
+- `voltage::Float64`: `0` or `1` for a line task; the port word for a port task or grouped lines.
 
 # Returns
 - `ret::Int`: The number of samples written to the task.
@@ -276,14 +281,15 @@ end
     setvoltage(daq::NIdaq,t::NIDAQmx.DOTask,voltage::Array{Float64})
 
 Write a sequence of states to a digital output task. Each value is turned into a port-format word as the scalar
-`setvoltage` turns it (see [`do_port_word`](@ref)): for a single-line task a level, `0` or `1`, which lands in that
-line's bit; for a port-wide task the port word. A matrix (samples x channels) gives each column to the task's channel
-in that place, each of which must be one line or one port. The words go to NI as `UInt32`, wide enough for any line.
+`setvoltage` turns it (see [`do_port_word`](@ref)): for a single-line channel a level, `0` or `1`, which lands in that
+line's bit; for a port-wide channel, or several lines grouped into one channel, the port word. A matrix (samples x
+channels) gives each column to the task's channel in that place, by the same rule. The words go to NI as `UInt32`,
+wide enough for any line.
 
 # Arguments
 - `daq::NIdaq`: A NIdaq type.
 - `t::NIDAQmx.DOTask`: An `NIDAQmx.DOTask`.
-- `voltage::Array{Float64}`: `0` or `1` per sample for a line; the port word per sample for a port.
+- `voltage::Array{Float64}`: `0` or `1` per sample for a line; the port word per sample for a port or grouped lines.
 
 # Returns
 - `ret::Int`: The number of samples written to the task.
@@ -340,15 +346,16 @@ end
 What `readvoltage` returns for a digital input task whose channels are on the physical lines or ports `channels`
 (`NIDAQmx.physical_channel_names`), given the word `DAQmxReadDigitalScalarU32` read. Digital scalar reads are port
 format, as writes are (see [`do_port_word`](@ref)): bit `n` is line `n` of the port, even when the task holds a single
-line, so a high `.../port0/line3` reads as `8`. For one line channel (`.../portN/lineK`) the level is bit `K`, `0.0` or
-`1.0`. Anything else (a port-wide task, a line range, more than one channel) gets the word as read, as before. The
-read-side port format is NI's documentation, not yet confirmed on hardware; the archive's
-`NationalInstruments/SDK/nidaqmx/BINDING.md`, "Digital lines", records what is known.
+line, so a high `.../port0/line3` reads as `8`. For one channel on exactly one line (`.../portN/lineK`, see
+[`single_line`](@ref)) the level is bit `K`, `0.0` or `1.0`. Anything else (a port-wide task, several lines grouped
+into one channel, more than one channel) gets the word as read. The read-side port format is NI's documentation, not
+yet confirmed on hardware; the archive's `NationalInstruments/SDK/nidaqmx/BINDING.md`, "Digital lines", records what
+is known.
 """
 function di_level(channels::Vector{String}, word::Integer)
     if length(channels) == 1
-        m = match(r"/line(\d+)$", channels[1])
-        m === nothing || return Float64((word >> parse(Int, m.captures[1])) & 1)
+        line = single_line(channels[1])
+        line === nothing || return Float64((word >> line) & 1)
     end
     return Float64(word)
 end
@@ -356,15 +363,15 @@ end
 """
     readvoltage(daq::NIdaq,t::NIDAQmx.DITask)
 
-Read the state of a digital input task: for a single-line task the line's level, `0` or `1`; for a port-wide task the
-port word. See [`di_level`](@ref).
+Read the state of a digital input task: for a single-line task the line's level, `0` or `1`; for a port-wide task, or
+several lines grouped into one channel, the port word. See [`di_level`](@ref).
 
 # Arguments
 - `daq::NIdaq`: A NIdaq type.
 - `t::NIDAQmx.DITask`: An `NIDAQmx.DITask`.
 
 # Returns
-- `voltage::Float64`: `0` or `1` for a line task; the port word for a port task.
+- `voltage::Float64`: `0` or `1` for a line task; the port word for a port task or grouped lines.
 """
 function DAQInterface.readvoltage(daq::NIdaq, t::NIDAQmx.DITask)
     word = started_read(t)

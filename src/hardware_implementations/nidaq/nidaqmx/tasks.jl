@@ -133,10 +133,12 @@ _split_list(s::AbstractString) = String[strip(x) for x in split(s, ",") if !isem
 """
     channel_names(task::DAQTask) -> Vector{String}
 
-The task's virtual channel names: each the name assigned when the channel was made, or its physical name if none
-was.
+The task's virtual channel names, one entry per virtual channel: each the name assigned when the channel was made,
+or its physical name if none was. NI may answer consecutive names compressed into a range (`gate0:1` for `gate0` and
+`gate1`); the range is expanded as the device lists are, as nidaqmx-python expands this same property.
 """
-channel_names(task::DAQTask) = _split_list(_get_string((buf, n) -> DAQmxGetTaskChannels(task, buf, n)))
+channel_names(task::DAQTask) =
+    _expand_channels(_split_list(_get_string((buf, n) -> DAQmxGetTaskChannels(task, buf, n))))
 
 """
     physical_channel_names(task::DAQTask) -> Vector{String}

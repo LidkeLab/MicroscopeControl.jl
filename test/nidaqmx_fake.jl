@@ -243,12 +243,67 @@ end
 const physical = Dict{Tuple{Ptr{Cvoid},String},String}()
 "The line grouping each digital channel was made with, per (task handle, virtual name)."
 const grouping = Dict{Tuple{Ptr{Cvoid},String},Int32}()
-function new_channel!(handle, phys::String, assigned::String)
-    name = isempty(assigned) ? phys : assigned
-    push!(get!(channels, handle, String[]), name)
-    physical[(handle, name)] = phys
-    return name
+
+# The stand-in's own reading of NI's channel lists, kept apart from the layer's so a test of the layer's expansion
+# checks something: a comma list, each entry one name or a range `prefixN:M` (either direction).
+function expand_list(list::AbstractString)
+    out = String[]
+    for entry in strip.(split(list, ','))
+        isempty(entry) && continue
+        m = match(r"^(.*\D)(\d+):(\d+)$", entry)
+        if m === nothing
+            push!(out, String(entry))
+        else
+            a, b = parse(Int, m.captures[2]), parse(Int, m.captures[3])
+            append!(out, [string(m.captures[1], k) for k in a:(a <= b ? 1 : -1):b])
+        end
+    end
+    return out
 end
+
+# NI's answer to a task's channel list: consecutive names that differ only in a trailing number are compressed into a
+# range (`gate0, gate1` -> `gate0:1`), as NI's flatten does, so every test reads the list through the layer's expansion.
+function flatten(names::Vector{String})
+    split_number(name) = (m = match(r"^(.*\D)?(\d+)$", name); m === nothing ? nothing : (something(m.captures[1], ""), m.captures[2]))
+    out = String[]
+    i = 1
+    while i <= length(names)
+        head = split_number(names[i])
+        j = i
+        while head !== nothing && j < length(names)
+            following = split_number(names[j + 1])
+            (following !== nothing && following[1] == head[1] &&
+             parse(Int, following[2]) == parse(Int, head[2]) + (j + 1 - i)) || break
+            j += 1
+        end
+        push!(out, j == i ? names[i] : string(names[i], ":", split_number(names[j])[2]))
+        i = j + 1
+    end
+    return join(out, ", ")
+end
+
+# The virtual channels one create call makes, named as NI names them (the rule nidaqmx-python's channel collections
+# follow when the driver cannot say): one channel per member of the physical list, named after it, or `name0`,
+# `name1`, ... when one name is assigned to several; a digital channel for all lines covers the whole list, named the
+# assigned name, or its physical name for one line, or the first line followed by `...` for several.
+function new_channels!(handle, phys::String, assigned::String; one_channel::Bool = false)
+    members = expand_list(phys)
+    made = if one_channel
+        [(!isempty(assigned) ? assigned : length(members) == 1 ? phys : members[1] * "...") => phys]
+    elseif isempty(assigned)
+        [m => m for m in members]
+    elseif length(members) == 1
+        [assigned => phys]
+    else
+        [string(assigned, k - 1) => m for (k, m) in enumerate(members)]
+    end
+    for (name, p) in made
+        push!(get!(channels, handle, String[]), name)
+        physical[(handle, name)] = p
+    end
+    return first.(made)
+end
+new_channel!(handle, phys::String, assigned::String) = new_channels!(handle, phys, assigned)
 
 # ---- answers per wrapper (anything not here records and returns its status) ----
 
@@ -279,11 +334,15 @@ answer(::Val{:DAQmxGetSampQuantSampPerChan}, h, ref) = (ref[] = haskey(timing, h
 read_channel_count(h) = length(get(read_channels, h, get(channels, h, String[])))
 answer(::Val{:DAQmxSetReadChannelsToRead}, h, list) = (read_channels[h] = String.(strip.(split(list, ","))); nothing)
 answer(::Val{:DAQmxGetReadNumChans}, h, ref) = (ref[] = read_channel_count(h); nothing)
-answer(::Val{:DAQmxGetTaskChannels}, h, buf, size) = answer_string(join(get(channels, h, String[]), ", "), buf, size)
+answer(::Val{:DAQmxGetTaskChannels}, h, buf, size) = answer_string(flatten(get(channels, h, String[])), buf, size)
 
 for f in (:DAQmxCreateDIChan, :DAQmxCreateDOChan)
-    @eval answer(::Val{$(QuoteNode(f))}, h, phys, assigned, lines) =
-        (grouping[(h, new_channel!(h, phys, assigned))] = Int32(lines); nothing)
+    @eval function answer(::Val{$(QuoteNode(f))}, h, phys, assigned, lines)
+        for name in new_channels!(h, phys, assigned; one_channel = lines == N.DAQmx_Val_ChanForAllLines)
+            grouping[(h, name)] = Int32(lines)
+        end
+        return nothing
+    end
 end
 answer(::Val{:DAQmxGetPhysicalChanName}, h, channel, buf, size) =
     haskey(physical, (h, channel)) ? answer_string(physical[(h, channel)], buf, size) : Int32(-200486)  # NI: no such channel
