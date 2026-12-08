@@ -39,7 +39,7 @@ include("pi_n472/PI_N472.jl")
 include("smaract_stage/MCS2Stage_module.jl")
 @reexport using .MCS2Stage_mod
 
-# Prior Scientific controllers (ProScan II, NanoScanZ): the HID link only so far; nothing is exported yet
+# Prior Scientific controllers: the ProScan II x-y stage and the NanoScanZ piezo focus (over a HID link)
 include("prior/PriorScientific.jl")
 @reexport using .PriorScientific
 
