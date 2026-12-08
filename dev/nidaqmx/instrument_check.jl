@@ -13,8 +13,11 @@
 #             product type once more through a variadic wrapper (`DAQmxGetDeviceAttribute`), which must agree
 #   ai=       one analog voltage read of the first channel through the NIdaq driver (createtask, readvoltage,
 #             deletetask), and one read of it with `samples_per_channel = -1` on an untimed task, which reads one
-#             sample. Given two or more channels (comma-separated), also a finite read of 10 samples per channel at
-#             1 kHz of all of them, in both fill modes, which must agree in shape and channel order.
+#             sample. Given two or more channels (comma-separated), also one finite acquisition of 10 samples per
+#             channel at 1 kHz of all of them, read twice: grouped by channel, then, from the first sample again
+#             (`DAQmx_Read_RelativeTo` = first sample, offset 0), grouped by scan. The two reads must give the same
+#             10 x channels matrix, value for value, or the step fails; a refused second read fails it with NI's
+#             error.
 #   di=       one digital input line read twice: through the NIdaq driver (its level, 0 or 1) and as NI-DAQmx's raw
 #             scalar word (port format: bit n for line n, so a high line 3 reads 8). The two together check that
 #             digital reads are port format, as writes are. NI-DAQmx makes a line it reads an input, so a line that
@@ -125,16 +128,19 @@ function main(args)
                     foreach(ch -> N.add_ai_voltage!(t, ch), channels)
                     N.configure_timing!(t; rate = 1000, sample_mode = N.FiniteSamples, samples_per_channel = 10)
                     N.start!(t)
-                    by_scan = N.read(t; timeout = 5.0)
+                    # One acquisition, the same samples read in both layouts: a layout that swapped or mixed channels
+                    # gives a different matrix.
+                    by_channel = N.read(t; samples_per_channel = 10, timeout = 5.0, fill_mode = N.GroupByChannel)
+                    N.check_error(N.DAQmxSetReadRelativeTo(t, N.DAQmx_Val_FirstSample))
+                    N.check_error(N.DAQmxSetReadOffset(t, 0))
+                    by_scan = N.read(t; samples_per_channel = 10, timeout = 5.0, fill_mode = N.GroupByScanNumber)
                     N.stop!(t)
-                    N.start!(t)
-                    by_channel = N.read(t; timeout = 5.0, fill_mode = N.GroupByChannel)
-                    N.stop!(t)
-                    size(by_scan) == size(by_channel) == (10, length(channels)) ||
-                        error("shapes $(size(by_scan)) by scan, $(size(by_channel)) by channel; expected (10, $(length(channels)))")
+                    size(by_channel) == size(by_scan) == (10, length(channels)) ||
+                        error("shapes $(size(by_channel)) by channel, $(size(by_scan)) by scan; expected (10, $(length(channels)))")
+                    by_channel == by_scan ||
+                        error("the same samples differ between layouts: by channel $by_channel, by scan $by_scan")
                     means = [round(sum(by_scan[:, c]) / 10; sigdigits = 4) for c in 1:length(channels)]
-                    means_ch = [round(sum(by_channel[:, c]) / 10; sigdigits = 4) for c in 1:length(channels)]
-                    "10 x $(length(channels)) in both fill modes; mean per channel (V) by scan $means, by channel $means_ch"
+                    "10 x $(length(channels)), the same samples in both fill modes; mean per channel (V) $means"
                 finally
                     N.clear!(t)
                 end
