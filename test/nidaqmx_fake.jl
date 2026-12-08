@@ -135,6 +135,10 @@ const started = Set{Ptr{Cvoid}}()
 const written = Dict{Ptr{Cvoid},Int}()
 "The most samples per channel one array write moves (fewer than asked models a write NI cut short)."
 const write_limit = Ref{Int}(typemax(Int))
+"Samples per channel a started finite task has still to give, per task handle: set by the start, spent by array reads."
+const remaining = Dict{Ptr{Cvoid},Int}()
+"Task handles whose `DAQmx_Read_ReadAllAvailSamp` is set."
+const read_all_available = Set{Ptr{Cvoid}}()
 
 "Handles of tasks an earlier test left behind, cleared by their finalizers after `reset!`: kept out of `calls`."
 const stale_clears = Ptr{Cvoid}[]
@@ -156,6 +160,8 @@ function reset!()
     empty!(started)
     empty!(written)
     write_limit[] = typemax(Int)
+    empty!(remaining)
+    empty!(read_all_available)
     empty!(fail_once)
     empty!(strings)
     empty!(ranges)
@@ -317,9 +323,14 @@ function answer(::Val{:DAQmxCreateTask}, name, ref)
     ref[] = h
     return nothing
 end
-answer(::Val{:DAQmxClearTask}, h) = (delete!(live, h); delete!(started, h); nothing)
-answer(::Val{:DAQmxStartTask}, h) = (push!(started, h); nothing)
-answer(::Val{:DAQmxStopTask}, h) = (delete!(started, h); nothing)
+answer(::Val{:DAQmxClearTask}, h) = (delete!(live, h); delete!(started, h); delete!(remaining, h); nothing)
+# Starting a finite task starts one acquisition of its samples per channel; a read past them is refused (`read_block!`).
+function answer(::Val{:DAQmxStartTask}, h)
+    push!(started, h)
+    haskey(timing, h) && timing[h][2] == N.DAQmx_Val_FiniteSamps && (remaining[h] = Int(timing[h][3]))
+    return nothing
+end
+answer(::Val{:DAQmxStopTask}, h) = (delete!(started, h); delete!(remaining, h); nothing)
 answer(::Val{:DAQmxGetTaskNumChans}, h, ref) = (ref[] = length(get(channels, h, String[])); nothing)
 
 # Timing: what the timing calls set, and what the timing getters answer from it.
@@ -386,6 +397,8 @@ answer(::Val{:DAQmxReadDigitalScalarU32}, h, timeout, ref, reserved) = (ref[] = 
 answer(::Val{:DAQmxReadCounterScalarU32}, h, timeout, ref, reserved) = (ref[] = get(scalar, :ci, 0x0); nothing)
 answer(::Val{:DAQmxGetBufInputBufSize}, h, ref) = (ref[] = input_buffer[]; nothing)
 answer(::Val{:DAQmxGetReadAvailSampPerChan}, h, ref) = (ref[] = get(scalar, :available, 0x0); nothing)
+answer(::Val{:DAQmxSetReadReadAllAvailSamp}, h, on) = ((on != 0 ? push! : delete!)(read_all_available, h); nothing)
+answer(::Val{:DAQmxGetReadReadAllAvailSamp}, h, ref) = (ref[] = h in read_all_available; nothing)
 # A started finite task has generated all it was written, and is done; a continuous one is never done.
 answer(::Val{:DAQmxGetWriteTotalSampPerChanGenerated}, h, ref) = (ref[] = h in started ? get(written, h, 0) : 0; nothing)
 answer(::Val{:DAQmxIsTaskDone}, h, ref) =
@@ -406,11 +419,15 @@ function read_block!(name, h, nsamps, buf, bufsize, nread; fill_mode = nothing)
     size(block, 2) == nchan ||
         error("FakeNIDAQmx: the block queued for $name has $(size(block, 2)) channels; the read covers $nchan")
     nsamps == -1 || n <= nsamps || error("FakeNIDAQmx: the block queued for $name has $n samples; $nsamps were asked for")
+    # A started finite acquisition holds its samples per channel and no more: NI refuses a read past its end.
+    haskey(remaining, h) && (nsamps == -1 ? n : nsamps) > remaining[h] &&
+        return Int32(N.DAQmxErrorSamplesWillNeverBeAvailable)
     bufsize >= (nsamps == -1 ? n : nsamps) * nchan || return Int32(-200229)   # NI: the array is too small
     fill!(buf, unwritten(eltype(buf)))
     by_scan = fill_mode === nothing || fill_mode == N.DAQmx_Val_GroupByScanNumber
     buf[1:(n * nchan)] .= by_scan ? vec(permutedims(block)) : vec(block)
     nread[] = n
+    haskey(remaining, h) && (remaining[h] -= n)
     return nothing
 end
 for f in (:DAQmxReadAnalogF64, :DAQmxReadDigitalU32, :DAQmxReadBinaryI16)
@@ -474,6 +491,7 @@ const WRAPPED = [
     :DAQmxSetCIPeriodTerm, :DAQmxGetCICountEdgesTerm, :DAQmxGetCIPulseWidthTerm, :DAQmxGetCIPeriodTerm,
     :DAQmxSetDOTristate, :DAQmxResetDevice, :DAQmxSetCOPulseTerm,
     :DAQmxGetReadAvailSampPerChan, :DAQmxGetWriteTotalSampPerChanGenerated,
+    :DAQmxSetReadReadAllAvailSamp, :DAQmxGetReadReadAllAvailSamp,
     :DAQmxCfgSampClkTiming, :DAQmxCfgImplicitTiming, :DAQmxCfgDigEdgeStartTrig,
     :DAQmxGetSampTimingType, :DAQmxGetSampQuantSampMode, :DAQmxGetSampQuantSampPerChan,
     :DAQmxSetReadChannelsToRead, :DAQmxGetReadNumChans, :DAQmxGetPhysicalChanName,

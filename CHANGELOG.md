@@ -409,7 +409,8 @@ source, not observed. Hardware checks are owed at each instrument's repin.
     error, or its warning that the string was truncated) is asked once more; if it grew again, it throws instead of
     returning part of a name.
   - Array reads. `samples_per_channel = -1` is resolved to a count before NI is called, as NI's Python API does: 1 for
-    an untimed task, the task's samples per channel for a finite one, the samples waiting now for a continuous one.
+    an untimed task, the task's samples per channel for a finite one (the samples waiting now if its
+    `DAQmx_Read_ReadAllAvailSamp` is set), the samples waiting now for a continuous one.
     DAQmx.jl passed -1 with room for 1024 samples. A read is sized and shaped by the channels it covers
     (`DAQmx_Read_NumChans`, which counts only the channels `DAQmx_Read_ChannelsToRead` selects), not by the task's
     channel count. Multi-channel reads are samples x channels whichever fill mode NI is asked for: an interleaved

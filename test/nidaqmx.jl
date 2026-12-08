@@ -278,8 +278,10 @@ task_call_names(t) = first.(task_calls(t))
 
     @testset "finite and continuous reads" begin
         FK.reset!()
-        # Finite analog input, two channels, configured for four samples: read with an explicit count, then with -1,
-        # which is the task's four (the stand-in fills the array past the samples it read with -999).
+        # Finite analog input, two channels, configured for four samples: each start is one acquisition of four
+        # samples per channel, and the stand-in refuses a read past them as NI does. Read with an explicit count, then
+        # (a new acquisition) with -1, which is the task's four (the stand-in fills the array past the samples it read
+        # with -999).
         t = N.AITask("Dev1/ai0"; terminal_config = N.RSE, min_val = -1, max_val = 1)
         N.add_ai_voltage!(t, "Dev1/ai1")
         N.configure_timing!(t; rate = 1000, samples_per_channel = 4)
@@ -291,14 +293,39 @@ task_call_names(t) = first.(task_calls(t))
         @test name === :DAQmxReadAnalogF64
         @test args[1:3] == Any[Int32(4), 2.0, Int32(N.DAQmx_Val_GroupByScanNumber)]
         @test length(args[4]) == 8 && args[5] == UInt32(8)
+        # The acquisition is spent: one more sample is past its end.
+        FK.samples[:DAQmxReadAnalogF64] = Any[block[1:1, :]]
+        err = try N.read(t; samples_per_channel = 1); nothing catch e; e end
+        @test err isa N.DAQmxError && err.code == N.DAQmxErrorSamplesWillNeverBeAvailable
+        empty!(FK.samples[:DAQmxReadAnalogF64])
+        N.stop!(t); N.start!(t)
         FK.samples[:DAQmxReadAnalogF64] = Any[block]
         @test N.read(t) == block
         @test task_calls(t)[end][2][1] == Int32(4) && length(task_calls(t)[end][2][4]) == 8
+        @test :DAQmxGetReadReadAllAvailSamp in task_call_names(t)
         # Grouped by channel, NI reading fewer than asked: NI packs each channel's samples together, spaced by the
         # count read (2 here), not by the array's room for 4.
+        N.stop!(t); N.start!(t)
         FK.samples[:DAQmxReadAnalogF64] = Any[block[1:2, :]]
         @test N.read(t; samples_per_channel = 4, fill_mode = N.GroupByChannel) == block[1:2, :]
         @test task_calls(t)[end][2][4][1:4] == [1.0, 2.0, 10.0, 20.0]
+        N.clear!(t)
+
+        # A finite task set to read all available samples: -1 is what is waiting now, not the whole acquisition, as
+        # NI's own -1 is; unset, it is the task's count again.
+        t = N.AITask("Dev1/ai0")
+        N.configure_timing!(t; rate = 1000, samples_per_channel = 1000)
+        @test N.DAQmxSetReadReadAllAvailSamp(t, true) == 0
+        N.start!(t)
+        FK.scalar[:available] = UInt32(20)
+        FK.samples[:DAQmxReadAnalogF64] = Any[collect(1.0:20.0)]
+        @test N.read(t) == collect(1.0:20.0)
+        @test task_calls(t)[end][2][1] == Int32(20) && length(task_calls(t)[end][2][4]) == 20
+        @test N.DAQmxSetReadReadAllAvailSamp(t, false) == 0
+        N.stop!(t); N.start!(t)
+        FK.samples[:DAQmxReadAnalogF64] = Any[collect(1.0:1000.0)]
+        @test N.read(t) == collect(1.0:1000.0)
+        @test task_calls(t)[end][2][1] == Int32(1000)
         N.clear!(t)
 
         # Continuous analog input: -1 is the samples waiting now, asked for by count. No buffer-sized array.

@@ -19,7 +19,8 @@ _do_writer(::Type{UInt32}) = DAQmxWriteDigitalU32
 # How many samples per channel a read asks NI for. A count is taken as given. `-1` (NI's `DAQmx_Val_Auto`) is resolved
 # here to an explicit count, as NI's Python API resolves it, so the array is exactly what NI is asked for: an on-demand
 # (untimed) task, or a hardware-timed single-point one, reads 1; a finite task its samples per channel
-# (`DAQmx_SampQuant_SampPerChan`); a continuous task the samples per channel waiting now (`DAQmx_Read_AvailSampPerChan`).
+# (`DAQmx_SampQuant_SampPerChan`), unless its `DAQmx_Read_ReadAllAvailSamp` is set, when it reads what is waiting now,
+# as a continuous task always does (`DAQmx_Read_AvailSampPerChan`).
 function _read_count(task::DAQTask, count::Integer)
     count == -1 || return Int(count)
     timing = Ref{int32}(0)
@@ -28,7 +29,11 @@ function _read_count(task::DAQTask, count::Integer)
     mode = Ref{int32}(0)
     @check DAQmxGetSampQuantSampMode(task, mode)
     mode[] == DAQmx_Val_HWTimedSinglePoint && return 1
-    mode[] == DAQmx_Val_FiniteSamps && return samples_per_channel(task)
+    if mode[] == DAQmx_Val_FiniteSamps
+        all_available = Ref{bool32}(0)
+        @check DAQmxGetReadReadAllAvailSamp(task, all_available)
+        all_available[] == 0 && return samples_per_channel(task)
+    end
     return available_samples(task)
 end
 
@@ -86,7 +91,8 @@ result has the same shape either way.
 
 `samples_per_channel = -1` (NI's `DAQmx_Val_Auto`) is resolved before NI is called: 1 for an untimed (on-demand) task;
 the task's samples per channel for a finite task, which is its whole acquisition (after part of it has been read,
-pass the count that remains); the samples waiting now for a continuous task.
+pass the count that remains), or the samples waiting now when the task reads all available samples
+(`DAQmxSetReadReadAllAvailSamp(task, true)`); the samples waiting now for a continuous task.
 
 NI's error is thrown as a [`DAQmxError`](@ref); if NI had read samples before it, the message says how many, and
 they are not returned.
