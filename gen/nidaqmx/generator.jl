@@ -66,9 +66,18 @@ end
 
 clang_version() = string(pkgversion(Clang))
 
+# The header's md5, the checksum the lab's archive records for it, from the system's `md5sum` (no stdlib computes
+# md5). The sha256 stamped beside it is computed in Julia, so it is there on every computer.
+function md5_of(path)
+    md5sum = Sys.which("md5sum")
+    md5sum === nothing && return "not computed (no md5sum on this computer)"
+    return first(split(read(`$md5sum $path`, String)))
+end
+
 function generate(header, version, out)
     isfile(header) || error("no header at $header")
     digest = bytes2hex(open(sha256, header))
+    md5 = md5_of(header)
 
     options = load_options(joinpath(@__DIR__, "generator.toml"))
     options["general"]["output_file_path"] = out
@@ -96,6 +105,7 @@ function generate(header, version, out)
     # GENERATED FILE, do not edit. Regenerate with gen/nidaqmx/generator.jl (see that file).
     #   header:   NIDAQmx.h, NI-DAQmx $version
     #   sha256:   $digest
+    #   md5:      $md5
     #   Clang.jl: v$(clang_version())
     #
     # The raw names are NI's C names and are not exported from NIDAQmx. `libnidaq` is defined by the including

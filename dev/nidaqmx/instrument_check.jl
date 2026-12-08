@@ -10,13 +10,14 @@
 #   device=   that device's analog input and output channels, counters, digital lines and voltage ranges
 #   ai=       one analog voltage read through the NIdaq driver (createtask, readvoltage, deletetask)
 #   ci= terminal=
-#             counts edges on `terminal` with counter `ci` for `seconds` (default 1), through NIDAQmx's layer, and
-#             reads back the terminal NI-DAQmx has set; then one period measurement on the same terminal
+#             three counter-input reads with counter `ci` on input `terminal`, through NIDAQmx's layer, each reading
+#             back the terminal NI-DAQmx has set: edges counted for `seconds` (default 1), one pulse width, and one
+#             period (low-frequency, one counter). The width and period reads wait up to 12 s for a signal.
 #   ao= write=
 #             WRITES `write` volts to analog output `ao` through the NIdaq driver, then reads nothing back. Only with
 #             both arguments. Leave the output at a safe level yourself afterwards.
 #
-# Reads no data files and writes none.
+# No step writes a digital output. Reads no data files and writes none.
 
 using MicroscopeControl
 const N = MicroscopeControl.NIDAQmx
@@ -101,14 +102,28 @@ function main(args)
                 N.clear!(t)
             end
         end
+        step("ci pulse width") do
+            t = N.CITask()
+            try
+                N.add_ci_pulse_width!(t, ctr; terminal = term, max_val = 10.0)
+                set = N._get_string((buf, n) -> N.DAQmxGetCIPulseWidthTerm(t.handle, ctr, buf, n))
+                N.start!(t)
+                w = N.read(t, Float64; samples_per_channel = 1, timeout = 12.0)
+                N.stop!(t)
+                isempty(w) ? "no sample read, on $set" : "$(w[1]) s on $set"
+            finally
+                N.clear!(t)
+            end
+        end
         step("ci period") do
             t = N.CITask()
             try
                 N.add_ci_period!(t, ctr; terminal = term, meas_method = :LowFreq1Ctr, max_val = 10.0)
+                set = N._get_string((buf, n) -> N.DAQmxGetCIPeriodTerm(t.handle, ctr, buf, n))
                 N.start!(t)
-                p = N.read(t, Float64; samples_per_channel = 1, timeout = 12.0)[1]
+                p = N.read(t, Float64; samples_per_channel = 1, timeout = 12.0)
                 N.stop!(t)
-                "$p s"
+                isempty(p) ? "no sample read, on $set" : "$(p[1]) s on $set"
             finally
                 N.clear!(t)
             end

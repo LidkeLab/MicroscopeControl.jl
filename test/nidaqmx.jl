@@ -331,11 +331,27 @@ task_call_names(t) = first.(task_calls(t))
         @test N.read_scalar(di) == 0x3
         FK.scalar[:ci] = UInt32(7)
         @test N.read_scalar(ci) == 7
-        # Raw calls it made itself, now through the generated wrappers; `libnidaq` and `task.handle` as before.
+        # Raw calls it made itself, now through the generated wrappers, with `task.handle` and NI's constants as it
+        # passed them (Int64 constants into int32 parameters, a Bool into a bool32, a buffer for a string getter).
         @test N.libnidaq isa String && ci.handle isa N.TaskHandle
-        for f in (:DAQmxGetCICountEdgesTerm, :DAQmxGetCIPulseWidthTerm, :DAQmxCreateCIPulseWidthChan, :DAQmxSetDOTristate)
-            @test isdefined(N, f)
-        end
+        @test N.DAQmx_Val_LowFreq1Ctr == 10105 && N.DAQmx_Val_Seconds == 10364
+        buf = zeros(UInt8, 64)
+        string_in(buf) = String(buf[1:(findfirst(iszero, buf) - 1)])
+        @test N.DAQmxGetCICountEdgesTerm(ci.handle, "Dev1/ctr0", buf, UInt32(64)) == 0
+        @test string_in(buf) == "/Dev1/PFI8"                    # set by the `terminal` keyword above
+        pw = N.CITask()
+        @test N.DAQmxCreateCIPulseWidthChan(pw.handle, "Dev1/ctr1", "", 1e-6, 0.1, N.DAQmx_Val_Seconds,
+                                            N.DAQmx_Val_Rising, C_NULL) == 0
+        @test N.DAQmxSetCIPulseWidthTerm(pw.handle, "Dev1/ctr1", "/Dev1/PFI9") == 0
+        @test N.DAQmxGetCIPulseWidthTerm(pw.handle, "Dev1/ctr1", buf, UInt32(64)) == 0 && string_in(buf) == "/Dev1/PFI9"
+        @test N.DAQmxCreateCIPeriodChan(pw.handle, "Dev1/ctr3", "", 1e-6, 1.0, N.DAQmx_Val_Seconds, N.DAQmx_Val_Rising,
+                                        N.DAQmx_Val_LowFreq1Ctr, 0.001, UInt32(4), C_NULL) == 0
+        @test N.DAQmxSetCIPeriodTerm(pw.handle, "Dev1/ctr3", "/Dev1/PFI10") == 0
+        @test N.DAQmxGetCIPeriodTerm(pw.handle, "Dev1/ctr3", buf, UInt32(64)) == 0 && string_in(buf) == "/Dev1/PFI10"
+        @test N.DAQmxSetDOTristate(d.handle, "Dev1/port0/line0:7", true) == 0
+        @test FK.calls[end].args == Any[d.handle, "Dev1/port0/line0:7", true]
+        @test !any(c -> c.bare_pointer, FK.calls)
+        N.clear!(pw)
         foreach(N.stop!, (ci, d)); foreach(N.clear!, (ci, p, d, di))
         @test isempty(FK.live)
     end

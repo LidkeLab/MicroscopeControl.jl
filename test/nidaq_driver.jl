@@ -171,6 +171,32 @@ task_calls(t) = [(c.name, c.args[2:end]) for c in FK.for_task(t.handle)]
         @test DAQ.di_level(["sensor"], 4) === 4.0
     end
 
+    @testset "what an instrument's start-up and scripts call" begin
+        # Through DAQmx.jl before: device names and a device reset at start-up, the device and channel lists, and
+        # stopping or clearing a task createtask made, through NIDAQcard's binding of the module.
+        FK.reset!()
+        FK.strings[(:DAQmxGetDevAIPhysicalChans, "Dev1")] = "Dev1/ai0"
+        FK.strings[(:DAQmxGetDevAOPhysicalChans, "Dev1")] = "Dev1/ao0"
+        FK.strings[(:DAQmxGetDevDILines, "Dev1")] = "Dev1/port1/line0"
+        FK.strings[(:DAQmxGetDevDOLines, "Dev1")] = "Dev1/port0/line0"
+        names = DAQ.NIDAQmx.device_names()
+        @test names == ["Dev1", "Dev2"]
+        for dev in (names[1], N.devices()[1])
+            DAQ.NIDAQmx.reset!(dev)
+            @test FK.calls[end].name === :DAQmxResetDevice && FK.calls[end].args == Any["Dev1"]
+        end
+        @test N.ai_channels("Dev1") == ["Dev1/ai0"] && N.ao_channels("Dev1") == ["Dev1/ao0"]
+        @test N.di_lines("Dev1") == ["Dev1/port1/line0"] && N.do_lines(N.Device("Dev1")) == ["Dev1/port0/line0"]
+        t = createtask(daq, "DO", "Dev1/port0/line0")
+        h = t.handle
+        DAQ.NIDAQmx.stop!(t)
+        @test FK.calls[end].name === :DAQmxStopTask && FK.calls[end].args == Any[h]
+        DAQ.NIDAQmx.clear!(t)
+        @test FK.calls[end].name === :DAQmxClearTask && isempty(FK.live)
+        # A DaqTrLight's daq is an NIdaq: the same discovery.
+        @test showdevices(DaqTrLight().daq) == ["Dev1", "Dev2"]
+    end
+
     @testset "addchannel! and task types" begin
         FK.reset!()
         t = createtask(daq, "AI", "Dev1/ai0"; min_val = -1, max_val = 1)

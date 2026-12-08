@@ -1,8 +1,9 @@
 # NI-DAQmx C API: one wrapper per function and every macro constant in NI's NIDAQmx.h.
 #
 # GENERATED FILE, do not edit. Regenerate with gen/nidaqmx/generator.jl (see that file).
-#   header:   NIDAQmx.h, NI-DAQmx 26.8.0.49592-linux
+#   header:   NIDAQmx.h, NI-DAQmx 26.8.0.49592-linux (Linux package libnidaqmx-devel 26.8.0.49592-0+f440)
 #   sha256:   61b4bcb502c95ffb460acf9b6620178423ceecd5b826a7eff7489e3824dfbabd
+#   md5:      27090d902602d5173d290b2d8d3dbc36
 #   Clang.jl: v0.19.3
 #
 # The raw names are NI's C names and are not exported from NIDAQmx. `libnidaq` is defined by the including

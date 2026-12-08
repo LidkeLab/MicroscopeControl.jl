@@ -112,6 +112,7 @@ function reset!()
     empty!(calls)
     empty!(live)
     empty!(channels)
+    empty!(terminals)
     empty!(fail_once)
     empty!(strings)
     empty!(ranges)
@@ -208,6 +209,18 @@ for f in (:DAQmxGetDevAIVoltageRngs, :DAQmxGetDevAOVoltageRngs)
         answer_array(get(ranges, ($(QuoteNode(f)), device), Float64[]), buf, size)
 end
 
+# Counter-input terminals: what a ...Term setter set, a ...Term getter reads back.
+"Terminals set per (setter kind, task handle, channel)."
+const terminals = Dict{Any,String}()
+for (setter, getter, kind) in ((:DAQmxSetCICountEdgesTerm, :DAQmxGetCICountEdgesTerm, :count_edges),
+                               (:DAQmxSetCIPulseWidthTerm, :DAQmxGetCIPulseWidthTerm, :pulse_width),
+                               (:DAQmxSetCIPeriodTerm, :DAQmxGetCIPeriodTerm, :period))
+    @eval answer(::Val{$(QuoteNode(setter))}, h, channel, term) =
+        (terminals[($(QuoteNode(kind)), h, channel)] = term; nothing)
+    @eval answer(::Val{$(QuoteNode(getter))}, h, channel, buf, size) =
+        answer_string(get(terminals, ($(QuoteNode(kind)), h, channel), ""), buf, size)
+end
+
 answer(::Val{:DAQmxGetErrorString}, code, buf, size) = answer_string("Fake NI-DAQmx error $code.", buf, size)
 answer(::Val{:DAQmxGetExtendedErrorInfo}, buf, size) = answer_string(extended[], buf, size)
 
@@ -268,7 +281,9 @@ const WRAPPED = [
     :DAQmxCreateCICountEdgesChan, :DAQmxCreateCIPulseWidthChan,
     :DAQmxCreateCOPulseChanFreq, :DAQmxCreateCOPulseChanTime, :DAQmxCreateCOPulseChanTicks,
     :DAQmxCreateAIThrmcplChan, :DAQmxCreateCIPeriodChan, :DAQmxSetCICountEdgesTerm, :DAQmxSetCIPulseWidthTerm,
-    :DAQmxSetCIPeriodTerm, :DAQmxSetCOPulseTerm, :DAQmxGetReadAvailSampPerChan, :DAQmxGetWriteTotalSampPerChanGenerated,
+    :DAQmxSetCIPeriodTerm, :DAQmxGetCICountEdgesTerm, :DAQmxGetCIPulseWidthTerm, :DAQmxGetCIPeriodTerm,
+    :DAQmxSetDOTristate, :DAQmxResetDevice, :DAQmxSetCOPulseTerm,
+    :DAQmxGetReadAvailSampPerChan, :DAQmxGetWriteTotalSampPerChanGenerated,
     :DAQmxCfgSampClkTiming, :DAQmxCfgImplicitTiming, :DAQmxCfgDigEdgeStartTrig,
     :DAQmxGetBufInputBufSize,
     :DAQmxReadAnalogScalarF64, :DAQmxReadDigitalScalarU32, :DAQmxReadCounterScalarU32,
