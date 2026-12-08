@@ -199,22 +199,28 @@ OUTPUT_PAD(n) = zeros(UInt8, PS.OUTPUT_BYTES - n)
         PS.close!(link)
 
         # a command not in ANSWER_LINES that answers two lines and is read for one: its second line arrives, at one byte
-        # per report, after the call has returned. Asked at once, the next command's answer IS the leftover line; this
-        # is the limitation `ask` states, and the link cannot know better (the guard is for the commands it knows)
+        # per report, after the call has returned. The settle waits TAIL_NS past the last text and so reads the first
+        # byte of it, switches to the quiet wait and waits the line out: the next answers are the commands' own, whether
+        # the next command follows at once or the caller has waited
         two = Dict("TWOLINES" => DATE_FIRST * "\r" * DATE_SECOND * "\r")
-        link, fake = warm(proscan_node("/dev/hidraw0"; replies = two))
-        @test PS.ask(link, "TWOLINES") == DATE_FIRST
-        @test PS.ask(link, "VERSION") == DATE_SECOND
-        @test quiet(fake)
-        PS.close!(link)
-        # when the caller waits, text is waiting at the next settle, which reads it and waits it out: the next answer is
-        # the command's own
-        link, fake = warm(proscan_node("/dev/hidraw0"; replies = two))
-        @test PS.ask(link, "TWOLINES") == DATE_FIRST
-        advance!(fake, 20_000_000)
-        @test PS.ask(link, "VERSION") == "100"
-        @test PS.ask(link, "VERSION") == "100"
-        @test quiet(fake)
+        for gap in (0, 20_000_000)
+            link, fake = warm(proscan_node("/dev/hidraw0"; replies = two))
+            @test PS.ask(link, "TWOLINES") == DATE_FIRST
+            advance!(fake, gap)
+            @test PS.ask(link, "VERSION") == "100"
+            @test PS.ask(link, "VERSION") == "100"
+            @test PS.ask(link, "DATE"; lines = 2) == [DATE_FIRST, DATE_SECOND]
+            @test quiet(fake)
+            PS.close!(link)
+        end
+        # what remains: a second line that comes more than TAIL_NS after the first (9 ms here) is read as the next
+        # command's answer
+        link, fake = warm(proscan_node("/dev/hidraw0"; replies = Dict("GAP" => "one\rtwo\r")))
+        fake.nodes[1].model.idle_between = 8
+        @test PS.ask(link, "GAP") == "one"
+        @test link.last_text_ns > PS.NO_TEXT_NS
+        fake.nodes[1].model.idle_between = 0
+        @test PS.ask(link, "VERSION") == "two"
         PS.close!(link)
     end
 
@@ -225,10 +231,10 @@ OUTPUT_PAD(n) = zeros(UInt8, PS.OUTPUT_BYTES - n)
         @test PS.ask(link, "VERSION") == "100"
         @test fake.pauses - p0 >= 20 && fake_time(fake) - t0 >= PS.QUIET_WINDOW_NS
         @test link.clean
-        # a clean one is followed by a drain only
+        # a clean one is followed by a drain, and a wait of TAIL_NS after the last text, no more
         p0, t0 = fake.pauses, fake_time(fake)
         @test PS.ask(link, "VERSION") == "100"
-        @test fake.pauses - p0 <= 3 && fake_time(fake) - t0 < PS.QUIET_WINDOW_NS
+        @test fake.pauses - p0 <= 6 && PS.TAIL_NS <= fake_time(fake) - t0 < PS.QUIET_WINDOW_NS
         # a queue full of idle reports alone is not text: after a pause between exchanges there is no quiet wait
         advance!(fake, 300_000_000)
         p0, t0 = fake.pauses, fake_time(fake)

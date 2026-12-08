@@ -19,9 +19,10 @@
 # 63 reads with no empty read between as the sign that the queue was full and text may have been dropped.
 #
 # A controller's answer is a serial line: a command sent while an earlier answer is still on its way is answered after
-# it. So the settle before each command ends on a read that finds nothing, and waits until the controller has sent no
-# text for `QUIET_WINDOW_NS` after an exchange that did not end cleanly, at the first exchange after `open!`, and
-# whenever it reads text it did not expect.
+# it. So the settle before each command ends on a read that finds nothing at least `TAIL_NS` after the last text read
+# (an answer's bytes come back to back, so the rest of an answer read short shows within a few milliseconds), and waits
+# until the controller has sent no text for `QUIET_WINDOW_NS` after an exchange that did not end cleanly, at the first
+# exchange after `open!`, and whenever it reads text it did not expect.
 #
 # The framing is the Cypress HID-to-serial bridge's (packet format 1 of the Linux kernel's `cypress_m8`), as
 # confirmed on both controllers: the 5-byte feature report holds the baud rate and line settings and must be written
@@ -48,6 +49,21 @@ after `open!`, and from the moment it reads text it did not expect, until the co
 next command.
 """
 const QUIET_WINDOW_NS = Int64(50_000_000)
+
+"""
+    PriorScientific.TAIL_NS
+
+The least time the settle before a command ([`ask`](@ref)) leaves after the last text it or the previous exchange read
+(5 ms, on the link's clock) before it sends. A controller sends an answer's bytes back to back at the serial line's
+rate, about one per millisecond, so the rest of an answer that was read short (a command that answers more lines than
+were asked for) shows within a few milliseconds; waiting it out before the send keeps it from being taken for the next
+command's answer. It costs at most this long on an exchange that follows another at once, and nothing when the caller
+has already waited that long. Text seen while waiting switches the settle to the quiet wait ([`QUIET_WINDOW_NS`](@ref)).
+"""
+const TAIL_NS = Int64(5_000_000)
+
+# `HidLink.last_text_ns` before any text has been read: far enough back that the tail rule asks for no wait.
+const NO_TEXT_NS = typemin(Int64) ÷ 2
 
 """
     PriorScientific.QUEUE_REPORTS
@@ -131,7 +147,8 @@ end
     PriorScientific.PriorLink
 
 The supertype of the ways to reach a Prior controller. A link holds a `ReentrantLock` in its `lock` field, held for the
-whole of one exchange, a `clean` flag that records whether its last exchange ended cleanly, and implements `isopen`,
+whole of one exchange, a `clean` flag that records whether its last exchange ended cleanly, a `last_text_ns` field with
+the link-clock time of the last report read that carried text, and implements `isopen`,
 `link_send`, `link_receive`, `link_pause`, `link_clock_ns` and `max_payload`; [`ask`](@ref) is written against those.
 [`HidLink`](@ref) is the only one so far.
 """
@@ -407,6 +424,7 @@ mutable struct HidLink{S<:HidSys,H} <: PriorLink
     node::String                   # the path of the node held
     kind::Symbol                   # `:proscan` or `:nanoscanz` while open, else `:none`
     clean::Bool                    # whether the last exchange ended cleanly; false from `open!` until one does
+    last_text_ns::Int64            # link-clock time of the last report read with text in it (`NO_TEXT_NS` before any)
 end
 
 function check_timeout(timeout_s::Real)
@@ -416,7 +434,7 @@ end
 
 function HidLink(; sys::HidSys = LinuxHidraw(), timeout_s::Real = 2.0)
     return HidLink{typeof(sys),hid_handle_type(sys)}(sys, check_timeout(timeout_s), ReentrantLock(), nothing, "", :none,
-                                                      false)
+                                                      false, NO_TEXT_NS)
 end
 
 "Whether `link` holds a node."
@@ -460,7 +478,9 @@ end
 # The text of a command as bytes, with its carriage return. Refused before anything is sent: a command that is not
 # ASCII, holds a control character other than a tab (a CR or LF would send a second command), has the word `SERIAL` (no
 # code in this module asks a controller its serial number) or `VALUEDIS` (the NanoScanZ answers it with a stream of lines
-# that has no end, which no exchange can frame), or does not fit one report.
+# that has no end, which no exchange can frame; and the controller was seen not to carry out the command sent right
+# after it: no answer, and a `V,10` sent then did not move the piezo, until one throwaway query, which came back empty,
+# put it back in step), or does not fit one report.
 function encode_command(link::PriorLink, command::AbstractString)
     isascii(command) || throw(ArgumentError("a Prior command is ASCII, got $(repr(command))"))
     any(c -> iscntrl(c) && c != '\t', command) &&
@@ -470,8 +490,10 @@ function encode_command(link::PriorLink, command::AbstractString)
     startswith(word, "SERIAL") &&
         throw(ArgumentError("this module never asks a controller its serial number, got $(repr(command))"))
     startswith(word, "VALUEDIS") &&
-        throw(ArgumentError("VALUEDIS answers with lines that do not end, which an exchange cannot frame; " *
-                            "read it on a terminal, got $(repr(command))"))
+        throw(ArgumentError("VALUEDIS answers with lines that do not end, which an exchange cannot frame, and the " *
+                            "controller was seen not to carry out the command sent right after it (no answer, and a " *
+                            "move did not happen, until one throwaway query, which came back empty, put it back in " *
+                            "step); read it on a terminal, got $(repr(command))"))
     payload = push!(Vector{UInt8}(codeunits(command)), CR)
     length(payload) <= max_payload(link) ||
         throw(ArgumentError("command $(repr(command)) is $(length(payload)) bytes with its carriage return; " *
@@ -529,8 +551,9 @@ end
 
 Read and throw away what is waiting before a command goes out, and return only after a read that found nothing (a read
 that returned a report never ends it: while reports wait, the controller may have more behind them). With `quiet = false`
-(after a clean exchange) that is all, unless a report holds text, meaning any byte but a line feed: something is out of
-step, and from then on it is the quiet wait. The quiet wait ends on an empty read at least [`QUIET_WINDOW_NS`](@ref)
+(after a clean exchange) it ends on an empty read at least [`TAIL_NS`](@ref) after the last text read (`link.last_text_ns`),
+pausing on empty reads until then; a report that holds text, meaning any byte but a line feed, means something is out of
+step (or the rest of a short read is arriving), and from then on it is the quiet wait. The quiet wait ends on an empty read at least [`QUIET_WINDOW_NS`](@ref)
 after the last text it saw, or after it started. In the quiet wait a run of [`QUEUE_REPORTS`](@ref) reads with no empty
 read between counts as text seen too: the kernel's queue may have been full and dropped text whose rest is still on its
 way. A full queue of idle reports alone does not switch a settle to the quiet wait: between exchanges it normally fills
@@ -545,12 +568,12 @@ function link_settle!(link::PriorLink, quiet::Bool, deadline::Int64)
         now = link_clock_ns(link)
         if chunk === nothing
             run = 0
-            (!quiet || now - last_text >= QUIET_WINDOW_NS) && return nothing
+            (quiet ? now - last_text >= QUIET_WINDOW_NS : now - link.last_text_ns >= TAIL_NS) && return nothing
         else
             run += 1
             if any(!=(LF), chunk)
                 quiet = true
-                last_text = now
+                last_text = link.last_text_ns = now
             elseif quiet && run >= QUEUE_REPORTS
                 last_text = now
             end
@@ -574,7 +597,9 @@ every line the controller sends: `DATE` answers two. A line ends at a carriage r
 whole exchange runs under the link's lock:
 
   - Before the command goes out, the wire is settled ([`link_settle!`](@ref)): the link reads what is waiting until a
-    read finds nothing. After an exchange that did not end cleanly (anything thrown, or bytes other than a line feed
+    read finds nothing at least [`TAIL_NS`](@ref) after the last text it read, so the rest of an answer read short, which
+    arrives within a few milliseconds, is read before the send and not taken for the next answer (at most 5 ms on an
+    exchange that follows another at once). After an exchange that did not end cleanly (anything thrown, or bytes other than a line feed
     left in the last report after the final line), at the first exchange after [`open!`](@ref), and from the moment the
     settle reads text, it also waits until the controller has sent no text for [`QUIET_WINDOW_NS`](@ref), because an
     answer is a serial line and a command sent while an earlier answer is still on its way is answered after it. The
@@ -596,8 +621,10 @@ control character other than a tab (a carriage return or line feed would send a 
 
 `[limitation]` An answer that starts after the next command has gone out cannot be told from that command's answer by
 any drain or wait. Allow for it where an answer may come late (a move, a deadline shorter than the controller needs).
-A command not in `ANSWER_LINES` that answers several lines and is read short leaves its other lines to arrive as the
-next answer; the settle catches the text it sees, so at most the next answer is wrong.
+A command not in `ANSWER_LINES` that answers several lines and is read short leaves its other lines to arrive within a
+few milliseconds, which the settle reads and waits out, unless the lines of that answer come more than
+[`TAIL_NS`](@ref) apart: then the next answer is the leftover line, and every later one is one command late until an
+exchange fails.
 """
 ask(link::PriorLink, command::AbstractString; lines::Union{Int,Symbol} = 1) =
     exchange!(String[], link, command, lines)
@@ -626,7 +653,8 @@ function exchange!(done::Vector{String}, link::PriorLink, command::AbstractStrin
         run = 0                                       # reads since the last empty read; the settle ended on one
         while true
             chunk = link_receive(link)
-            link_clock_ns(link) >= deadline &&
+            now = link_clock_ns(link)
+            now >= deadline &&
                 throw(incomplete(command, :timeout, done, partial,
                                  "Prior controller gave no complete answer to $(repr(command)) within " *
                                  "$(link.timeout_s) s"))
@@ -638,6 +666,7 @@ function exchange!(done::Vector{String}, link::PriorLink, command::AbstractStrin
                 continue
             end
             run += 1
+            any(!=(LF), chunk) && (link.last_text_ns = now)
             for (i, byte) in enumerate(chunk)
                 byte == LF && continue
                 if byte != CR
@@ -806,6 +835,7 @@ function open!(link::HidLink, kind::Symbol)
             link.node = chosen[1]
             link.kind = kind
             link.clean = false
+            link.last_text_ns = NO_TEXT_NS
             chosen = nothing
         finally
             chosen === nothing || close_quietly(link.sys, chosen[2])
