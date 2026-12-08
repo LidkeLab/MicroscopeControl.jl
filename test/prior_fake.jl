@@ -41,6 +41,14 @@
 # nothing, as a garbage collection or another task that does not yield would, so the wire runs on while the link is
 # away. `close_yields` makes closing a node yield to other tasks before it frees the node.
 #
+# A model made with `proscan_stage_node` or `nanoscanz_stage_node` also holds a controller state (`ProScanCtl`,
+# `NanoScanZCtl`) that answers the command sets the stage drivers use and keeps their state: positions, a move in
+# progress, the settings. The ProScan state moves per status poll (`$,S`) by a set step, answers `R` when a move is
+# accepted, does not move an axis toward a limit it marks active, stops on `I`, and can land a move elsewhere (the
+# full-speed fault seen once on the real controller) or report a move that never ends. The NanoScanZ state answers the
+# manual's commands, reports `$` `4` while it settles, `E,8` outside its range and `E,5` for the rest. A model with
+# such a state also lists as `violations` every command in its driver's never-sent list (`never_sent`).
+#
 # It records every command (`commands`) and every report in order (`reports`: kind, node path, bytes), and lists as
 # `violations` the things a correct driver never does: an output report before the feature report was written, a
 # feature report other than 9600 baud 8N1, a malformed output report (wrong length, report number, line control,
@@ -56,7 +64,8 @@ const PS = MicroscopeControl.HardwareImplementations.PriorScientific
 
 export FakeHidraw, FakeNode, Model, proscan_node, nanoscanz_node, silent_node, violations, commands, reports,
        open_paths, push_input!, advance!, fake_time, lock_externally!, drain!, stall_read!, stall_write!,
-       stall_empty_read!, BudgetExceeded, SLOT_NS, QUEUE_CAP
+       stall_empty_read!, BudgetExceeded, SLOT_NS, QUEUE_CAP,
+       ProScanCtl, NanoScanZCtl, proscan_stage_node, nanoscanz_stage_node, LIMIT_XP, LIMIT_XM, LIMIT_YP, LIMIT_YM
 
 const PROSCAN_INFO = [
     "PROSCAN INFORMATION", "DSP_1 IS 4-AXIS STEPPER VERSION 2.7", "DSP_2 IS 2-AXIS STEPPER VERSION 2.7",
@@ -104,13 +113,15 @@ mutable struct Model
     idle_stream::Bool                             # idle reports every slot once configured
     close_errno::Int                              # nonzero: closing the node (which still closes) fails with this
     close_yields::Int                             # times closing the node yields to other tasks before it frees it
+    ctl::Any                                      # `nothing`, a `ProScanCtl` or a `NanoScanZCtl`: a stateful controller
 end
 
 Model(kind::Symbol; silent = false, chunk = 1, idle_between = 0, eol = "\r", status = 0xf0,
       errors = Dict{String,Int}(), replies = Dict{String,String}(), raw_reports = nothing, readback = nothing,
-      idle_backlog = 0, open_errno = 0, latency_ns = SLOT_NS, idle_stream = true, close_errno = 0, close_yields = 0) =
+      idle_backlog = 0, open_errno = 0, latency_ns = SLOT_NS, idle_stream = true, close_errno = 0, close_yields = 0,
+      ctl = nothing) =
     Model(kind, silent, chunk, idle_between, eol, UInt8(status), errors, replies, raw_reports, readback,
-          idle_backlog, open_errno, latency_ns, idle_stream, close_errno, close_yields)
+          idle_backlog, open_errno, latency_ns, idle_stream, close_errno, close_yields, ctl)
 
 mutable struct FakeNode
     path::String
@@ -135,6 +146,68 @@ FakeNode(path, usb_port, model) =
 proscan_node(path; usb_port = "port-a", kwargs...) = FakeNode(path, usb_port, Model(:proscan; kwargs...))
 nanoscanz_node(path; usb_port = "port-b", kwargs...) = FakeNode(path, usb_port, Model(:nanoscanz; kwargs...))
 silent_node(path; usb_port = "port-c", kwargs...) = FakeNode(path, usb_port, Model(:proscan; silent = true, kwargs...))
+
+# --- stateful controllers for the stage drivers -------------------------------------------------------------------
+const LIMIT_XP = 1                                # the bits of `LMT`, in the manual's order (+X -X +Y -Y)
+const LIMIT_XM = 2
+const LIMIT_YP = 4
+const LIMIT_YM = 8
+
+const PROSCAN_STAGE_LINES = ["STAGE = H107/2", "TYPE = 8", "SIZE_X = 100 MM", "SIZE_Y = 60 MM",
+                             "MICROSTEPS/MICRON = 20", "LIMITS = NORMALLY CLOSED", "END"]
+
+"""
+    ProScanCtl(; x = 0, y = 0, step = 250, comp = 1, sms = 100, sas = 100, blsh = "1,100", limits = 0,
+               stop_at = Dict(), lands_at = nothing, stuck = false)
+
+The state of a ProScan II: position `(x, y)` in um, a move in progress toward `(tx, ty)`, and its settings. The
+position advances by `step` um per axis on every `\$,S` poll that finds the move running (`PS` never moves it), so a move
+of d um takes about `d / step` polls. `comp` is the compatibility mode a session starts in (the real controller was
+found in 1). `limits` is the active-limit mask (`LIMIT_*` bits): an axis does not move toward an active limit, and the
+move is still accepted. `stop_at` maps a limit (`:xp`, `:xm`, `:yp`, `:ym`) to the coordinate it sits at: a move that
+crosses it ends there, by itself, with `\$,S` 0, the limit's bit set in `LMT` and no error line. `lands_at` sends every move to that point instead of its target. `stuck` makes the moving
+status read 3 forever. `polls` counts the status polls, `error_mode` is what `ERROR,n` set (`nothing` until it did).
+"""
+Base.@kwdef mutable struct ProScanCtl
+    x::Int = 0
+    y::Int = 0
+    tx::Int = 0
+    ty::Int = 0
+    moving::Bool = false
+    step::Int = 250
+    comp::Int = 1
+    error_mode::Union{Nothing,Int} = nothing
+    sms::Int = 100
+    sas::Int = 100
+    blsh::String = "1,100"
+    limits::Int = 0
+    stop_at::Dict{Symbol,Int} = Dict{Symbol,Int}()
+    lands_at::Union{Nothing,Tuple{Int,Int}} = nothing
+    stuck::Bool = false
+    polls::Int = 0
+end
+
+"""
+    NanoScanZCtl(; pz = 0.0, range = 100.0, settle_polls = 1)
+
+The state of a NanoScanZ: `pz`, the commanded position in um (the real controller's `PZ` is the commanded position),
+and its travel `range`. After a `V`, `U` or `D` the `\$` poll reads `4` for `settle_polls` polls and then `0`.
+"""
+Base.@kwdef mutable struct NanoScanZCtl
+    pz::Float64 = 0.0
+    range::Float64 = 100.0
+    version::String = "100"
+    settle_polls::Int = 1
+    moving_left::Int = 0
+    polls::Int = 0
+end
+
+"A fake ProScan II that keeps the state of `ctl`; the model's other keywords are as for `proscan_node`."
+proscan_stage_node(path; usb_port = "port-a", ctl = ProScanCtl(), kwargs...) =
+    FakeNode(path, usb_port, Model(:proscan; ctl, kwargs...))
+"A fake NanoScanZ that keeps the state of `ctl`."
+nanoscanz_stage_node(path; usb_port = "port-b", ctl = NanoScanZCtl(), kwargs...) =
+    FakeNode(path, usb_port, Model(:nanoscanz; ctl, kwargs...))
 
 const LogEntry = NamedTuple{(:kind, :path, :bytes),Tuple{Symbol,String,Vector{UInt8}}}
 
@@ -239,6 +312,7 @@ lines_text(lines, eol) = join(lines .* eol)
 function answer_text(m::Model, command::String)
     haskey(m.replies, command) && return m.replies[command]
     haskey(m.errors, command) && return "E,$(m.errors[command])" * m.eol
+    m.ctl === nothing || return ctl_answer(m.ctl, m, command)
     command == "?" && return lines_text(m.kind === :proscan ? PROSCAN_INFO : NANOSCANZ_INFO, m.eol)
     command == "DATE" && return lines_text(DATE_LINES[m.kind], m.eol)
     if m.kind === :nanoscanz
@@ -249,6 +323,153 @@ function answer_text(m::Model, command::String)
         command == "VERSION" && return VERSION_LINE * m.eol
     end
     return "E,5" * m.eol
+end
+
+# --- the stateful controllers' answers -------------------------------------------------------------------------------
+fmt_num(v::Real) = isinteger(v) ? string(Int(v)) : string(v)
+command_tokens(command::AbstractString) = split(command, r"[,; \t=:]"; keepempty = false)
+
+const PROSCAN_NEVER = ("SS", "RES", "BAUD", "K", "M", "Z", "SIS", "RIS", "GR", "SERIAL")
+const NANOSCANZ_NEVER = ("Z", "M", "BAUD", "SERIAL", "VALUEDIS")
+
+"""
+    never_sent(kind, command) -> Bool
+
+Whether a driver of a `kind` controller (`:proscan` or `:nanoscanz`) must never send `command`: the ProScan's `SS`, `RES`
+(any form), `BAUD`, `K`, `M`, `Z`, `SIS`, `RIS`, `GR`, `SERIAL`, and `P`, `PS`, `BLSH` with arguments (which set); the
+NanoScanZ's `Z`, `M`, `BAUD`, `SERIAL`, `VALUEDIS`, and `PZ`, `PIEZORANGE` with arguments.
+"""
+function never_sent(kind::Symbol, command::AbstractString)
+    tokens = command_tokens(command)
+    isempty(tokens) && return false
+    name = uppercase(String(tokens[1]))
+    nargs = length(tokens) - 1
+    if kind === :proscan
+        name in PROSCAN_NEVER && return true
+        return name in ("P", "PS", "BLSH") && nargs > 0
+    end
+    name in NANOSCANZ_NEVER && return true
+    return name in ("PZ", "PIEZORANGE") && nargs > 0
+end
+
+function int_args(tokens, n)
+    length(tokens) == n + 1 || return nothing
+    vals = tryparse.(Int, tokens[2:end])
+    any(isnothing, vals) && return nothing
+    return Int[vals...]
+end
+
+# One step of `v` toward `target`, at most `step`.
+toward(v::Int, target::Int, step::Int) = v + clamp(target - v, -step, step)
+
+function ctl_answer(c::ProScanCtl, m::Model, command::String)
+    eol = m.eol
+    reply(text) = text * eol
+    tokens = command_tokens(command)
+    name = isempty(tokens) ? "" : uppercase(String(tokens[1]))
+    if command == "?"
+        return lines_text(PROSCAN_INFO, eol)
+    elseif command == "DATE"
+        return lines_text(DATE_LINES[:proscan], eol)
+    elseif command == "VERSION"
+        return reply("300")
+    elseif command == "STAGE"
+        return lines_text(PROSCAN_STAGE_LINES, eol)
+    elseif name == "COMP"
+        length(tokens) == 1 && return reply(string(c.comp))
+        a = int_args(tokens, 1)
+        (a === nothing || !(a[1] in (0, 1))) && return reply("E,4")
+        c.comp = a[1]
+        return reply("0")
+    elseif name == "ERROR"
+        a = int_args(tokens, 1)
+        a === nothing && return reply("E,4")
+        c.error_mode = a[1]
+        return reply("0")
+    elseif name in ("SMS", "SAS")
+        field = name == "SMS" ? :sms : :sas
+        length(tokens) == 1 && return reply(string(getfield(c, field)))
+        a = int_args(tokens, 1)
+        (a === nothing || !(1 <= a[1] <= 100)) && return reply("E,8")
+        setfield!(c, field, a[1])
+        return reply("0")
+    elseif command == "BLSH"
+        return reply(c.blsh)
+    elseif command == "PS"
+        return reply("$(c.x),$(c.y)")
+    elseif command == "LMT"
+        return reply(uppercase(string(c.limits; base = 16, pad = 2)))
+    elseif name == "G"
+        a = int_args(tokens, 2)
+        a === nothing && return reply("E,4")
+        tx, ty = c.lands_at === nothing ? (a[1], a[2]) : c.lands_at
+        (tx > c.x && c.limits & LIMIT_XP != 0 || tx < c.x && c.limits & LIMIT_XM != 0) && (tx = c.x)
+        (ty > c.y && c.limits & LIMIT_YP != 0 || ty < c.y && c.limits & LIMIT_YM != 0) && (ty = c.y)
+        c.tx, c.ty = tx, ty
+        c.moving = (tx, ty) != (c.x, c.y)
+        return reply("R")
+    elseif command == "I"
+        c.moving = false
+        return reply("R")
+    elseif command in ("\$,S", "\$")
+        c.polls += 1
+        c.stuck && return reply("3")
+        if c.moving
+            nx = toward(c.x, c.tx, c.step)
+            ny = toward(c.y, c.ty, c.step)
+            hit = false
+            for (key, bit) in ((:xp, LIMIT_XP), (:xm, LIMIT_XM), (:yp, LIMIT_YP), (:ym, LIMIT_YM))
+                at = get(c.stop_at, key, nothing)
+                at === nothing && continue
+                crossed = key === :xp ? nx > at : key === :xm ? nx < at : key === :yp ? ny > at : ny < at
+                crossed || continue
+                key in (:xp, :xm) ? (nx = at) : (ny = at)
+                c.limits |= bit
+                hit = true
+            end
+            c.x, c.y = nx, ny
+            (hit || (c.x, c.y) == (c.tx, c.ty)) && (c.moving = false)
+        end
+        return reply(c.moving ? "3" : "0")
+    end
+    return reply("E,5")
+end
+
+function ctl_answer(c::NanoScanZCtl, m::Model, command::String)
+    eol = m.eol
+    reply(text) = text * eol
+    tokens = command_tokens(command)
+    name = isempty(tokens) ? "" : uppercase(String(tokens[1]))
+    function move_to!(z)
+        (0 <= z <= c.range) || return reply("E,8")
+        c.pz = z
+        c.moving_left = c.settle_polls
+        return reply("R")
+    end
+    if command == "?"
+        return lines_text(NANOSCANZ_INFO, eol)
+    elseif command == "DATE"
+        return lines_text(DATE_LINES[:nanoscanz], eol)
+    elseif command == "FOCUS"
+        return lines_text(FOCUS_LINES, eol)
+    elseif command == "VER"
+        return reply(c.version)
+    elseif command == "PIEZORANGE"
+        return reply(fmt_num(c.range))
+    elseif command == "PZ"
+        return reply(fmt_num(c.pz))
+    elseif command == "\$"
+        c.polls += 1
+        c.moving_left > 0 || return reply("0")
+        c.moving_left -= 1
+        return reply("4")
+    elseif name in ("V", "U", "D")
+        length(tokens) == 2 || return reply("E,4")
+        v = tryparse(Float64, tokens[2])
+        v === nothing && return reply("E,4")
+        return move_to!(name == "V" ? v : name == "U" ? c.pz + v : c.pz - v)
+    end
+    return reply("E,5")
 end
 
 # Emit the report slots that have elapsed on this node, in order: the next answer report if one is due, else an idle
@@ -407,6 +628,8 @@ function PS.hid_write(f::FakeHidraw, handle, report::Vector{UInt8})
     push!(f.commands, (node.path, command))
     startswith(command, "SERIAL") && push!(f.violations, "SERIAL sent to $(node.path)")
     m = node.model
+    m.ctl !== nothing && never_sent(m.kind, command) &&
+        push!(f.violations, "never-sent command $(repr(command)) sent to $(node.path)")
     if !m.silent
         sent = m.raw_reports === nothing ?
                   text_reports(answer_text(m, command), m.chunk, m.idle_between, m.status) : copy(m.raw_reports)

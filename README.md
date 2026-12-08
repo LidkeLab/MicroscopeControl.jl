@@ -83,6 +83,7 @@ per device class, and the image layout convention.
 - Physik Instrumente stages on a C-867 controller (`PIStage`)
 - PI N-472 linear stage (`N472`)
 - SmarAct MCS2 positioners (`MCS2Stage`)
+- Prior Scientific ProScan II x-y stage (`ProScanStage`) and NanoScanZ piezo focus (`NanoScanZStage`), over USB (Linux)
 - Simulated one-, two- and three-axis stages for testing (`SimStage1d`, `SimStage2d`, `SimStage3d`)
 
 ### Light Sources

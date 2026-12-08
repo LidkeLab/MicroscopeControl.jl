@@ -31,6 +31,14 @@ Methods called (arity follows `dimensions`): `initialize`, `shutdown`,
 follow `StageFormat` in `stage_interface/interface_types.jl`: positions
 `Float64`, ranges `Tuple{Float64,Float64}`.
 
+`ProScanStage` and `NanoScanZStage` carry every field the panel reads (`stagelabel`, `dimensions`, `connectionstatus`,
+`targ_*`, `real_*`, `range_*`) and none of the optional ones. **[limitation, 0.2.7-DEV]** The panel calls
+`move(stage, ...)` without a keyword, and both drivers' `move` waits for the move to end by default (`wait = true`),
+so the panel does not respond while a move runs. The panel's Home button fails on both (`home` is not implemented): the
+2-D panel (`ProScanStage`) logs `Stage move refused`, and the 1-D panel's callback throws. The shared panels' steps start at
+`StageInterface.panel_step(stage)`: 0.1 for every stage except `ProScanStage`, whose controller moves in whole um, so it
+starts at 1.0 (the step boxes show it as their placeholder). The Stop button throws on `NanoScanZStage`, whose controller has no stop command.
+
 **[guarantee, 0.2.7-DEV]** (since 0.2.7) Step boxes accept only finite, positive numbers. The 2D panel
 catches and logs refused moves and restores its previous target display.
 
@@ -41,6 +49,8 @@ catches and logs refused moves and restores its previous target display.
 | `MCLStage` | `servostatus`, `driftcorrectionstatus` (both guarded) | yes |
 | `MCS2Stage` | `driftcorrectionstatus` (guarded) | yes |
 | `N472` | `targ_*`, `real_*`, `range_*`, `driftcorrectionstatus` | has its own `gui(::N472)` override |
+| `ProScanStage` (2d) | `servostatus`, `driftcorrectionstatus` (both guarded) | yes |
+| `NanoScanZStage` (1d) | `servostatus`, `driftcorrectionstatus` (both guarded) | yes |
 
 ## `gui(::Camera)`
 

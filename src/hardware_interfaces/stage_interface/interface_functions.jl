@@ -179,3 +179,13 @@ function _export_position(read_position, stage::Stage, cached)
         return cached, false
     end
 end
+
+
+"""
+    StageInterface.panel_step(stage::Stage) -> Float64
+
+The step the shared control panels start every axis with, and show as the step boxes' placeholder: 0.1 in the stage's
+units. A driver whose smallest move is larger defines a method for its type (`ProScanStage` uses 1.0, because it moves
+in whole um). Not exported.
+"""
+panel_step(stage::Stage) = 0.1

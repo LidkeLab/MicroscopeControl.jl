@@ -1909,6 +1909,8 @@ lab_summary("Core") do
     include("daq_lights.jl")
     include("andor_sdk3.jl")
     include("prior_link.jl")
+    include("prior_proscan.jl")
+    include("prior_nanoscanz.jl")
     include("agent_commands.jl")
 
     # LAST, after every other testset: the fake DCAM SDK replaces the DCAM4 wrappers for the rest of the
