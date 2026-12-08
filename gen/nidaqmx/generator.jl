@@ -1,10 +1,18 @@
 # Generate MicroscopeControl.NIDAQmx's raw wrappers from NI's C header.
 #
-#   julia --project=gen/nidaqmx gen/nidaqmx/generator.jl <path/to/NIDAQmx.h> [version=<label>] [out=<file>]
+#   julia --project=gen/nidaqmx gen/nidaqmx/generator.jl <path/to/NIDAQmx.h> [version=<label>] [package=<label>] [out=<file>]
 #
 # `version` labels the header in the generated file (default: the name of the header's directory, which in the lab's
-# instrument archive is NI's full version, e.g. 26.8.0.49592-linux). `out` defaults to
-# src/hardware_implementations/nidaq/nidaqmx/libnidaqmx.jl in this repository.
+# instrument archive is NI's full version, e.g. 26.8.0.49592-linux). `package` names the NI package the header came
+# from, if any. `out` defaults to src/hardware_implementations/nidaq/nidaqmx/libnidaqmx.jl in this repository. The
+# generated file's stamp records the invocation that wrote it.
+#
+# The committed libnidaqmx.jl was written, from the repository root with the archive linked at manuals/ (see
+# CLAUDE.md), by:
+#
+#   julia --project=gen/nidaqmx gen/nidaqmx/generator.jl \
+#       manuals/NationalInstruments/SDK/nidaqmx/include/26.8.0.49592-linux/NIDAQmx.h \
+#       version=26.8.0.49592-linux 'package=libnidaqmx-devel 26.8.0.49592-0+f440'
 #
 # NI's header is copyrighted and is never committed here; only the Julia this script writes is. The lab keeps the
 # headers in its instrument archive, under NationalInstruments/SDK/nidaqmx/include/<version>/.
@@ -21,7 +29,8 @@
 # - no `__init__`, nothing that runs at load: the library is opened by the first wrapper that is called, and a
 #   function the installed driver lacks fails when it is called.
 #
-# The script ends by comparing the generated names with the header's own declarations and printing what is missing.
+# The script ends by comparing the generated names with the header's own declarations, and fails if a function or
+# macro the header declares was not generated.
 
 using Clang.Generators
 using Clang: Clang
@@ -34,16 +43,17 @@ const DEFAULT_OUT = joinpath(REPO, "src", "hardware_implementations", "nidaq", "
 # C's default argument promotions for the variadic wrappers: what a C compiler does to an argument passed through
 # `...`. Clang.jl's own `to_c_type(t::Type) = t`, printed just before this, keeps every other type as it is.
 const PROLOGUE = """
-# C's default argument promotions for arguments passed through `...` (the variadic wrappers below): an integer
-# narrower than `int` goes as a 32-bit integer, a float as a double, a Julia Bool as a 32-bit 0 or 1 (NI's `bool32`),
-# and a String as a NUL-terminated C string that `ccall` keeps alive for the call. A `Ref` or an `Array` goes as a
-# pointer to its contents, which `ccall` keeps alive for the call: declared as its own Julia type, `ccall` would pass a
-# pointer to the Julia object instead (an array's header, not its data).
-to_c_type(::Type{Bool}) = UInt32
-to_c_type(::Type{Int8}) = Int32
-to_c_type(::Type{Int16}) = Int32
-to_c_type(::Type{UInt8}) = UInt32
-to_c_type(::Type{UInt16}) = UInt32
+# C's default argument promotions for arguments passed through `...` (the variadic wrappers below): a Bool or an
+# integer narrower than `int`, signed or unsigned, goes as an `int` (`Cint`), a float as a double, and a String as a
+# NUL-terminated C string that `ccall` keeps alive for the call. NI reads a `bool32` argument as 32 bits, which a
+# promoted Bool fills; a caller passing NI's `bool32` (`UInt32`) explicitly passes it unchanged. A `Ref` or an `Array`
+# goes as a pointer to its contents, which `ccall` keeps alive for the call: declared as its own Julia type, `ccall`
+# would pass a pointer to the Julia object instead (an array's header, not its data).
+to_c_type(::Type{Bool}) = Cint
+to_c_type(::Type{Int8}) = Cint
+to_c_type(::Type{Int16}) = Cint
+to_c_type(::Type{UInt8}) = Cint
+to_c_type(::Type{UInt16}) = Cint
 to_c_type(::Type{Float32}) = Float64
 to_c_type(::Type{String}) = Cstring
 to_c_type(::Type{<:Ref{T}}) where {T} = Ptr{T}
@@ -51,17 +61,28 @@ to_c_type(::Type{<:Array{T}}) where {T} = Ptr{T}
 """
 
 function parse_args(args)
-    isempty(args) && error("usage: generator.jl <path/to/NIDAQmx.h> [version=<label>] [out=<file>]")
+    isempty(args) && error("usage: generator.jl <path/to/NIDAQmx.h> [version=<label>] [package=<label>] [out=<file>]")
     header = abspath(args[1])
     kw = Dict{String,String}()
     for a in args[2:end]
         k, v = split(a, "="; limit = 2)
-        k in ("version", "out") || error("unknown argument $k")
+        k in ("version", "package", "out") || error("unknown argument $k")
         kw[k] = v
     end
     version = get(kw, "version", basename(dirname(header)))
+    package = get(kw, "package", "")
     out = abspath(get(kw, "out", DEFAULT_OUT))
-    return header, version, out
+    return header, version, package, out
+end
+
+# The command that wrote the file, as it can be run again from the repository root: the header's path relative to the
+# repository when it is inside it (the archive linked at manuals/), every argument quoted as a shell needs.
+function invocation(args)
+    header = abspath(args[1])
+    inside = startswith(header, REPO)
+    shown = [inside ? relpath(header, REPO) : header; args[2:end]]
+    quoted = [occursin(r"[^\w@%+=:,./-]", a) ? "'" * replace(a, "'" => "'\\''") * "'" : a for a in shown]
+    return "julia --project=gen/nidaqmx gen/nidaqmx/generator.jl " * join(quoted, " ")
 end
 
 clang_version() = string(pkgversion(Clang))
@@ -74,7 +95,7 @@ function md5_of(path)
     return first(split(read(`$md5sum $path`, String)))
 end
 
-function generate(header, version, out)
+function generate(header, version, package, out, command)
     isfile(header) || error("no header at $header")
     digest = bytes2hex(open(sha256, header))
     md5 = md5_of(header)
@@ -103,10 +124,11 @@ function generate(header, version, out)
     # NI-DAQmx C API: one wrapper per function and every macro constant in NI's NIDAQmx.h.
     #
     # GENERATED FILE, do not edit. Regenerate with gen/nidaqmx/generator.jl (see that file).
-    #   header:   NIDAQmx.h, NI-DAQmx $version
+    #   header:   NIDAQmx.h, NI-DAQmx $version$(isempty(package) ? "" : "\n#   package:  $package")
     #   sha256:   $digest
     #   md5:      $md5
     #   Clang.jl: v$(clang_version())
+    #   command:  $command
     #
     # The raw names are NI's C names and are not exported from NIDAQmx. `libnidaq` is defined by the including
     # module. NI's header is copyrighted and is not part of this repository.
@@ -148,8 +170,12 @@ function report(header, out)
 end
 
 if abspath(PROGRAM_FILE) == @__FILE__
-    header, version, out = parse_args(ARGS)
-    digest = generate(header, version, out)
+    header, version, package, out = parse_args(ARGS)
+    digest = generate(header, version, package, out, invocation(ARGS))
     println("wrote $out from NIDAQmx.h $version (sha256 $digest)")
-    report(header, out)
+    missed = report(header, out)
+    if !isempty(missed.missing_f) || !isempty(missed.missing_c)
+        println(stderr, "generation incomplete: the header declares functions or macros that were not generated")
+        exit(1)
+    end
 end

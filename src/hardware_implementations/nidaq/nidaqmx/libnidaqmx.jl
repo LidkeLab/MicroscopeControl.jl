@@ -1,10 +1,12 @@
 # NI-DAQmx C API: one wrapper per function and every macro constant in NI's NIDAQmx.h.
 #
 # GENERATED FILE, do not edit. Regenerate with gen/nidaqmx/generator.jl (see that file).
-#   header:   NIDAQmx.h, NI-DAQmx 26.8.0.49592-linux (Linux package libnidaqmx-devel 26.8.0.49592-0+f440)
+#   header:   NIDAQmx.h, NI-DAQmx 26.8.0.49592-linux
+#   package:  libnidaqmx-devel 26.8.0.49592-0+f440
 #   sha256:   61b4bcb502c95ffb460acf9b6620178423ceecd5b826a7eff7489e3824dfbabd
 #   md5:      27090d902602d5173d290b2d8d3dbc36
 #   Clang.jl: v0.19.3
+#   command:  julia --project=gen/nidaqmx gen/nidaqmx/generator.jl manuals/NationalInstruments/SDK/nidaqmx/include/26.8.0.49592-linux/NIDAQmx.h version=26.8.0.49592-linux 'package=libnidaqmx-devel 26.8.0.49592-0+f440'
 #
 # The raw names are NI's C names and are not exported from NIDAQmx. `libnidaq` is defined by the including
 # module. NI's header is copyrighted and is not part of this repository.
@@ -14,16 +16,17 @@ to_c_type_pairs(va_list) = map(enumerate(to_c_type.(va_list))) do (ind, type)
     :(va_list[$ind]::$type)
 end
 
-# C's default argument promotions for arguments passed through `...` (the variadic wrappers below): an integer
-# narrower than `int` goes as a 32-bit integer, a float as a double, a Julia Bool as a 32-bit 0 or 1 (NI's `bool32`),
-# and a String as a NUL-terminated C string that `ccall` keeps alive for the call. A `Ref` or an `Array` goes as a
-# pointer to its contents, which `ccall` keeps alive for the call: declared as its own Julia type, `ccall` would pass a
-# pointer to the Julia object instead (an array's header, not its data).
-to_c_type(::Type{Bool}) = UInt32
-to_c_type(::Type{Int8}) = Int32
-to_c_type(::Type{Int16}) = Int32
-to_c_type(::Type{UInt8}) = UInt32
-to_c_type(::Type{UInt16}) = UInt32
+# C's default argument promotions for arguments passed through `...` (the variadic wrappers below): a Bool or an
+# integer narrower than `int`, signed or unsigned, goes as an `int` (`Cint`), a float as a double, and a String as a
+# NUL-terminated C string that `ccall` keeps alive for the call. NI reads a `bool32` argument as 32 bits, which a
+# promoted Bool fills; a caller passing NI's `bool32` (`UInt32`) explicitly passes it unchanged. A `Ref` or an `Array`
+# goes as a pointer to its contents, which `ccall` keeps alive for the call: declared as its own Julia type, `ccall`
+# would pass a pointer to the Julia object instead (an array's header, not its data).
+to_c_type(::Type{Bool}) = Cint
+to_c_type(::Type{Int8}) = Cint
+to_c_type(::Type{Int16}) = Cint
+to_c_type(::Type{UInt8}) = Cint
+to_c_type(::Type{UInt16}) = Cint
 to_c_type(::Type{Float32}) = Float64
 to_c_type(::Type{String}) = Cstring
 to_c_type(::Type{<:Ref{T}}) where {T} = Ptr{T}

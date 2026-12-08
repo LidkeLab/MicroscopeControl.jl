@@ -7,6 +7,7 @@ module NIDAQmxTests
 
 using Test
 using MicroscopeControl
+import TOML
 const MC = MicroscopeControl
 const N = MicroscopeControl.NIDAQmx
 const FK = Main.FakeNIDAQmx
@@ -35,6 +36,21 @@ task_call_names(t) = first.(task_calls(t))
         @test N.DAQmxErrorInvalidAttributeValue < 0
         @test N.int32 === Int32 && N.uInt64 === UInt64 && N.bool32 === UInt32 && N.TaskHandle === Ptr{Cvoid}
         @test sizeof(N.CVITime) == 16 && sizeof(N.CVIAbsoluteTime) == 16
+        # C's default argument promotions for a variadic call: narrow integers and Bool as an int, as a C compiler
+        # passes them; NI's bool32 passed explicitly stays 32 bits unsigned.
+        for T in (Bool, Int8, Int16, UInt8, UInt16)
+            @test N.to_c_type(T) === Cint
+        end
+        @test N.to_c_type(UInt32) === UInt32 && N.to_c_type(Float32) === Float64 && N.to_c_type(Int64) === Int64
+        # The generated file says how it was made, and the generator's environment pins the Clang.jl that made it.
+        stamp = first(read(joinpath(pkgdir(MC), "src", "hardware_implementations", "nidaq", "nidaqmx", "libnidaqmx.jl"),
+                           String), 2000)
+        m = match(r"(?m)^#   command:  julia --project=gen/nidaqmx gen/nidaqmx/generator\.jl (\S+NIDAQmx\.h) version=(\S+)",
+                  stamp)
+        @test m !== nothing && occursin(m.captures[2], m.captures[1])
+        clang = match(r"(?m)^#   Clang\.jl: v(\S+)$", stamp)
+        compat = TOML.parsefile(joinpath(pkgdir(MC), "gen", "nidaqmx", "Project.toml"))["compat"]["Clang"]
+        @test clang !== nothing && compat == "=" * clang.captures[1]
         # The layer's names are exported from NIDAQmx; MicroscopeControl exports none of them, and NIDAQmx is public.
         @test Base.isexported(N, :DAQTask) && Base.isexported(N, :add_ci_count_edges!)
         @test Base.ispublic(MC, :NIDAQmx) && !Base.isexported(MC, :NIDAQmx)
