@@ -71,9 +71,11 @@ Filter = t -> Main.mc_public(t)
 Helpers the interface and the drivers define but do not export, including each driver's SDK bindings. The last module
 below, `PriorScientific`, holds the link to Prior Scientific's ProScan II and NanoScanZ controllers over USB; its stage
 types are not written yet, so it holds only the link, and none of its names is exported. Before each command the link
-settles the wire (it reads what is waiting until a read finds nothing at least 5 ms after the last text, and waits for a
-quiet controller after an exchange that did not end cleanly), and an answer still incomplete after 63 reads with no empty read between is an overflow:
-Linux's input queue holds 63 reports and drops new ones while it is full. See `ask`, `link_settle!` and
+settles the wire: it reads what is waiting until a read finds nothing that started at least 5 ms after the last text
+(a minimum: about 5 to 8 ms on an exchange that follows another at once), and waits for a quiet controller after an
+exchange that did not end cleanly. An answer still incomplete after 63 reads with no empty read between is an overflow:
+Linux's input queue holds 63 reports and drops new ones while it is full, so the queue may have been full (a reader away
+less than about 60 ms in the middle of an answer loses nothing and is not an error). See `ask`, `link_settle!` and
 `QUEUE_REPORTS` below.
 
 ```@autodocs
