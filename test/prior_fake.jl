@@ -22,11 +22,12 @@
 # reports when it is full, answer text included (`dropped_text` counts those). A link that does not drain the queue
 # before it sends, or that pauses after reading an idle report, therefore loses answer text, as it would on Linux.
 #
-# The controller sends text at the serial line's rate, about one byte per input report, so the default is `chunk = 1`
-# (a model of 30 bytes per report is 30 times faster than the controller and hides what the link does about slow text;
-# larger `chunk`s are for tests about reports that carry several bytes). Closing a node does not stop its controller:
-# it goes on sending its answer reports (`answer`), one per slot, into nothing; a node opened again finds only the
-# reports whose slot has not yet come, and the kernel's input queue starts empty.
+# The controllers send text in bursts, reports of up to 30 bytes about every 2 ms. The default `chunk = 1`, one byte in
+# every report slot, is slower than that and the harder case for the link's timing rules (more reads per answer, longer
+# answers); larger `chunk`s, with `idle_between` idle reports between, model the bursts and the bytes left in a report
+# after a line. Closing a node does not stop its controller: it goes on sending its answer reports (`answer`), one per
+# slot, into nothing; a node opened again finds only the reports whose slot has not yet come, and the kernel's input
+# queue starts empty.
 #
 # A model can also be silent, answer in reports of chosen size with idle reports between, end lines with CR or CR LF,
 # answer a command with `E,n` (`errors`), with a fixed text (`replies`) or with fixed reports (`raw_reports`), refuse to
@@ -89,7 +90,7 @@ const FEATURE_OK = UInt8[0x00, 0x80, 0x25, 0x00, 0x00, 0x03]
 mutable struct Model
     kind::Symbol                                  # :proscan or :nanoscanz
     silent::Bool                                  # never answers
-    chunk::Int                                    # text bytes per answer report (1 to 30); 1 is the controller's rate
+    chunk::Int                                    # text bytes per answer report (1 to 30); the default 1 is slowest
     idle_between::Int                             # idle reports queued between answer reports
     eol::String                                   # what ends a line: "\r" or "\r\n"
     status::UInt8                                 # the status byte of every report it sends

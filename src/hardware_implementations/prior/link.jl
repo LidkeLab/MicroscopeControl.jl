@@ -11,14 +11,15 @@
 #   - `open!` finds the controller of a kind among the hidraw nodes; `list_controllers` shows what is there.
 #
 # What the controllers do on the wire, as read on both: once the feature report is written each sends an idle input
-# report (count 0) about every millisecond, continuously, and none before. Text arrives at the serial line's rate, about
-# one byte per report. Linux's hidraw keeps 64 reports per open file (63 usable) and drops NEW reports when that queue
-# is full, so between commands the queue fills with idle reports in about 63 ms and anything the controller sends after
-# that, answer text included, is lost until it is read. Hence the rules of `ask`: settle the wire before sending; while
-# reading an answer read every waiting report back to back, pausing only when a read finds nothing; and when 63 reads
-# have gone by with no empty read between, the queue may have been full and text may have been dropped, so an answer
-# still incomplete then is an error (a reader away less than about 60 ms in the middle of an answer loses nothing and is
-# not one; a longer absence throws even when nothing was dropped).
+# report (count 0) about every millisecond, continuously, and none before. Text arrives in bursts: reports of up to 30
+# bytes about every 2 ms, the first about 4 ms after the command is written. Linux's hidraw keeps 64 reports per open
+# file (63 usable) and drops NEW reports when that queue is full, so between commands the queue fills with idle reports
+# in about 63 ms and anything the controller sends after that, answer text included, is lost until it is read. Hence
+# the rules of `ask`: settle the wire before sending; while reading an answer read every waiting report back to back,
+# pausing only when a read finds nothing; and when 63 reads have gone by with no empty read between, the queue may have
+# been full and text may have been dropped, so an answer still incomplete then is an error (a reader away less than
+# about 60 ms in the middle of an answer loses nothing and is not one; a longer absence throws even when nothing was
+# dropped).
 #
 # A controller's answer is a serial line: a command sent while an earlier answer is still on its way is answered after
 # it. So the settle before each command ends on a read that finds nothing and that started at least `TAIL_NS` after the
@@ -58,10 +59,11 @@ const QUIET_WINDOW_NS = Int64(50_000_000)
 
 The least time the settle before a command ([`ask`](@ref)) leaves after the last text the previous exchange read (5 ms,
 on the link's clock) before it sends: the settle ends on a read that found nothing and started at least this long after
-that text. A controller sends an answer's bytes back to back at the serial line's rate, about one per millisecond, so
-the rest of an answer that was read short (a command that answers more lines than were asked for) shows within a few
-milliseconds; waiting it out before the send keeps it from being taken for the next command's answer. It is a minimum:
-an exchange that follows another at once waits about 5 to 8 ms (the pause between empty reads is 2 ms), and one that
+that text. A controller sends an answer in reports about 2 ms apart (on both controllers no two text reports of one
+answer were more than 2.1 ms apart), so the rest of an answer that was read short (a command that answers more lines
+than were asked for) shows within a few milliseconds; waiting it out before the send keeps it from being taken for the
+next command's answer. It is a minimum: an exchange that follows another at once takes about 5 ms longer (on both
+controllers 20 back-to-back exchanges took 10 ms each, against 5.3 ms each with 20 ms between them), and one that
 follows after the caller has waited that long waits nothing. Text seen while waiting switches the settle to the quiet
 wait ([`QUIET_WINDOW_NS`](@ref)).
 """
@@ -84,8 +86,9 @@ const QUEUE_REPORTS = 63
 """
     PriorScientific.PROBE_TIMEOUT_S
 
-[`open!`](@ref) asks `?` with at least this long (2 s) to answer, whatever the link's `timeout_s`: at about 1 ms per
-byte a ProScan's answer takes about 0.35 s, and a link built with a short timeout for moves must still be able to open.
+[`open!`](@ref) asks `?` with at least this long (2 s) to answer, whatever the link's `timeout_s`, so that a link built
+with a short timeout for moves can still open. A ProScan's answer, about 330 bytes, took under 40 ms; the margin is for
+a slower controller.
 """
 const PROBE_TIMEOUT_S = 2.0
 
@@ -417,10 +420,10 @@ end
 
 A link to one Prior controller over its USB HID interface. Constructing it opens nothing; [`open!`](@ref) finds a
 controller and [`close!`](@ref) releases it. `sys` is the [`HidSys`](@ref) it talks through; `timeout_s` is how long
-[`ask`](@ref) waits for an answer after sending its command: it must cover the longest answer the caller asks, which
-arrives at about 1 ms per byte (a ProScan's answer to `?` is about 330 bytes). The node it holds is locked against any
-other link of this module (`hid_lock`; `flock` is advisory, so a program that does not lock still interleaves) until
-`close!`, or until its handle is closed some other way. Not exported.
+[`ask`](@ref) waits for an answer after sending its command: it must cover the longest answer the caller asks (a
+ProScan's answer to `?`, about 330 bytes, took under 40 ms). The node it holds is locked against any other link of this
+module (`hid_lock`; `flock` is advisory, so a program that does not lock still interleaves) until `close!`, or until
+its handle is closed some other way. Not exported.
 """
 mutable struct HidLink{S<:HidSys,H} <: PriorLink
     sys::S
@@ -474,10 +477,10 @@ const ARGUMENT_SEPARATORS = (',', ' ', '\t', '=', ';', ':')    # ProScan II manu
     PriorScientific.command_word(command) -> String
 
 The word a command is known by: the text before its first argument separator (comma, space, tab, `=`, `;` or `:`),
-upper-cased, after any leading separators and `<` are stripped (a leading separator is skipped by a parser that skips
-runs of them; `<` is the ProScan's prefix that forwards a command to a daisy-chained controller, which [`ask`](@ref)
-refuses). `FILTER,1`, `SHUTTER 1`, `;STAGE` and `,SERIAL` give `FILTER`, `SHUTTER`, `STAGE` and `SERIAL`; `?`, `\$,S`
-and `DATE` keep their words. [`ANSWER_LINES`](@ref) and the refusals of `SERIAL` and `VALUEDIS` go by it.
+upper-cased, after any leading separators and `<` are stripped (`<` is the ProScan's prefix that forwards a command to a
+daisy-chained controller; [`ask`](@ref) refuses both, and the stripping keeps the guards right should either reach
+them). `FILTER,1`, `SHUTTER 1`, `;STAGE` and `,SERIAL` give `FILTER`, `SHUTTER`, `STAGE` and `SERIAL`; `?`, `\$,S` and
+`DATE` keep their words. [`ANSWER_LINES`](@ref) and the refusals of `SERIAL` and `VALUEDIS` go by it.
 """
 function command_word(command::AbstractString)
     rest = lstrip(c -> c in ARGUMENT_SEPARATORS || c == '<', command)
@@ -498,8 +501,9 @@ end
 # ASCII, holds a control character other than a tab (a CR or LF would send a second command), has the word `SERIAL` (no
 # code in this module asks a controller its serial number) or `VALUEDIS` (the NanoScanZ answers it with a stream of
 # lines that has no end, which no exchange can frame; and the controller was seen to give no answer to the command sent
-# right after it, with the commanded position unchanged, until one throwaway query put it back in step), or does not fit
-# one report.
+# right after it, with the commanded position unchanged, until one throwaway query put it back in step), starts with a
+# comma, `;` or `:` (a controller takes a leading separator as some other command: the NanoScanZ answered `,VER` with
+# `R`, the ProScan `,VERSION` with `E,10`), or does not fit one report.
 function encode_command(link::PriorLink, command::AbstractString)
     isascii(command) || throw(ArgumentError("a Prior command is ASCII, got $(repr(command))"))
     any(c -> iscntrl(c) && c != '\t', command) &&
@@ -513,6 +517,10 @@ function encode_command(link::PriorLink, command::AbstractString)
                             "controller was seen to give no answer to the command sent right after it, with the " *
                             "commanded position unchanged, until one throwaway query put it back in step; read it " *
                             "on a terminal, got $(repr(command))"))
+    startswith(lstrip(c -> c == ' ' || c == '\t', command), (',', ';', ':')) &&
+        throw(ArgumentError("a Prior command starts with its word, not a separator: the controllers were seen to " *
+                            "take a leading comma as some other command (the NanoScanZ answered `,VER` with R), " *
+                            "got $(repr(command))"))
     payload = push!(Vector{UInt8}(codeunits(command)), CR)
     length(payload) <= max_payload(link) ||
         throw(ArgumentError("command $(repr(command)) is $(length(payload)) bytes with its carriage return; " *
