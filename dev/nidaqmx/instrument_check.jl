@@ -2,13 +2,18 @@
 # result, or ERROR and the error. By default it only reads; an output is written only when asked with `write=`.
 #
 #   julia --project=<a MicroscopeControl checkout, or an environment that has it> dev/nidaqmx/instrument_check.jl \
-#       [device=Dev1] [ai=Dev1/ai0] [ci=Dev1/ctr0 terminal=/Dev1/PFI8 [seconds=1]] [ao=Dev1/ao0 write=0.5]
+#       [device=Dev1] [ai=Dev1/ai0] [di=Dev1/port0/line3] [ci=Dev1/ctr0 terminal=/Dev1/PFI8 [seconds=1]] \
+#       [ao=Dev1/ao0 write=0.5]
 #
 # Steps, each run only when its arguments are given (the first two always):
 #   library   which library name the wrappers call, and NI-DAQmx's version as the driver reports it
 #   devices   every device NI-DAQmx knows, with its product type
 #   device=   that device's analog input and output channels, counters, digital lines and voltage ranges
 #   ai=       one analog voltage read through the NIdaq driver (createtask, readvoltage, deletetask)
+#   di=       one digital input line read twice: through the NIdaq driver (its level, 0 or 1) and as NI-DAQmx's raw
+#             scalar word (port format: bit n for line n, so a high line 3 reads 8). The two together check that
+#             digital reads are port format, as writes are. NI-DAQmx makes a line it reads an input, so a line that
+#             was an output stops driving: give only a line nothing uses as an output.
 #   ci= terminal=
 #             three counter-input reads with counter `ci` on input `terminal`, through NIDAQmx's layer, each reading
 #             back the terminal NI-DAQmx has set: edges counted for `seconds` (default 1), one pulse width, and one
@@ -28,7 +33,7 @@ function parse_args(args)
         k, v = occursin('=', a) ? split(a, '='; limit = 2) : (a, "")
         opts[k] = v
     end
-    known = ("device", "ai", "ci", "terminal", "seconds", "ao", "write")
+    known = ("device", "ai", "di", "ci", "terminal", "seconds", "ao", "write")
     for k in keys(opts)
         k in known || error("unknown argument $k; known: $(join(known, ", "))")
     end
@@ -42,7 +47,7 @@ function step(f, label)
     catch e
         "ERROR " * replace(sprint(showerror, e), '\n' => " | ")
     end
-    println(rpad(label, 22), line)
+    println(rpad(label, 28), " ", line)
     flush(stdout)
 end
 
@@ -53,7 +58,7 @@ function main(args)
         println("arguments: ERROR ", sprint(showerror, e))
         return nothing
     end
-    println(rpad("julia", 22), VERSION, ", ", Sys.KERNEL, ", MicroscopeControl ", pkgversion(MicroscopeControl))
+    println(rpad("julia", 28), " ", VERSION, ", ", Sys.KERNEL, ", MicroscopeControl ", pkgversion(MicroscopeControl))
     step(() -> "$(N.libnidaq), NI-DAQmx $(N.library_version())", "library")
     step("devices") do
         names = N.device_names()
@@ -80,6 +85,25 @@ function main(args)
                 "$(readvoltage(daq, t)) V ($(typeof(t)))"
             finally
                 deletetask(daq, t)
+            end
+        end
+    end
+
+    if haskey(opts, "di")
+        step("di $(opts["di"]) level") do
+            t = createtask(daq, "DI", opts["di"])
+            try
+                "$(readvoltage(daq, t)) ($(typeof(t)))"
+            finally
+                deletetask(daq, t)
+            end
+        end
+        step("di $(opts["di"]) raw") do
+            t = N.DITask(opts["di"])
+            try
+                "$(Int(N.read_scalar(t))) (NI-DAQmx's scalar word)"
+            finally
+                N.clear!(t)
             end
         end
     end
