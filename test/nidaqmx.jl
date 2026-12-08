@@ -68,12 +68,21 @@ task_call_names(t) = first.(task_calls(t))
         end
     end
 
-    @testset "defect 2: no exported Task; the task type is DAQTask" begin
+    @testset "defect 2: no exported Task (or other Base name); the task type is DAQTask" begin
         @test !isdefined(N, :Task) || N.Task === Base.Task
         @test !Base.isexported(N, :Task)
         m = Module(:UsesNIDAQmx)
         Core.eval(m, :(using MicroscopeControl.NIDAQmx))
         @test Core.eval(m, :Task) === Base.Task                 # `using DAQmx` made `Task` ambiguous
+        # The same class: no exported name collides with Base's (DAQmx.jl also exported `AbstractChannel`) or with
+        # MicroscopeControl's or its agent layer's, so every one resolves beside them.
+        exported(x) = [n for n in names(x) if Base.isexported(x, n) && n !== nameof(x)]
+        @test isempty(intersect(exported(N), names(Base)))
+        @test isempty(intersect(exported(N), exported(MC))) && isempty(intersect(exported(N), exported(MC.Agent)))
+        Core.eval(m, :(using MicroscopeControl, MicroscopeControl.Agent))
+        @test isempty([n for n in exported(N) if !isdefined(m, n)])
+        @test Core.eval(m, :AbstractChannel) === Base.AbstractChannel
+        @test Core.eval(m, :(AnalogChannel <: DAQChannel))
         @test Core.eval(m, :(AITask === DAQTask{AnalogInputKind}))
         @test Core.eval(m, :(COTask === DAQTask{CounterOutputKind}))
     end

@@ -85,7 +85,7 @@ export control!, num_channels
 export task_name, channel_names, device_names
 
 # Channel types
-export AbstractChannel, AnalogChannel, DigitalChannel, CounterChannel
+export DAQChannel, AnalogChannel, DigitalChannel, CounterChannel
 
 # Enumerations
 export TerminalConfig, TerminalDefault, RSE, NRSE, Differential, PseudoDifferential

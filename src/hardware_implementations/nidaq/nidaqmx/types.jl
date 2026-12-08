@@ -82,19 +82,20 @@ end
 # ============================================================================
 
 """
-    AbstractChannel
+    DAQChannel
 
 Abstract supertype of the channel descriptors below. The Julia layer's functions take channel names as strings;
-these types are for callers who want to carry a channel with its assigned name.
+these types are for callers who want to carry a channel with its assigned name. (DAQmx.jl called it
+`AbstractChannel`, which collides with `Base.AbstractChannel`.)
 """
-abstract type AbstractChannel end
+abstract type DAQChannel end
 
 """
     AnalogChannel(physical_channel, name = "")
 
 An analog channel: its physical name (`"Dev1/ai0"`) and the name assigned to it.
 """
-struct AnalogChannel <: AbstractChannel
+struct AnalogChannel <: DAQChannel
     physical_channel::String
     name::String
 end
@@ -105,7 +106,7 @@ AnalogChannel(physical_channel::AbstractString) = AnalogChannel(physical_channel
 
 A digital channel: its lines (`"Dev1/port0/line0:7"`) and the name assigned to it.
 """
-struct DigitalChannel <: AbstractChannel
+struct DigitalChannel <: DAQChannel
     lines::String
     name::String
 end
@@ -116,7 +117,7 @@ DigitalChannel(lines::AbstractString) = DigitalChannel(lines, "")
 
 A counter channel: its counter (`"Dev1/ctr0"`) and the name assigned to it.
 """
-struct CounterChannel <: AbstractChannel
+struct CounterChannel <: DAQChannel
     counter::String
     name::String
 end
