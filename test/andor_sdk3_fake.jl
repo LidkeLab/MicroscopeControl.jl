@@ -15,8 +15,9 @@
 # that finds no buffer queued and the memory full is one of two things (`overflow_silent`). Silent, as a USB 3 Zyla was
 # seen to do (SDK3 3.15.30175), the Zyla profile's default: the frame is lost and counted (`dropped`), and so is every
 # frame after it, even with buffers queued again; the camera exposes on and `CameraAcquiring` reads true, the frames in
-# its memory are still delivered, nothing reports the loss (`AT_WaitBuffer` answers 13 when it has nothing), and the
-# stop then answers 5 and stops the camera. Reported, as the
+# its memory are still delivered, nothing reports the loss (`AT_WaitBuffer` answers 13 when it has nothing while the
+# cycle runs, and 11 once a fixed cycle has ended: what the real camera answers then is not measured), and the stop
+# then answers 5 and stops the camera. Reported, as the
 # manual and the header describe, the Simcam profile's default: the camera overflows, the acquisition ends, the frames
 # in its memory are lost, frames already written into buffers are still returned, and then `AT_WaitBuffer` answers 100
 # (`AT_ERR_HARDWARE_OVERFLOW`). What a reported overflow leaves behind is a knob (`overflow_leaves_armed`):
