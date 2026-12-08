@@ -104,6 +104,21 @@ task_call_names(t) = first.(task_calls(t))
         @test isempty(FK.calls)
     end
 
+    @testset "no test reaches NI's library" begin
+        # Every generated wrapper the stand-in does not answer is a stub that records the call and throws.
+        @test length(FK.VARIADIC) == 41 && all(n -> haskey(FK.SIGNATURES, n), FK.WRAPPED)
+        before = copy(FK.unexpected)
+        @test_throws ErrorException N.DAQmxSelfCal("Dev1")
+        buf = zeros(UInt8, 64)
+        @test_throws ErrorException N.DAQmxGetDeviceAttribute("Dev1", N.DAQmx_Dev_ProductType, buf, UInt32(64))
+        @test FK.unexpected == vcat(before, [:DAQmxSelfCal, :DAQmxGetDeviceAttribute])
+        resize!(FK.unexpected, length(before))   # these two were this test's own
+        # Asking the driver for its version is a call the stand-in does not answer: it throws here, not in NI's library.
+        @test_throws ErrorException N.library_version()
+        pop!(FK.unexpected)
+        @test FK.unexpected == before
+    end
+
     @testset "defect 2: no exported Task (or other Base name); the task type is DAQTask" begin
         @test !isdefined(N, :Task) || N.Task === Base.Task
         @test !Base.isexported(N, :Task)

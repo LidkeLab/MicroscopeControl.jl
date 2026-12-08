@@ -1,7 +1,9 @@
 # Loading MicroscopeControl makes no NI-DAQmx call, and a function the installed driver lacks fails only when it is
-# called, and a variadic wrapper passes its trailing arguments as C reads them. A child process loads the package with a
-# stub C library under NI's library name first on the library path; the stub logs being opened and each call. Linux
-# with a C compiler only; elsewhere the test says it was skipped.
+# called, a variadic wrapper passes its trailing arguments as C reads them, and a fixed-signature wrapper converts a
+# layer's Int64 constant to the int32 NI takes. A child process loads the package with a stub C library under NI's
+# library name first on the library path; the stub logs being opened and each call. The child runs without the
+# recording stand-in, so these calls go through the generated wrappers' own `ccall`. Linux with a C compiler only;
+# elsewhere the test says it was skipped.
 module NIDAQmxLoadTests
 
 using Test
@@ -51,6 +53,17 @@ const N = MicroscopeControl.NIDAQmx
                     snprintf((char *)buf, 64, "%s %g %d %s %d", channel, f, i, s, b);
                     return 0;
                 }
+                /* Fixed-signature functions a counter-input task uses: what NI would receive, int32 constants included. */
+                int32_t DAQmxCreateTask(const char *name, void **task) { mark("create"); *task = (void *)0x1234; return 0; }
+                int32_t DAQmxCreateCIPulseWidthChan(void *task, const char *counter, const char *name, double min,
+                                                    double max, int32_t units, int32_t edge, const char *scale) {
+                    char line[256];
+                    snprintf(line, sizeof line, "pulse %p %s [%s] %g %g %d %d %s", task, counter, name, min, max,
+                             (int)units, (int)edge, scale ? scale : "NULL");
+                    mark(line);
+                    return 0;
+                }
+                int32_t DAQmxClearTask(void *task) { mark(task == (void *)0x1234 ? "clear" : "clear: wrong handle"); return 0; }
                 """)
             run(`$cc -shared -fPIC -o $(joinpath(dir, "libnidaqmx.so")) $src`)
             log = joinpath(dir, "stub.log")
@@ -63,15 +76,26 @@ const N = MicroscopeControl.NIDAQmx
                 out = Ref{UInt32}(0); buf = zeros(UInt8, 64)
                 status = N.DAQmxSetChanAttribute(C_NULL, "Dev1/ai0", Int32(7), 2.5f0, Int16(-7), "text", out, buf, true)
                 println("variadic: ", status, " ", Int(out[]), " ", String(buf[1:(findfirst(iszero, buf) - 1)]))
+                t = N.CITask()
+                N.add_ci_pulse_width!(t, "Dev1/ctr1"; units = :Seconds, min_val = 1e-6, max_val = 0.1)
+                N.clear!(t)
+                println("pulse width: done")
                 """
             cmd = addenv(`$(Base.julia_cmd()) --startup-file=no --project=$(Base.active_project()) -e $script`,
                          "LD_LIBRARY_PATH" => dir * ":" * get(ENV, "LD_LIBRARY_PATH", ""),
                          "NIDAQMX_STUB_LOG" => log)
-            out = read(pipeline(ignorestatus(cmd); stderr = devnull), String)
+            outfile, errfile = joinpath(dir, "child.out"), joinpath(dir, "child.err")
+            child = run(pipeline(ignorestatus(cmd); stdout = outfile, stderr = errfile))
+            out = read(outfile, String)
+            @test child.exitcode == 0 || (@info "NIDAQmx load child failed" out read(errfile, String); false)
             @test occursin("after load: nothing", out)
             @test occursin("version: NI-DAQmx v26.8.0", out)
-            @test split(strip(read(log, String)), "\n") == ["opened", "major", "minor", "update", "variadic"]
-            @test occursin("missing: ", out) && occursin("DAQmxStartTask", out)
+            pulse = "pulse 0x1234 Dev1/ctr1 [] 1e-06 0.1 $(N.DAQmx_Val_Seconds) $(N.DAQmx_Val_Rising) NULL"
+            @test split(strip(read(log, String)), "\n") ==
+                  ["opened", "major", "minor", "update", "variadic", "create", pulse, "clear"]
+            # The loader's own diagnostic for a symbol the library lacks, not some other failure.
+            @test occursin("missing: could not load symbol \"DAQmxStartTask\"", out)
+            @test occursin("pulse width: done", out)
             # The variadic wrapper passed each argument as C's `...` reads it: a Float32 as a double, an Int16 as an
             # int, a String as char *, a Ref and a Vector as pointers to their contents, a Bool as an int.
             @test occursin("variadic: 0 1007 Dev1/ai0 2.5 -7 text 1", out)

@@ -19,13 +19,13 @@
 #     library and that a wrapper reaches one; it is not NI's.)
 #   * How NI answers: the answers below (channel lists, ranges, buffer sizes, samples read, error codes and
 #     messages) are this file's, written to NI's documented conventions, not read from a device.
-#   * The replacements are global and permanent for the process, and replace only the wrappers listed in
-#     `WRAPPED`. A call to any other raw wrapper still goes to `@ccall` and fails for want of the library. The file
-#     must be included at top level into `Main` (like `tcube_fake_sdk.jl`), and before
+#   * The replacements are global and permanent for the process. The wrappers listed in `WRAPPED` answer; every other
+#     generated wrapper is replaced by a stub that records the call in `unexpected` and throws, so no test reaches
+#     NI's library. The file must be included at top level into `Main` (like `tcube_fake_sdk.jl`), and before
 #     `lightsource_modulation.jl`, which permanently replaces `NIdaq`'s discovery and task seams above this one.
 #   * Finalizers: a `DAQTask` that is not cleared calls `DAQmxClearTask` when it is collected, at no predictable
-#     point; tests read the log for one task handle at a time.
-#   * Julia prints a "Method definition ... overwritten" warning per wrapper as this file is included.
+#     point. `reset!` collects first, and a clear of a handle that is not live (a task from before the last `reset!`)
+#     goes to `stale_clears`, not `calls`.
 
 """
     FakeNIDAQmx
@@ -42,6 +42,8 @@ const N = MicroscopeControl.NIDAQmx
 
 "Wrapper name => (declared return type, declared argument types, whether each argument is a task handle)."
 const SIGNATURES = Dict{Symbol,Tuple{Any,Vector{Any},Vector{Bool}}}()
+"The wrappers of NI's variadic functions (their `@ccall` has a `;` part): the arguments above are the fixed ones."
+const VARIADIC = Set{Symbol}()
 
 function read_signatures!()
     file = joinpath(pkgdir(MicroscopeControl), "src", "hardware_implementations", "nidaq", "nidaqmx", "libnidaqmx.jl")
@@ -52,6 +54,7 @@ function read_signatures!()
             c = call.args[1]
             name = c.args[1].args[2].value
             fixed = filter(a -> !(a isa Expr && a.head === :parameters), c.args[2:end])
+            length(fixed) < length(c.args) - 1 && push!(VARIADIC, name)
             types = Any[Core.eval(N, a.args[2]) for a in fixed]
             handles = Bool[a.args[2] === :TaskHandle for a in fixed]
             SIGNATURES[name] = (Core.eval(N, call.args[2]), types, handles)
@@ -79,6 +82,14 @@ end
 
 "Every replaced call, in order, since the last `reset!`."
 const calls = Call[]
+
+"Calls to a wrapper the stand-in does not answer, which would have reached NI's library. Never reset: `runtests.jl`
+requires it empty at the end, which catches a call whose error a layer caught."
+const unexpected = Symbol[]
+function unexpected!(name::Symbol)
+    push!(unexpected, name)
+    error("FakeNIDAQmx: the test called $name, which the stand-in does not answer; without it the call would reach NI's library")
+end
 
 "The wrappers called, in order."
 names_called() = [c.name for c in calls]
@@ -422,9 +433,18 @@ end # module FakeNIDAQmx
 FakeNIDAQmx.read_signatures!()
 FakeNIDAQmx.reset!()
 
-# Replace each listed wrapper with a method of the same arity that runs the recorder.
-for name in FakeNIDAQmx.WRAPPED
-    arity = length(FakeNIDAQmx.SIGNATURES[name][2])
-    params = [Symbol(:a, i) for i in 1:arity]
-    @eval MicroscopeControl.NIDAQmx $name($(params...)) = Main.FakeNIDAQmx.call!($(QuoteNode(name)), $(params...))
+# Replace each listed wrapper with a method of the same arity that runs the recorder, and every other wrapper with one
+# that records the call as unexpected and throws: no test reaches NI's library, and one that tries fails. The
+# thousands of "Method definition ... overwritten" warnings this prints under `--warn-overwrite=yes` are dropped.
+redirect_stderr(devnull) do
+    for (name, (_, types, _)) in FakeNIDAQmx.SIGNATURES
+        params = [Symbol(:a, i) for i in 1:length(types)]
+        if name in FakeNIDAQmx.WRAPPED
+            name in FakeNIDAQmx.VARIADIC && error("FakeNIDAQmx: a variadic wrapper ($name) cannot be answered")
+            @eval MicroscopeControl.NIDAQmx $name($(params...)) = Main.FakeNIDAQmx.call!($(QuoteNode(name)), $(params...))
+        else
+            rest = name in FakeNIDAQmx.VARIADIC ? [:(rest...)] : Symbol[]
+            @eval MicroscopeControl.NIDAQmx $name($(params...), $(rest...)) = Main.FakeNIDAQmx.unexpected!($(QuoteNode(name)))
+        end
+    end
 end

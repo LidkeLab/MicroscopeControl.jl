@@ -1932,5 +1932,10 @@ lab_summary("Core") do
     # Likewise for the MCL stage's Madlib wrappers (see the file).
     include("mcl_stage.jl")
     include("stage_exports.jl")
+
+    # No test called an NI-DAQmx wrapper the stand-in does not answer, even one whose error a layer caught.
+    @testset "no call reached NI-DAQmx's library" begin
+        @test FakeNIDAQmx.unexpected == Symbol[]
+    end
 end
 end  # lab_summary
