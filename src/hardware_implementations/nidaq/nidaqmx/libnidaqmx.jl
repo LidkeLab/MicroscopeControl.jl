@@ -19123,3 +19123,2960 @@ const DAQmxErrorSimulationCannotBeDisabledForDevCreatedAsSimulatedDev = -200856
 
 const DAQmxErrorCannotAddNewDevsAfterTaskConfiguration = -200855
 
+const DAQmxErrorDifftSyncPulseSrcAndSampClkTimebaseSrcDevMultiDevTask = -200854
+
+const DAQmxErrorTermWithoutDevInMultiDevTask = -200853
+
+const DAQmxErrorSyncNoDevSampClkTimebaseOrSyncPulseInPXISlot2 = -200852
+
+const DAQmxErrorPhysicalChanNotOnThisConnector = -200851
+
+const DAQmxErrorNumSampsToWaitNotGreaterThanZeroInScript = -200850
+
+const DAQmxErrorNumSampsToWaitNotMultipleOfAlignmentQuantumInScript = -200849
+
+const DAQmxErrorEveryNSamplesEventNotSupportedForNonBufferedTasks = -200848
+
+const DAQmxErrorBufferedAndDataXferPIO = -200847
+
+const DAQmxErrorCannotWriteWhenAutoStartFalseAndTaskNotRunning = -200846
+
+const DAQmxErrorNonBufferedAndDataXferInterrupts = -200845
+
+const DAQmxErrorWriteFailedMultipleCtrsWithFREQOUT = -200844
+
+const DAQmxErrorReadNotCompleteBefore3SampClkEdges = -200843
+
+const DAQmxErrorCtrHWTimedSinglePointAndDataXferNotProgIO = -200842
+
+const DAQmxErrorPrescalerNot1ForInputTerminal = -200841
+
+const DAQmxErrorPrescalerNot1ForTimebaseSrc = -200840
+
+const DAQmxErrorSampClkTimingTypeWhenTristateIsFalse = -200839
+
+const DAQmxErrorOutputBufferSizeNotMultOfXferSize = -200838
+
+const DAQmxErrorSampPerChanNotMultOfXferSize = -200837
+
+const DAQmxErrorWriteToTEDSFailed = -200836
+
+const DAQmxErrorSCXIDevNotUsablePowerTurnedOff = -200835
+
+const DAQmxErrorCannotReadWhenAutoStartFalseBufSizeZeroAndTaskNotRunning = -200834
+
+const DAQmxErrorCannotReadWhenAutoStartFalseHWTimedSinglePtAndTaskNotRunning = -200833
+
+const DAQmxErrorCannotReadWhenAutoStartFalseOnDemandAndTaskNotRunning = -200832
+
+const DAQmxErrorSimultaneousAOWhenNotOnDemandTiming = -200831
+
+const DAQmxErrorMemMapAndSimultaneousAO = -200830
+
+const DAQmxErrorWriteFailedMultipleCOOutputTypes = -200829
+
+const DAQmxErrorWriteToTEDSNotSupportedOnRT = -200828
+
+const DAQmxErrorVirtualTEDSDataFileError = -200827
+
+const DAQmxErrorTEDSSensorDataError = -200826
+
+const DAQmxErrorDataSizeMoreThanSizeOfEEPROMOnTEDS = -200825
+
+const DAQmxErrorPROMOnTEDSContainsBasicTEDSData = -200824
+
+const DAQmxErrorPROMOnTEDSAlreadyWritten = -200823
+
+const DAQmxErrorTEDSDoesNotContainPROM = -200822
+
+const DAQmxErrorHWTimedSinglePointNotSupportedAI = -200821
+
+const DAQmxErrorHWTimedSinglePointOddNumChansInAITask = -200820
+
+const DAQmxErrorCantUseOnlyOnBoardMemWithProgrammedIO = -200819
+
+const DAQmxErrorSwitchDevShutDownDueToHighTemp = -200818
+
+const DAQmxErrorExcitationNotSupportedWhenTermCfgDiff = -200817
+
+const DAQmxErrorTEDSMinElecValGEMaxElecVal = -200816
+
+const DAQmxErrorTEDSMinPhysValGEMaxPhysVal = -200815
+
+const DAQmxErrorCIOnboardClockNotSupportedAsInputTerm = -200814
+
+const DAQmxErrorInvalidSampModeForPositionMeas = -200813
+
+const DAQmxErrorTrigWhenAOHWTimedSinglePtSampMode = -200812
+
+const DAQmxErrorDAQmxCantUseStringDueToUnknownChar = -200811
+
+const DAQmxErrorDAQmxCantRetrieveStringDueToUnknownChar = -200810
+
+const DAQmxErrorClearTEDSNotSupportedOnRT = -200809
+
+const DAQmxErrorCfgTEDSNotSupportedOnRT = -200808
+
+const DAQmxErrorProgFilterClkCfgdToDifferentMinPulseWidthBySameTask1PerDev = -200807
+
+const DAQmxErrorProgFilterClkCfgdToDifferentMinPulseWidthByAnotherTask1PerDev = -200806
+
+const DAQmxErrorNoLastExtCalDateTimeLastExtCalNotDAQmx = -200804
+
+const DAQmxErrorCannotWriteNotStartedAutoStartFalseNotOnDemandHWTimedSglPt = -200803
+
+const DAQmxErrorCannotWriteNotStartedAutoStartFalseNotOnDemandBufSizeZero = -200802
+
+const DAQmxErrorCOInvalidTimingSrcDueToSignal = -200801
+
+const DAQmxErrorCIInvalidTimingSrcForSampClkDueToSampTimingType = -200800
+
+const DAQmxErrorCIInvalidTimingSrcForEventCntDueToSampMode = -200799
+
+const DAQmxErrorNoChangeDetectOnNonInputDigLineForDev = -200798
+
+const DAQmxErrorEmptyStringTermNameNotSupported = -200797
+
+const DAQmxErrorMemMapEnabledForHWTimedNonBufferedAO = -200796
+
+const DAQmxErrorDevOnboardMemOverflowDuringHWTimedNonBufferedGen = -200795
+
+const DAQmxErrorCODAQmxWriteMultipleChans = -200794
+
+const DAQmxErrorCantMaintainExistingValueAOSync = -200793
+
+const DAQmxErrorMStudioMultiplePhysChansNotSupported = -200792
+
+const DAQmxErrorCantConfigureTEDSForChan = -200791
+
+const DAQmxErrorWriteDataTypeTooSmall = -200790
+
+const DAQmxErrorReadDataTypeTooSmall = -200789
+
+const DAQmxErrorMeasuredBridgeOffsetTooHigh = -200788
+
+const DAQmxErrorStartTrigConflictWithCOHWTimedSinglePt = -200787
+
+const DAQmxErrorSampClkRateExtSampClkTimebaseRateMismatch = -200786
+
+const DAQmxErrorInvalidTimingSrcDueToSampTimingType = -200785
+
+const DAQmxErrorVirtualTEDSFileNotFound = -200784
+
+const DAQmxErrorMStudioNoForwardPolyScaleCoeffs = -200783
+
+const DAQmxErrorMStudioNoReversePolyScaleCoeffs = -200782
+
+const DAQmxErrorMStudioNoPolyScaleCoeffsUseCalc = -200781
+
+const DAQmxErrorMStudioNoForwardPolyScaleCoeffsUseCalc = -200780
+
+const DAQmxErrorMStudioNoReversePolyScaleCoeffsUseCalc = -200779
+
+const DAQmxErrorCOSampModeSampTimingTypeSampClkConflict = -200778
+
+const DAQmxErrorDevCannotProduceMinPulseWidth = -200777
+
+const DAQmxErrorCannotProduceMinPulseWidthGivenPropertyValues = -200776
+
+const DAQmxErrorTermCfgdToDifferentMinPulseWidthByAnotherTask = -200775
+
+const DAQmxErrorTermCfgdToDifferentMinPulseWidthByAnotherProperty = -200774
+
+const DAQmxErrorDigSyncNotAvailableOnTerm = -200773
+
+const DAQmxErrorDigFilterNotAvailableOnTerm = -200772
+
+const DAQmxErrorDigFilterEnabledMinPulseWidthNotCfg = -200771
+
+const DAQmxErrorDigFilterAndSyncBothEnabled = -200770
+
+const DAQmxErrorHWTimedSinglePointAOAndDataXferNotProgIO = -200769
+
+const DAQmxErrorNonBufferedAOAndDataXferNotProgIO = -200768
+
+const DAQmxErrorProgIODataXferForBufferedAO = -200767
+
+const DAQmxErrorTEDSLegacyTemplateIDInvalidOrUnsupported = -200766
+
+const DAQmxErrorTEDSMappingMethodInvalidOrUnsupported = -200765
+
+const DAQmxErrorTEDSLinearMappingSlopeZero = -200764
+
+const DAQmxErrorAIInputBufferSizeNotMultOfXferSize = -200763
+
+const DAQmxErrorNoSyncPulseExtSampClkTimebase = -200762
+
+const DAQmxErrorNoSyncPulseAnotherTaskRunning = -200761
+
+const DAQmxErrorAOMinMaxNotInGainRange = -200760
+
+const DAQmxErrorAOMinMaxNotInDACRange = -200759
+
+const DAQmxErrorDevOnlySupportsSampClkTimingAO = -200758
+
+const DAQmxErrorDevOnlySupportsSampClkTimingAI = -200757
+
+const DAQmxErrorTEDSIncompatibleSensorAndMeasType = -200756
+
+const DAQmxErrorTEDSMultipleCalTemplatesNotSupported = -200755
+
+const DAQmxErrorTEDSTemplateParametersNotSupported = -200754
+
+const DAQmxErrorParsingTEDSData = -200753
+
+const DAQmxErrorMultipleActivePhysChansNotSupported = -200752
+
+const DAQmxErrorNoChansSpecdForChangeDetect = -200751
+
+const DAQmxErrorInvalidCalVoltageForGivenGain = -200750
+
+const DAQmxErrorInvalidCalGain = -200749
+
+const DAQmxErrorMultipleWritesBetweenSampClks = -200748
+
+const DAQmxErrorInvalidAcqTypeForFREQOUT = -200747
+
+const DAQmxErrorSuitableTimebaseNotFoundTimeCombo2 = -200746
+
+const DAQmxErrorSuitableTimebaseNotFoundFrequencyCombo2 = -200745
+
+const DAQmxErrorRefClkRateRefClkSrcMismatch = -200744
+
+const DAQmxErrorNoTEDSTerminalBlock = -200743
+
+const DAQmxErrorCorruptedTEDSMemory = -200742
+
+const DAQmxErrorTEDSNotSupported = -200741
+
+const DAQmxErrorTimingSrcTaskStartedBeforeTimedLoop = -200740
+
+const DAQmxErrorPropertyNotSupportedForTimingSrc = -200739
+
+const DAQmxErrorTimingSrcDoesNotExist = -200738
+
+const DAQmxErrorInputBufferSizeNotEqualSampsPerChanForFiniteSampMode = -200737
+
+const DAQmxErrorFREQOUTCannotProduceDesiredFrequency2 = -200736
+
+const DAQmxErrorExtRefClkRateNotSpecified = -200735
+
+const DAQmxErrorDeviceDoesNotSupportDMADataXferForNonBufferedAcq = -200734
+
+const DAQmxErrorDigFilterMinPulseWidthSetWhenTristateIsFalse = -200733
+
+const DAQmxErrorDigFilterEnableSetWhenTristateIsFalse = -200732
+
+const DAQmxErrorNoHWTimingWithOnDemand = -200731
+
+const DAQmxErrorCannotDetectChangesWhenTristateIsFalse = -200730
+
+const DAQmxErrorCannotHandshakeWhenTristateIsFalse = -200729
+
+const DAQmxErrorLinesUsedForStaticInputNotForHandshakingControl = -200728
+
+const DAQmxErrorLinesUsedForHandshakingControlNotForStaticInput = -200727
+
+const DAQmxErrorLinesUsedForStaticInputNotForHandshakingInput = -200726
+
+const DAQmxErrorLinesUsedForHandshakingInputNotForStaticInput = -200725
+
+const DAQmxErrorDifferentDITristateValsForChansInTask = -200724
+
+const DAQmxErrorTimebaseCalFreqVarianceTooLarge = -200723
+
+const DAQmxErrorTimebaseCalFailedToConverge = -200722
+
+const DAQmxErrorInadequateResolutionForTimebaseCal = -200721
+
+const DAQmxErrorInvalidAOGainCalConst = -200720
+
+const DAQmxErrorInvalidAOOffsetCalConst = -200719
+
+const DAQmxErrorInvalidAIGainCalConst = -200718
+
+const DAQmxErrorInvalidAIOffsetCalConst = -200717
+
+const DAQmxErrorDigOutputOverrun = -200716
+
+const DAQmxErrorDigInputOverrun = -200715
+
+const DAQmxErrorAcqStoppedDriverCantXferDataFastEnough = -200714
+
+const DAQmxErrorChansCantAppearInSameTask = -200713
+
+const DAQmxErrorInputCfgFailedBecauseWatchdogExpired = -200712
+
+const DAQmxErrorAnalogTrigChanNotExternal = -200711
+
+const DAQmxErrorTooManyChansForInternalAIInputSrc = -200710
+
+const DAQmxErrorTEDSSensorNotDetected = -200709
+
+const DAQmxErrorPrptyGetSpecdActiveItemFailedDueToDifftValues = -200708
+
+const DAQmxErrorRoutingDestTermPXIClk10InNotInSlot2 = -200706
+
+const DAQmxErrorRoutingDestTermPXIStarXNotInSlot2 = -200705
+
+const DAQmxErrorRoutingSrcTermPXIStarXNotInSlot2 = -200704
+
+const DAQmxErrorRoutingSrcTermPXIStarInSlot16AndAbove = -200703
+
+const DAQmxErrorRoutingDestTermPXIStarInSlot16AndAbove = -200702
+
+const DAQmxErrorRoutingDestTermPXIStarInSlot2 = -200701
+
+const DAQmxErrorRoutingSrcTermPXIStarInSlot2 = -200700
+
+const DAQmxErrorRoutingDestTermPXIChassisNotIdentified = -200699
+
+const DAQmxErrorRoutingSrcTermPXIChassisNotIdentified = -200698
+
+const DAQmxErrorFailedToAcquireCalData = -200697
+
+const DAQmxErrorBridgeOffsetNullingCalNotSupported = -200696
+
+const DAQmxErrorAIMaxNotSpecified = -200695
+
+const DAQmxErrorAIMinNotSpecified = -200694
+
+const DAQmxErrorOddTotalBufferSizeToWrite = -200693
+
+const DAQmxErrorOddTotalNumSampsToWrite = -200692
+
+const DAQmxErrorBufferWithWaitMode = -200691
+
+const DAQmxErrorBufferWithHWTimedSinglePointSampMode = -200690
+
+const DAQmxErrorCOWritePulseLowTicksNotSupported = -200689
+
+const DAQmxErrorCOWritePulseHighTicksNotSupported = -200688
+
+const DAQmxErrorCOWritePulseLowTimeOutOfRange = -200687
+
+const DAQmxErrorCOWritePulseHighTimeOutOfRange = -200686
+
+const DAQmxErrorCOWriteFreqOutOfRange = -200685
+
+const DAQmxErrorCOWriteDutyCycleOutOfRange = -200684
+
+const DAQmxErrorInvalidInstallation = -200683
+
+const DAQmxErrorRefTrigMasterSessionUnavailable = -200682
+
+const DAQmxErrorRouteFailedBecauseWatchdogExpired = -200681
+
+const DAQmxErrorDeviceShutDownDueToHighTemp = -200680
+
+const DAQmxErrorNoMemMapWhenHWTimedSinglePoint = -200679
+
+const DAQmxErrorWriteFailedBecauseWatchdogExpired = -200678
+
+const DAQmxErrorDifftInternalAIInputSrcs = -200677
+
+const DAQmxErrorDifftAIInputSrcInOneChanGroup = -200676
+
+const DAQmxErrorInternalAIInputSrcInMultChanGroups = -200675
+
+const DAQmxErrorSwitchOpFailedDueToPrevError = -200674
+
+const DAQmxErrorWroteMultiSampsUsingSingleSampWrite = -200673
+
+const DAQmxErrorMismatchedInputArraySizes = -200672
+
+const DAQmxErrorCantExceedRelayDriveLimit = -200671
+
+const DAQmxErrorDACRngLowNotEqualToMinusRefVal = -200670
+
+const DAQmxErrorCantAllowConnectDACToGnd = -200669
+
+const DAQmxErrorWatchdogTimeoutOutOfRangeAndNotSpecialVal = -200668
+
+const DAQmxErrorNoWatchdogOutputOnPortReservedForInput = -200667
+
+const DAQmxErrorNoInputOnPortCfgdForWatchdogOutput = -200666
+
+const DAQmxErrorWatchdogExpirationStateNotEqualForLinesInPort = -200665
+
+const DAQmxErrorCannotPerformOpWhenTaskNotReserved = -200664
+
+const DAQmxErrorPowerupStateNotSupported = -200663
+
+const DAQmxErrorWatchdogTimerNotSupported = -200662
+
+const DAQmxErrorOpNotSupportedWhenRefClkSrcNone = -200661
+
+const DAQmxErrorSampClkRateUnavailable = -200660
+
+const DAQmxErrorPrptyGetSpecdSingleActiveChanFailedDueToDifftVals = -200659
+
+const DAQmxErrorPrptyGetImpliedActiveChanFailedDueToDifftVals = -200658
+
+const DAQmxErrorPrptyGetSpecdActiveChanFailedDueToDifftVals = -200657
+
+const DAQmxErrorNoRegenWhenUsingBrdMem = -200656
+
+const DAQmxErrorNonbufferedReadMoreThanSampsPerChan = -200655
+
+const DAQmxErrorWatchdogExpirationTristateNotSpecdForEntirePort = -200654
+
+const DAQmxErrorPowerupTristateNotSpecdForEntirePort = -200653
+
+const DAQmxErrorPowerupStateNotSpecdForEntirePort = -200652
+
+const DAQmxErrorCantSetWatchdogExpirationOnDigInChan = -200651
+
+const DAQmxErrorCantSetPowerupStateOnDigInChan = -200650
+
+const DAQmxErrorPhysChanNotInTask = -200649
+
+const DAQmxErrorPhysChanDevNotInTask = -200648
+
+const DAQmxErrorDigInputNotSupported = -200647
+
+const DAQmxErrorDigFilterIntervalNotEqualForLines = -200646
+
+const DAQmxErrorDigFilterIntervalAlreadyCfgd = -200645
+
+const DAQmxErrorCantResetExpiredWatchdog = -200644
+
+const DAQmxErrorActiveChanTooManyLinesSpecdWhenGettingPrpty = -200643
+
+const DAQmxErrorActiveChanNotSpecdWhenGetting1LinePrpty = -200642
+
+const DAQmxErrorDigPrptyCannotBeSetPerLine = -200641
+
+const DAQmxErrorSendAdvCmpltAfterWaitForTrigInScanlist = -200640
+
+const DAQmxErrorDisconnectionRequiredInScanlist = -200639
+
+const DAQmxErrorTwoWaitForTrigsAfterConnectionInScanlist = -200638
+
+const DAQmxErrorActionSeparatorRequiredAfterBreakingConnectionInScanlist = -200637
+
+const DAQmxErrorConnectionInScanlistMustWaitForTrig = -200636
+
+const DAQmxErrorActionNotSupportedTaskNotWatchdog = -200635
+
+const DAQmxErrorWfmNameSameAsScriptName = -200634
+
+const DAQmxErrorScriptNameSameAsWfmName = -200633
+
+const DAQmxErrorDSFStopClock = -200632
+
+const DAQmxErrorDSFReadyForStartClock = -200631
+
+const DAQmxErrorWriteOffsetNotMultOfIncr = -200630
+
+const DAQmxErrorDifferentPrptyValsNotSupportedOnDev = -200629
+
+const DAQmxErrorRefAndPauseTrigConfigured = -200628
+
+const DAQmxErrorFailedToEnableHighSpeedInputClock = -200627
+
+const DAQmxErrorEmptyPhysChanInPowerUpStatesArray = -200626
+
+const DAQmxErrorActivePhysChanTooManyLinesSpecdWhenGettingPrpty = -200625
+
+const DAQmxErrorActivePhysChanNotSpecdWhenGetting1LinePrpty = -200624
+
+const DAQmxErrorPXIDevTempCausedShutDown = -200623
+
+const DAQmxErrorInvalidNumSampsToWrite = -200622
+
+const DAQmxErrorOutputFIFOUnderflow2 = -200621
+
+const DAQmxErrorRepeatedAIPhysicalChan = -200620
+
+const DAQmxErrorMultScanOpsInOneChassis = -200619
+
+const DAQmxErrorInvalidAIChanOrder = -200618
+
+const DAQmxErrorReversePowerProtectionActivated = -200617
+
+const DAQmxErrorInvalidAsynOpHandle = -200616
+
+const DAQmxErrorFailedToEnableHighSpeedOutput = -200615
+
+const DAQmxErrorCannotReadPastEndOfRecord = -200614
+
+const DAQmxErrorAcqStoppedToPreventInputBufferOverwriteOneDataXferMech = -200613
+
+const DAQmxErrorZeroBasedChanIndexInvalid = -200612
+
+const DAQmxErrorNoChansOfGivenTypeInTask = -200611
+
+const DAQmxErrorSampClkSrcInvalidForOutputValidForInput = -200610
+
+const DAQmxErrorOutputBufSizeTooSmallToStartGen = -200609
+
+const DAQmxErrorInputBufSizeTooSmallToStartAcq = -200608
+
+const DAQmxErrorExportTwoSignalsOnSameTerminal = -200607
+
+const DAQmxErrorChanIndexInvalid = -200606
+
+const DAQmxErrorRangeSyntaxNumberTooBig = -200605
+
+const DAQmxErrorNULLPtr = -200604
+
+const DAQmxErrorScaledMinEqualMax = -200603
+
+const DAQmxErrorPreScaledMinEqualMax = -200602
+
+const DAQmxErrorPropertyNotSupportedForScaleType = -200601
+
+const DAQmxErrorChannelNameGenerationNumberTooBig = -200600
+
+const DAQmxErrorRepeatedNumberInScaledValues = -200599
+
+const DAQmxErrorRepeatedNumberInPreScaledValues = -200598
+
+const DAQmxErrorLinesAlreadyReservedForOutput = -200597
+
+const DAQmxErrorSwitchOperationChansSpanMultipleDevsInList = -200596
+
+const DAQmxErrorInvalidIDInListAtBeginningOfSwitchOperation = -200595
+
+const DAQmxErrorMStudioInvalidPolyDirection = -200594
+
+const DAQmxErrorMStudioPropertyGetWhileTaskNotVerified = -200593
+
+const DAQmxErrorRangeWithTooManyObjects = -200592
+
+const DAQmxErrorCppDotNetAPINegativeBufferSize = -200591
+
+const DAQmxErrorCppCantRemoveInvalidEventHandler = -200590
+
+const DAQmxErrorCppCantRemoveEventHandlerTwice = -200589
+
+const DAQmxErrorCppCantRemoveOtherObjectsEventHandler = -200588
+
+const DAQmxErrorDigLinesReservedOrUnavailable = -200587
+
+const DAQmxErrorDSFFailedToResetStream = -200586
+
+const DAQmxErrorDSFReadyForOutputNotAsserted = -200585
+
+const DAQmxErrorSampToWritePerChanNotMultipleOfIncr = -200584
+
+const DAQmxErrorAOPropertiesCauseVoltageBelowMin = -200583
+
+const DAQmxErrorAOPropertiesCauseVoltageOverMax = -200582
+
+const DAQmxErrorPropertyNotSupportedWhenRefClkSrcNone = -200581
+
+const DAQmxErrorAIMaxTooSmall = -200580
+
+const DAQmxErrorAIMaxTooLarge = -200579
+
+const DAQmxErrorAIMinTooSmall = -200578
+
+const DAQmxErrorAIMinTooLarge = -200577
+
+const DAQmxErrorBuiltInCJCSrcNotSupported = -200576
+
+const DAQmxErrorTooManyPostTrigSampsPerChan = -200575
+
+const DAQmxErrorTrigLineNotFoundSingleDevRoute = -200574
+
+const DAQmxErrorDifferentInternalAIInputSources = -200573
+
+const DAQmxErrorDifferentAIInputSrcInOneChanGroup = -200572
+
+const DAQmxErrorInternalAIInputSrcInMultipleChanGroups = -200571
+
+const DAQmxErrorCAPIChanIndexInvalid = -200570
+
+const DAQmxErrorCollectionDoesNotMatchChanType = -200569
+
+const DAQmxErrorOutputCantStartChangedRegenerationMode = -200568
+
+const DAQmxErrorOutputCantStartChangedBufferSize = -200567
+
+const DAQmxErrorChanSizeTooBigForU32PortWrite = -200566
+
+const DAQmxErrorChanSizeTooBigForU8PortWrite = -200565
+
+const DAQmxErrorChanSizeTooBigForU32PortRead = -200564
+
+const DAQmxErrorChanSizeTooBigForU8PortRead = -200563
+
+const DAQmxErrorInvalidDigDataWrite = -200562
+
+const DAQmxErrorInvalidAODataWrite = -200561
+
+const DAQmxErrorWaitUntilDoneDoesNotIndicateDone = -200560
+
+const DAQmxErrorMultiChanTypesInTask = -200559
+
+const DAQmxErrorMultiDevsInTask = -200558
+
+const DAQmxErrorCannotSetPropertyWhenTaskRunning = -200557
+
+const DAQmxErrorCannotGetPropertyWhenTaskNotCommittedOrRunning = -200556
+
+const DAQmxErrorLeadingUnderscoreInString = -200555
+
+const DAQmxErrorTrailingSpaceInString = -200554
+
+const DAQmxErrorLeadingSpaceInString = -200553
+
+const DAQmxErrorInvalidCharInString = -200552
+
+const DAQmxErrorDLLBecameUnlocked = -200551
+
+const DAQmxErrorDLLLock = -200550
+
+const DAQmxErrorSelfCalConstsInvalid = -200549
+
+const DAQmxErrorInvalidTrigCouplingExceptForExtTrigChan = -200548
+
+const DAQmxErrorWriteFailsBufferSizeAutoConfigured = -200547
+
+const DAQmxErrorExtCalAdjustExtRefVoltageFailed = -200546
+
+const DAQmxErrorSelfCalFailedExtNoiseOrRefVoltageOutOfCal = -200545
+
+const DAQmxErrorExtCalTemperatureNotDAQmx = -200544
+
+const DAQmxErrorExtCalDateTimeNotDAQmx = -200543
+
+const DAQmxErrorSelfCalTemperatureNotDAQmx = -200542
+
+const DAQmxErrorSelfCalDateTimeNotDAQmx = -200541
+
+const DAQmxErrorDACRefValNotSet = -200540
+
+const DAQmxErrorAnalogMultiSampWriteNotSupported = -200539
+
+const DAQmxErrorInvalidActionInControlTask = -200538
+
+const DAQmxErrorPolyCoeffsInconsistent = -200537
+
+const DAQmxErrorSensorValTooLow = -200536
+
+const DAQmxErrorSensorValTooHigh = -200535
+
+const DAQmxErrorWaveformNameTooLong = -200534
+
+const DAQmxErrorIdentifierTooLongInScript = -200533
+
+const DAQmxErrorUnexpectedIDFollowingSwitchChanName = -200532
+
+const DAQmxErrorRelayNameNotSpecifiedInList = -200531
+
+const DAQmxErrorUnexpectedIDFollowingRelayNameInList = -200530
+
+const DAQmxErrorUnexpectedIDFollowingSwitchOpInList = -200529
+
+const DAQmxErrorInvalidLineGrouping = -200528
+
+const DAQmxErrorCtrMinMax = -200527
+
+const DAQmxErrorWriteChanTypeMismatch = -200526
+
+const DAQmxErrorReadChanTypeMismatch = -200525
+
+const DAQmxErrorWriteNumChansMismatch = -200524
+
+const DAQmxErrorOneChanReadForMultiChanTask = -200523
+
+const DAQmxErrorCannotSelfCalDuringExtCal = -200522
+
+const DAQmxErrorMeasCalAdjustOscillatorPhaseDAC = -200521
+
+const DAQmxErrorInvalidCalConstCalADCAdjustment = -200520
+
+const DAQmxErrorInvalidCalConstOscillatorFreqDACValue = -200519
+
+const DAQmxErrorInvalidCalConstOscillatorPhaseDACValue = -200518
+
+const DAQmxErrorInvalidCalConstOffsetDACValue = -200517
+
+const DAQmxErrorInvalidCalConstGainDACValue = -200516
+
+const DAQmxErrorInvalidNumCalADCReadsToAverage = -200515
+
+const DAQmxErrorInvalidCfgCalAdjustDirectPathOutputImpedance = -200514
+
+const DAQmxErrorInvalidCfgCalAdjustMainPathOutputImpedance = -200513
+
+const DAQmxErrorInvalidCfgCalAdjustMainPathPostAmpGainAndOffset = -200512
+
+const DAQmxErrorInvalidCfgCalAdjustMainPathPreAmpGain = -200511
+
+const DAQmxErrorInvalidCfgCalAdjustMainPreAmpOffset = -200510
+
+const DAQmxErrorMeasCalAdjustCalADC = -200509
+
+const DAQmxErrorMeasCalAdjustOscillatorFrequency = -200508
+
+const DAQmxErrorMeasCalAdjustDirectPathOutputImpedance = -200507
+
+const DAQmxErrorMeasCalAdjustMainPathOutputImpedance = -200506
+
+const DAQmxErrorMeasCalAdjustDirectPathGain = -200505
+
+const DAQmxErrorMeasCalAdjustMainPathPostAmpGainAndOffset = -200504
+
+const DAQmxErrorMeasCalAdjustMainPathPreAmpGain = -200503
+
+const DAQmxErrorMeasCalAdjustMainPathPreAmpOffset = -200502
+
+const DAQmxErrorInvalidDateTimeInEEPROM = -200501
+
+const DAQmxErrorUnableToLocateErrorResources = -200500
+
+const DAQmxErrorDotNetAPINotUnsigned32BitNumber = -200499
+
+const DAQmxErrorInvalidRangeOfObjectsSyntaxInString = -200498
+
+const DAQmxErrorAttemptToEnableLineNotPreviouslyDisabled = -200497
+
+const DAQmxErrorInvalidCharInPattern = -200496
+
+const DAQmxErrorIntermediateBufferFull = -200495
+
+const DAQmxErrorLoadTaskFailsBecauseNoTimingOnDev = -200494
+
+const DAQmxErrorCAPIReservedParamNotNULLNorEmpty = -200493
+
+const DAQmxErrorCAPIReservedParamNotNULL = -200492
+
+const DAQmxErrorCAPIReservedParamNotZero = -200491
+
+const DAQmxErrorSampleValueOutOfRange = -200490
+
+const DAQmxErrorChanAlreadyInTask = -200489
+
+const DAQmxErrorVirtualChanDoesNotExist = -200488
+
+const DAQmxErrorChanNotInTask = -200486
+
+const DAQmxErrorTaskNotInDataNeighborhood = -200485
+
+const DAQmxErrorCantSaveTaskWithoutReplace = -200484
+
+const DAQmxErrorCantSaveChanWithoutReplace = -200483
+
+const DAQmxErrorDevNotInTask = -200482
+
+const DAQmxErrorDevAlreadyInTask = -200481
+
+const DAQmxErrorCanNotPerformOpWhileTaskRunning = -200479
+
+const DAQmxErrorCanNotPerformOpWhenNoChansInTask = -200478
+
+const DAQmxErrorCanNotPerformOpWhenNoDevInTask = -200477
+
+const DAQmxErrorCannotPerformOpWhenTaskNotRunning = -200475
+
+const DAQmxErrorOperationTimedOut = -200474
+
+const DAQmxErrorCannotReadWhenAutoStartFalseAndTaskNotRunningOrCommitted = -200473
+
+const DAQmxErrorCannotWriteWhenAutoStartFalseAndTaskNotRunningOrCommitted = -200472
+
+const DAQmxErrorTaskVersionNew = -200470
+
+const DAQmxErrorChanVersionNew = -200469
+
+const DAQmxErrorEmptyString = -200467
+
+const DAQmxErrorChannelSizeTooBigForPortReadType = -200466
+
+const DAQmxErrorChannelSizeTooBigForPortWriteType = -200465
+
+const DAQmxErrorExpectedNumberOfChannelsVerificationFailed = -200464
+
+const DAQmxErrorNumLinesMismatchInReadOrWrite = -200463
+
+const DAQmxErrorOutputBufferEmpty = -200462
+
+const DAQmxErrorInvalidChanName = -200461
+
+const DAQmxErrorReadNoInputChansInTask = -200460
+
+const DAQmxErrorWriteNoOutputChansInTask = -200459
+
+const DAQmxErrorPropertyNotSupportedNotInputTask = -200457
+
+const DAQmxErrorPropertyNotSupportedNotOutputTask = -200456
+
+const DAQmxErrorGetPropertyNotInputBufferedTask = -200455
+
+const DAQmxErrorGetPropertyNotOutputBufferedTask = -200454
+
+const DAQmxErrorInvalidTimeoutVal = -200453
+
+const DAQmxErrorAttributeNotSupportedInTaskContext = -200452
+
+const DAQmxErrorAttributeNotQueryableUnlessTaskIsCommitted = -200451
+
+const DAQmxErrorAttributeNotSettableWhenTaskIsRunning = -200450
+
+const DAQmxErrorDACRngLowNotMinusRefValNorZero = -200449
+
+const DAQmxErrorDACRngHighNotEqualRefVal = -200448
+
+const DAQmxErrorUnitsNotFromCustomScale = -200447
+
+const DAQmxErrorInvalidVoltageReadingDuringExtCal = -200446
+
+const DAQmxErrorCalFunctionNotSupported = -200445
+
+const DAQmxErrorInvalidPhysicalChanForCal = -200444
+
+const DAQmxErrorExtCalNotComplete = -200443
+
+const DAQmxErrorCantSyncToExtStimulusFreqDuringCal = -200442
+
+const DAQmxErrorUnableToDetectExtStimulusFreqDuringCal = -200441
+
+const DAQmxErrorInvalidCloseAction = -200440
+
+const DAQmxErrorExtCalFunctionOutsideExtCalSession = -200439
+
+const DAQmxErrorInvalidCalArea = -200438
+
+const DAQmxErrorExtCalConstsInvalid = -200437
+
+const DAQmxErrorStartTrigDelayWithExtSampClk = -200436
+
+const DAQmxErrorDelayFromSampClkWithExtConv = -200435
+
+const DAQmxErrorFewerThan2PreScaledVals = -200434
+
+const DAQmxErrorFewerThan2ScaledValues = -200433
+
+const DAQmxErrorPhysChanOutputType = -200432
+
+const DAQmxErrorPhysChanMeasType = -200431
+
+const DAQmxErrorInvalidPhysChanType = -200430
+
+const DAQmxErrorLabVIEWEmptyTaskOrChans = -200429
+
+const DAQmxErrorLabVIEWInvalidTaskOrChans = -200428
+
+const DAQmxErrorInvalidRefClkRate = -200427
+
+const DAQmxErrorInvalidExtTrigImpedance = -200426
+
+const DAQmxErrorHystTrigLevelAIMax = -200425
+
+const DAQmxErrorLineNumIncompatibleWithVideoSignalFormat = -200424
+
+const DAQmxErrorTrigWindowAIMinAIMaxCombo = -200423
+
+const DAQmxErrorTrigAIMinAIMax = -200422
+
+const DAQmxErrorHystTrigLevelAIMin = -200421
+
+const DAQmxErrorInvalidSampRateConsiderRIS = -200420
+
+const DAQmxErrorInvalidReadPosDuringRIS = -200419
+
+const DAQmxErrorImmedTrigDuringRISMode = -200418
+
+const DAQmxErrorTDCNotEnabledDuringRISMode = -200417
+
+const DAQmxErrorMultiRecWithRIS = -200416
+
+const DAQmxErrorInvalidRefClkSrc = -200415
+
+const DAQmxErrorInvalidSampClkSrc = -200414
+
+const DAQmxErrorInsufficientOnBoardMemForNumRecsAndSamps = -200413
+
+const DAQmxErrorInvalidAIAttenuation = -200412
+
+const DAQmxErrorACCouplingNotAllowedWith50OhmImpedance = -200411
+
+const DAQmxErrorInvalidRecordNum = -200410
+
+const DAQmxErrorZeroSlopeLinearScale = -200409
+
+const DAQmxErrorZeroReversePolyScaleCoeffs = -200408
+
+const DAQmxErrorZeroForwardPolyScaleCoeffs = -200407
+
+const DAQmxErrorNoReversePolyScaleCoeffs = -200406
+
+const DAQmxErrorNoForwardPolyScaleCoeffs = -200405
+
+const DAQmxErrorNoPolyScaleCoeffs = -200404
+
+const DAQmxErrorReversePolyOrderLessThanNumPtsToCompute = -200403
+
+const DAQmxErrorReversePolyOrderNotPositive = -200402
+
+const DAQmxErrorNumPtsToComputeNotPositive = -200401
+
+const DAQmxErrorWaveformLengthNotMultipleOfIncr = -200400
+
+const DAQmxErrorCAPINoExtendedErrorInfoAvailable = -200399
+
+const DAQmxErrorCVIFunctionNotFoundInDAQmxDLL = -200398
+
+const DAQmxErrorCVIFailedToLoadDAQmxDLL = -200397
+
+const DAQmxErrorNoCommonTrigLineForImmedRoute = -200396
+
+const DAQmxErrorNoCommonTrigLineForTaskRoute = -200395
+
+const DAQmxErrorF64PrptyValNotUnsignedInt = -200394
+
+const DAQmxErrorRegisterNotWritable = -200393
+
+const DAQmxErrorInvalidOutputVoltageAtSampClkRate = -200392
+
+const DAQmxErrorStrobePhaseShiftDCMBecameUnlocked = -200391
+
+const DAQmxErrorDrivePhaseShiftDCMBecameUnlocked = -200390
+
+const DAQmxErrorClkOutPhaseShiftDCMBecameUnlocked = -200389
+
+const DAQmxErrorOutputBoardClkDCMBecameUnlocked = -200388
+
+const DAQmxErrorInputBoardClkDCMBecameUnlocked = -200387
+
+const DAQmxErrorInternalClkDCMBecameUnlocked = -200386
+
+const DAQmxErrorDCMLock = -200385
+
+const DAQmxErrorDataLineReservedForDynamicOutput = -200384
+
+const DAQmxErrorInvalidRefClkSrcGivenSampClkSrc = -200383
+
+const DAQmxErrorNoPatternMatcherAvailable = -200382
+
+const DAQmxErrorInvalidDelaySampRateBelowPhaseShiftDCMThresh = -200381
+
+const DAQmxErrorStrainGageCalibration = -200380
+
+const DAQmxErrorInvalidExtClockFreqAndDivCombo = -200379
+
+const DAQmxErrorCustomScaleDoesNotExist = -200378
+
+const DAQmxErrorOnlyFrontEndChanOpsDuringScan = -200377
+
+const DAQmxErrorInvalidOptionForDigitalPortChannel = -200376
+
+const DAQmxErrorUnsupportedSignalTypeExportSignal = -200375
+
+const DAQmxErrorInvalidSignalTypeExportSignal = -200374
+
+const DAQmxErrorUnsupportedTrigTypeSendsSWTrig = -200373
+
+const DAQmxErrorInvalidTrigTypeSendsSWTrig = -200372
+
+const DAQmxErrorRepeatedPhysicalChan = -200371
+
+const DAQmxErrorResourcesInUseForRouteInTask = -200370
+
+const DAQmxErrorResourcesInUseForRoute = -200369
+
+const DAQmxErrorRouteNotSupportedByHW = -200368
+
+const DAQmxErrorResourcesInUseForExportSignalPolarity = -200367
+
+const DAQmxErrorResourcesInUseForInversionInTask = -200366
+
+const DAQmxErrorResourcesInUseForInversion = -200365
+
+const DAQmxErrorExportSignalPolarityNotSupportedByHW = -200364
+
+const DAQmxErrorInversionNotSupportedByHW = -200363
+
+const DAQmxErrorOverloadedChansExistNotRead = -200362
+
+const DAQmxErrorInputFIFOOverflow2 = -200361
+
+const DAQmxErrorCJCChanNotSpecd = -200360
+
+const DAQmxErrorCtrExportSignalNotPossible = -200359
+
+const DAQmxErrorRefTrigWhenContinuous = -200358
+
+const DAQmxErrorIncompatibleSensorOutputAndDeviceInputRanges = -200357
+
+const DAQmxErrorCustomScaleNameUsed = -200356
+
+const DAQmxErrorPropertyValNotSupportedByHW = -200355
+
+const DAQmxErrorPropertyValNotValidTermName = -200354
+
+const DAQmxErrorResourcesInUseForProperty = -200353
+
+const DAQmxErrorCJCChanAlreadyUsed = -200352
+
+const DAQmxErrorForwardPolynomialCoefNotSpecd = -200351
+
+const DAQmxErrorTableScaleNumPreScaledAndScaledValsNotEqual = -200350
+
+const DAQmxErrorTableScalePreScaledValsNotSpecd = -200349
+
+const DAQmxErrorTableScaleScaledValsNotSpecd = -200348
+
+const DAQmxErrorIntermediateBufferSizeNotMultipleOfIncr = -200347
+
+const DAQmxErrorEventPulseWidthOutOfRange = -200346
+
+const DAQmxErrorEventDelayOutOfRange = -200345
+
+const DAQmxErrorSampPerChanNotMultipleOfIncr = -200344
+
+const DAQmxErrorCannotCalculateNumSampsTaskNotStarted = -200343
+
+const DAQmxErrorScriptNotInMem = -200342
+
+const DAQmxErrorOnboardMemTooSmall = -200341
+
+const DAQmxErrorReadAllAvailableDataWithoutBuffer = -200340
+
+const DAQmxErrorPulseActiveAtStart = -200339
+
+const DAQmxErrorCalTempNotSupported = -200338
+
+const DAQmxErrorDelayFromSampClkTooLong = -200337
+
+const DAQmxErrorDelayFromSampClkTooShort = -200336
+
+const DAQmxErrorAIConvRateTooHigh = -200335
+
+const DAQmxErrorDelayFromStartTrigTooLong = -200334
+
+const DAQmxErrorDelayFromStartTrigTooShort = -200333
+
+const DAQmxErrorSampRateTooHigh = -200332
+
+const DAQmxErrorSampRateTooLow = -200331
+
+const DAQmxErrorPFI0UsedForAnalogAndDigitalSrc = -200330
+
+const DAQmxErrorPrimingCfgFIFO = -200329
+
+const DAQmxErrorCannotOpenTopologyCfgFile = -200328
+
+const DAQmxErrorInvalidDTInsideWfmDataType = -200327
+
+const DAQmxErrorRouteSrcAndDestSame = -200326
+
+const DAQmxErrorReversePolynomialCoefNotSpecd = -200325
+
+const DAQmxErrorDevAbsentOrUnavailable = -200324
+
+const DAQmxErrorNoAdvTrigForMultiDevScan = -200323
+
+const DAQmxErrorInterruptsInsufficientDataXferMech = -200322
+
+const DAQmxErrorInvalidAttentuationBasedOnMinMax = -200321
+
+const DAQmxErrorCabledModuleCannotRouteSSH = -200320
+
+const DAQmxErrorCabledModuleCannotRouteConvClk = -200319
+
+const DAQmxErrorInvalidExcitValForScaling = -200318
+
+const DAQmxErrorNoDevMemForScript = -200317
+
+const DAQmxErrorScriptDataUnderflow = -200316
+
+const DAQmxErrorNoDevMemForWaveform = -200315
+
+const DAQmxErrorStreamDCMBecameUnlocked = -200314
+
+const DAQmxErrorStreamDCMLock = -200313
+
+const DAQmxErrorWaveformNotInMem = -200312
+
+const DAQmxErrorWaveformWriteOutOfBounds = -200311
+
+const DAQmxErrorWaveformPreviouslyAllocated = -200310
+
+const DAQmxErrorSampClkTbMasterTbDivNotAppropriateForSampTbSrc = -200309
+
+const DAQmxErrorSampTbRateSampTbSrcMismatch = -200308
+
+const DAQmxErrorMasterTbRateMasterTbSrcMismatch = -200307
+
+const DAQmxErrorSampsPerChanTooBig = -200306
+
+const DAQmxErrorFinitePulseTrainNotPossible = -200305
+
+const DAQmxErrorExtMasterTimebaseRateNotSpecified = -200304
+
+const DAQmxErrorExtSampClkSrcNotSpecified = -200303
+
+const DAQmxErrorInputSignalSlowerThanMeasTime = -200302
+
+const DAQmxErrorCannotUpdatePulseGenProperty = -200301
+
+const DAQmxErrorInvalidTimingType = -200300
+
+const DAQmxErrorPropertyUnavailWhenUsingOnboardMemory = -200297
+
+const DAQmxErrorCannotWriteAfterStartWithOnboardMemory = -200295
+
+const DAQmxErrorNotEnoughSampsWrittenForInitialXferRqstCondition = -200294
+
+const DAQmxErrorNoMoreSpace = -200293
+
+const DAQmxErrorSamplesCanNotYetBeWritten = -200292
+
+const DAQmxErrorGenStoppedToPreventIntermediateBufferRegenOfOldSamples = -200291
+
+const DAQmxErrorGenStoppedToPreventRegenOfOldSamples = -200290
+
+const DAQmxErrorSamplesNoLongerWriteable = -200289
+
+const DAQmxErrorSamplesWillNeverBeGenerated = -200288
+
+const DAQmxErrorNegativeWriteSampleNumber = -200287
+
+const DAQmxErrorNoAcqStarted = -200286
+
+const DAQmxErrorSamplesNotYetAvailable = -200284
+
+const DAQmxErrorAcqStoppedToPreventIntermediateBufferOverflow = -200283
+
+const DAQmxErrorNoRefTrigConfigured = -200282
+
+const DAQmxErrorCannotReadRelativeToRefTrigUntilDone = -200281
+
+const DAQmxErrorSamplesNoLongerAvailable = -200279
+
+const DAQmxErrorSamplesWillNeverBeAvailable = -200278
+
+const DAQmxErrorNegativeReadSampleNumber = -200277
+
+const DAQmxErrorExternalSampClkAndRefClkThruSameTerm = -200276
+
+const DAQmxErrorExtSampClkRateTooLowForClkIn = -200275
+
+const DAQmxErrorExtSampClkRateTooHighForBackplane = -200274
+
+const DAQmxErrorSampClkRateAndDivCombo = -200273
+
+const DAQmxErrorSampClkRateTooLowForDivDown = -200272
+
+const DAQmxErrorProductOfAOMinAndGainTooSmall = -200271
+
+const DAQmxErrorInterpolationRateNotPossible = -200270
+
+const DAQmxErrorOffsetTooLarge = -200269
+
+const DAQmxErrorOffsetTooSmall = -200268
+
+const DAQmxErrorProductOfAOMaxAndGainTooLarge = -200267
+
+const DAQmxErrorMinAndMaxNotSymmetric = -200266
+
+const DAQmxErrorInvalidAnalogTrigSrc = -200265
+
+const DAQmxErrorTooManyChansForAnalogRefTrig = -200264
+
+const DAQmxErrorTooManyChansForAnalogPauseTrig = -200263
+
+const DAQmxErrorTrigWhenOnDemandSampTiming = -200262
+
+const DAQmxErrorInconsistentAnalogTrigSettings = -200261
+
+const DAQmxErrorMemMapDataXferModeSampTimingCombo = -200260
+
+const DAQmxErrorInvalidJumperedAttr = -200259
+
+const DAQmxErrorInvalidGainBasedOnMinMax = -200258
+
+const DAQmxErrorInconsistentExcit = -200257
+
+const DAQmxErrorTopologyNotSupportedByCfgTermBlock = -200256
+
+const DAQmxErrorBuiltInTempSensorNotSupported = -200255
+
+const DAQmxErrorInvalidTerm = -200254
+
+const DAQmxErrorCannotTristateTerm = -200253
+
+const DAQmxErrorCannotTristateBusyTerm = -200252
+
+const DAQmxErrorNoDMAChansAvailable = -200251
+
+const DAQmxErrorInvalidWaveformLengthWithinLoopInScript = -200250
+
+const DAQmxErrorInvalidSubsetLengthWithinLoopInScript = -200249
+
+const DAQmxErrorMarkerPosInvalidForLoopInScript = -200248
+
+const DAQmxErrorIntegerExpectedInScript = -200247
+
+const DAQmxErrorPLLBecameUnlocked = -200246
+
+const DAQmxErrorPLLLock = -200245
+
+const DAQmxErrorDDCClkOutDCMBecameUnlocked = -200244
+
+const DAQmxErrorDDCClkOutDCMLock = -200243
+
+const DAQmxErrorClkDoublerDCMBecameUnlocked = -200242
+
+const DAQmxErrorClkDoublerDCMLock = -200241
+
+const DAQmxErrorSampClkDCMBecameUnlocked = -200240
+
+const DAQmxErrorSampClkDCMLock = -200239
+
+const DAQmxErrorSampClkTimebaseDCMBecameUnlocked = -200238
+
+const DAQmxErrorSampClkTimebaseDCMLock = -200237
+
+const DAQmxErrorAttrCannotBeReset = -200236
+
+const DAQmxErrorExplanationNotFound = -200235
+
+const DAQmxErrorWriteBufferTooSmall = -200234
+
+const DAQmxErrorSpecifiedAttrNotValid = -200233
+
+const DAQmxErrorAttrCannotBeRead = -200232
+
+const DAQmxErrorAttrCannotBeSet = -200231
+
+const DAQmxErrorNULLPtrForC_Api = -200230
+
+const DAQmxErrorReadBufferTooSmall = -200229
+
+const DAQmxErrorBufferTooSmallForString = -200228
+
+const DAQmxErrorNoAvailTrigLinesOnDevice = -200227
+
+const DAQmxErrorTrigBusLineNotAvail = -200226
+
+const DAQmxErrorCouldNotReserveRequestedTrigLine = -200225
+
+const DAQmxErrorTrigLineNotFound = -200224
+
+const DAQmxErrorSCXI1126ThreshHystCombination = -200223
+
+const DAQmxErrorAcqStoppedToPreventInputBufferOverwrite = -200222
+
+const DAQmxErrorTimeoutExceeded = -200221
+
+const DAQmxErrorInvalidDeviceID = -200220
+
+const DAQmxErrorInvalidAOChanOrder = -200219
+
+const DAQmxErrorSampleTimingTypeAndDataXferMode = -200218
+
+const DAQmxErrorBufferWithOnDemandSampTiming = -200217
+
+const DAQmxErrorBufferAndDataXferMode = -200216
+
+const DAQmxErrorMemMapAndBuffer = -200215
+
+const DAQmxErrorNoAnalogTrigHW = -200214
+
+const DAQmxErrorTooManyPretrigPlusMinPostTrigSamps = -200213
+
+const DAQmxErrorInconsistentUnitsSpecified = -200212
+
+const DAQmxErrorMultipleRelaysForSingleRelayOp = -200211
+
+const DAQmxErrorMultipleDevIDsPerChassisSpecifiedInList = -200210
+
+const DAQmxErrorDuplicateDevIDInList = -200209
+
+const DAQmxErrorInvalidRangeStatementCharInList = -200208
+
+const DAQmxErrorInvalidDeviceIDInList = -200207
+
+const DAQmxErrorTriggerPolarityConflict = -200206
+
+const DAQmxErrorCannotScanWithCurrentTopology = -200205
+
+const DAQmxErrorUnexpectedIdentifierInFullySpecifiedPathInList = -200204
+
+const DAQmxErrorSwitchCannotDriveMultipleTrigLines = -200203
+
+const DAQmxErrorInvalidRelayName = -200202
+
+const DAQmxErrorSwitchScanlistTooBig = -200201
+
+const DAQmxErrorSwitchChanInUse = -200200
+
+const DAQmxErrorSwitchNotResetBeforeScan = -200199
+
+const DAQmxErrorInvalidTopology = -200198
+
+const DAQmxErrorAttrNotSupported = -200197
+
+const DAQmxErrorUnexpectedEndOfActionsInList = -200196
+
+const DAQmxErrorPowerLimitExceeded = -200195
+
+const DAQmxErrorHWUnexpectedlyPoweredOffAndOn = -200194
+
+const DAQmxErrorSwitchOperationNotSupported = -200193
+
+const DAQmxErrorOnlyContinuousScanSupported = -200192
+
+const DAQmxErrorSwitchDifferentTopologyWhenScanning = -200191
+
+const DAQmxErrorDisconnectPathNotSameAsExistingPath = -200190
+
+const DAQmxErrorConnectionNotPermittedOnChanReservedForRouting = -200189
+
+const DAQmxErrorCannotConnectSrcChans = -200188
+
+const DAQmxErrorCannotConnectChannelToItself = -200187
+
+const DAQmxErrorChannelNotReservedForRouting = -200186
+
+const DAQmxErrorCannotConnectChansDirectly = -200185
+
+const DAQmxErrorChansAlreadyConnected = -200184
+
+const DAQmxErrorChanDuplicatedInPath = -200183
+
+const DAQmxErrorNoPathToDisconnect = -200182
+
+const DAQmxErrorInvalidSwitchChan = -200181
+
+const DAQmxErrorNoPathAvailableBetween2SwitchChans = -200180
+
+const DAQmxErrorExplicitConnectionExists = -200179
+
+const DAQmxErrorSwitchDifferentSettlingTimeWhenScanning = -200178
+
+const DAQmxErrorOperationOnlyPermittedWhileScanning = -200177
+
+const DAQmxErrorOperationNotPermittedWhileScanning = -200176
+
+const DAQmxErrorHardwareNotResponding = -200175
+
+const DAQmxErrorInvalidSampAndMasterTimebaseRateCombo = -200173
+
+const DAQmxErrorNonZeroBufferSizeInProgIOXfer = -200172
+
+const DAQmxErrorVirtualChanNameUsed = -200171
+
+const DAQmxErrorPhysicalChanDoesNotExist = -200170
+
+const DAQmxErrorMemMapOnlyForProgIOXfer = -200169
+
+const DAQmxErrorTooManyChans = -200168
+
+const DAQmxErrorCannotHaveCJTempWithOtherChans = -200167
+
+const DAQmxErrorOutputBufferUnderwrite = -200166
+
+const DAQmxErrorSensorInvalidCompletionResistance = -200163
+
+const DAQmxErrorVoltageExcitIncompatibleWith2WireCfg = -200162
+
+const DAQmxErrorIntExcitSrcNotAvailable = -200161
+
+const DAQmxErrorCannotCreateChannelAfterTaskVerified = -200160
+
+const DAQmxErrorLinesReservedForSCXIControl = -200159
+
+const DAQmxErrorCouldNotReserveLinesForSCXIControl = -200158
+
+const DAQmxErrorCalibrationFailed = -200157
+
+const DAQmxErrorReferenceFrequencyInvalid = -200156
+
+const DAQmxErrorReferenceResistanceInvalid = -200155
+
+const DAQmxErrorReferenceCurrentInvalid = -200154
+
+const DAQmxErrorReferenceVoltageInvalid = -200153
+
+const DAQmxErrorEEPROMDataInvalid = -200152
+
+const DAQmxErrorCabledModuleNotCapableOfRoutingAI = -200151
+
+const DAQmxErrorChannelNotAvailableInParallelMode = -200150
+
+const DAQmxErrorExternalTimebaseRateNotKnownForDelay = -200149
+
+const DAQmxErrorFREQOUTCannotProduceDesiredFrequency = -200148
+
+const DAQmxErrorMultipleCounterInputTask = -200147
+
+const DAQmxErrorCounterStartPauseTriggerConflict = -200146
+
+const DAQmxErrorCounterInputPauseTriggerAndSampleClockInvalid = -200145
+
+const DAQmxErrorCounterOutputPauseTriggerInvalid = -200144
+
+const DAQmxErrorCounterTimebaseRateNotSpecified = -200143
+
+const DAQmxErrorCounterTimebaseRateNotFound = -200142
+
+const DAQmxErrorCounterOverflow = -200141
+
+const DAQmxErrorCounterNoTimebaseEdgesBetweenGates = -200140
+
+const DAQmxErrorCounterMaxMinRangeFreq = -200139
+
+const DAQmxErrorCounterMaxMinRangeTime = -200138
+
+const DAQmxErrorSuitableTimebaseNotFoundTimeCombo = -200137
+
+const DAQmxErrorSuitableTimebaseNotFoundFrequencyCombo = -200136
+
+const DAQmxErrorInternalTimebaseSourceDivisorCombo = -200135
+
+const DAQmxErrorInternalTimebaseSourceRateCombo = -200134
+
+const DAQmxErrorInternalTimebaseRateDivisorSourceCombo = -200133
+
+const DAQmxErrorExternalTimebaseRateNotknownForRate = -200132
+
+const DAQmxErrorAnalogTrigChanNotFirstInScanList = -200131
+
+const DAQmxErrorNoDivisorForExternalSignal = -200130
+
+const DAQmxErrorAttributeInconsistentAcrossRepeatedPhysicalChannels = -200128
+
+const DAQmxErrorCannotHandshakeWithPort0 = -200127
+
+const DAQmxErrorControlLineConflictOnPortC = -200126
+
+const DAQmxErrorLines4To7ConfiguredForOutput = -200125
+
+const DAQmxErrorLines4To7ConfiguredForInput = -200124
+
+const DAQmxErrorLines0To3ConfiguredForOutput = -200123
+
+const DAQmxErrorLines0To3ConfiguredForInput = -200122
+
+const DAQmxErrorPortConfiguredForOutput = -200121
+
+const DAQmxErrorPortConfiguredForInput = -200120
+
+const DAQmxErrorPortConfiguredForStaticDigitalOps = -200119
+
+const DAQmxErrorPortReservedForHandshaking = -200118
+
+const DAQmxErrorPortDoesNotSupportHandshakingDataIO = -200117
+
+const DAQmxErrorCannotTristate8255OutputLines = -200116
+
+const DAQmxErrorTemperatureOutOfRangeForCalibration = -200113
+
+const DAQmxErrorCalibrationHandleInvalid = -200112
+
+const DAQmxErrorPasswordRequired = -200111
+
+const DAQmxErrorIncorrectPassword = -200110
+
+const DAQmxErrorPasswordTooLong = -200109
+
+const DAQmxErrorCalibrationSessionAlreadyOpen = -200108
+
+const DAQmxErrorSCXIModuleIncorrect = -200107
+
+const DAQmxErrorAttributeInconsistentAcrossChannelsOnDevice = -200106
+
+const DAQmxErrorSCXI1122ResistanceChanNotSupportedForCfg = -200105
+
+const DAQmxErrorBracketPairingMismatchInList = -200104
+
+const DAQmxErrorInconsistentNumSamplesToWrite = -200103
+
+const DAQmxErrorIncorrectDigitalPattern = -200102
+
+const DAQmxErrorIncorrectNumChannelsToWrite = -200101
+
+const DAQmxErrorIncorrectReadFunction = -200100
+
+const DAQmxErrorPhysicalChannelNotSpecified = -200099
+
+const DAQmxErrorMoreThanOneTerminal = -200098
+
+const DAQmxErrorMoreThanOneActiveChannelSpecified = -200097
+
+const DAQmxErrorInvalidNumberSamplesToRead = -200096
+
+const DAQmxErrorAnalogWaveformExpected = -200095
+
+const DAQmxErrorDigitalWaveformExpected = -200094
+
+const DAQmxErrorActiveChannelNotSpecified = -200093
+
+const DAQmxErrorFunctionNotSupportedForDeviceTasks = -200092
+
+const DAQmxErrorFunctionNotInLibrary = -200091
+
+const DAQmxErrorLibraryNotPresent = -200090
+
+const DAQmxErrorDuplicateTask = -200089
+
+const DAQmxErrorInvalidTask = -200088
+
+const DAQmxErrorInvalidChannel = -200087
+
+const DAQmxErrorInvalidSyntaxForPhysicalChannelRange = -200086
+
+const DAQmxErrorMinNotLessThanMax = -200082
+
+const DAQmxErrorSampleRateNumChansConvertPeriodCombo = -200081
+
+const DAQmxErrorAODuringCounter1DMAConflict = -200079
+
+const DAQmxErrorAIDuringCounter0DMAConflict = -200078
+
+const DAQmxErrorInvalidAttributeValue = -200077
+
+const DAQmxErrorSuppliedCurrentDataOutsideSpecifiedRange = -200076
+
+const DAQmxErrorSuppliedVoltageDataOutsideSpecifiedRange = -200075
+
+const DAQmxErrorCannotStoreCalConst = -200074
+
+const DAQmxErrorSCXIModuleNotFound = -200073
+
+const DAQmxErrorDuplicatePhysicalChansNotSupported = -200072
+
+const DAQmxErrorTooManyPhysicalChansInList = -200071
+
+const DAQmxErrorInvalidAdvanceEventTriggerType = -200070
+
+const DAQmxErrorDeviceIsNotAValidSwitch = -200069
+
+const DAQmxErrorDeviceDoesNotSupportScanning = -200068
+
+const DAQmxErrorScanListCannotBeTimed = -200067
+
+const DAQmxErrorConnectOperatorInvalidAtPointInList = -200066
+
+const DAQmxErrorUnexpectedSwitchActionInList = -200065
+
+const DAQmxErrorUnexpectedSeparatorInList = -200064
+
+const DAQmxErrorExpectedTerminatorInList = -200063
+
+const DAQmxErrorExpectedConnectOperatorInList = -200062
+
+const DAQmxErrorExpectedSeparatorInList = -200061
+
+const DAQmxErrorFullySpecifiedPathInListContainsRange = -200060
+
+const DAQmxErrorConnectionSeparatorAtEndOfList = -200059
+
+const DAQmxErrorIdentifierInListTooLong = -200058
+
+const DAQmxErrorDuplicateDeviceIDInListWhenSettling = -200057
+
+const DAQmxErrorChannelNameNotSpecifiedInList = -200056
+
+const DAQmxErrorDeviceIDNotSpecifiedInList = -200055
+
+const DAQmxErrorSemicolonDoesNotFollowRangeInList = -200054
+
+const DAQmxErrorSwitchActionInListSpansMultipleDevices = -200053
+
+const DAQmxErrorRangeWithoutAConnectActionInList = -200052
+
+const DAQmxErrorInvalidIdentifierFollowingSeparatorInList = -200051
+
+const DAQmxErrorInvalidChannelNameInList = -200050
+
+const DAQmxErrorInvalidNumberInRepeatStatementInList = -200049
+
+const DAQmxErrorInvalidTriggerLineInList = -200048
+
+const DAQmxErrorInvalidIdentifierInListFollowingDeviceID = -200047
+
+const DAQmxErrorInvalidIdentifierInListAtEndOfSwitchAction = -200046
+
+const DAQmxErrorDeviceRemoved = -200045
+
+const DAQmxErrorRoutingPathNotAvailable = -200044
+
+const DAQmxErrorRoutingHardwareBusy = -200043
+
+const DAQmxErrorRequestedSignalInversionForRoutingNotPossible = -200042
+
+const DAQmxErrorInvalidRoutingDestinationTerminalName = -200041
+
+const DAQmxErrorInvalidRoutingSourceTerminalName = -200040
+
+const DAQmxErrorRoutingNotSupportedForDevice = -200039
+
+const DAQmxErrorWaitIsLastInstructionOfLoopInScript = -200038
+
+const DAQmxErrorClearIsLastInstructionOfLoopInScript = -200037
+
+const DAQmxErrorInvalidLoopIterationsInScript = -200036
+
+const DAQmxErrorRepeatLoopNestingTooDeepInScript = -200035
+
+const DAQmxErrorMarkerPositionOutsideSubsetInScript = -200034
+
+const DAQmxErrorSubsetStartOffsetNotAlignedInScript = -200033
+
+const DAQmxErrorInvalidSubsetLengthInScript = -200032
+
+const DAQmxErrorMarkerPositionNotAlignedInScript = -200031
+
+const DAQmxErrorSubsetOutsideWaveformInScript = -200030
+
+const DAQmxErrorMarkerOutsideWaveformInScript = -200029
+
+const DAQmxErrorWaveformInScriptNotInMem = -200028
+
+const DAQmxErrorKeywordExpectedInScript = -200027
+
+const DAQmxErrorBufferNameExpectedInScript = -200026
+
+const DAQmxErrorProcedureNameExpectedInScript = -200025
+
+const DAQmxErrorScriptHasInvalidIdentifier = -200024
+
+const DAQmxErrorScriptHasInvalidCharacter = -200023
+
+const DAQmxErrorResourceAlreadyReserved = -200022
+
+const DAQmxErrorSelfTestFailed = -200020
+
+const DAQmxErrorADCOverrun = -200019
+
+const DAQmxErrorDACUnderflow = -200018
+
+const DAQmxErrorInputFIFOUnderflow = -200017
+
+const DAQmxErrorOutputFIFOUnderflow = -200016
+
+const DAQmxErrorSCXISerialCommunication = -200015
+
+const DAQmxErrorDigitalTerminalSpecifiedMoreThanOnce = -200014
+
+const DAQmxErrorDigitalOutputNotSupported = -200012
+
+const DAQmxErrorInconsistentChannelDirections = -200011
+
+const DAQmxErrorInputFIFOOverflow = -200010
+
+const DAQmxErrorTimeStampOverwritten = -200009
+
+const DAQmxErrorStopTriggerHasNotOccurred = -200008
+
+const DAQmxErrorRecordNotAvailable = -200007
+
+const DAQmxErrorRecordOverwritten = -200006
+
+const DAQmxErrorDataNotAvailable = -200005
+
+const DAQmxErrorDataOverwrittenInDeviceMemory = -200004
+
+const DAQmxErrorDuplicatedChannel = -200003
+
+const DAQmxWarningTimestampCounterRolledOver = 200003
+
+const DAQmxWarningInputTerminationOverloaded = 200004
+
+const DAQmxWarningADCOverloaded = 200005
+
+const DAQmxWarningPLLUnlocked = 200007
+
+const DAQmxWarningCounter0DMADuringAIConflict = 200008
+
+const DAQmxWarningCounter1DMADuringAOConflict = 200009
+
+const DAQmxWarningStoppedBeforeDone = 200010
+
+const DAQmxWarningRateViolatesSettlingTime = 200011
+
+const DAQmxWarningRateViolatesMaxADCRate = 200012
+
+const DAQmxWarningUserDefInfoStringTooLong = 200013
+
+const DAQmxWarningTooManyInterruptsPerSecond = 200014
+
+const DAQmxWarningPotentialGlitchDuringWrite = 200015
+
+const DAQmxWarningDevNotSelfCalibratedWithDAQmx = 200016
+
+const DAQmxWarningAISampRateTooLow = 200017
+
+const DAQmxWarningAIConvRateTooLow = 200018
+
+const DAQmxWarningReadOffsetCoercion = 200019
+
+const DAQmxWarningPretrigCoercion = 200020
+
+const DAQmxWarningSampValCoercedToMax = 200021
+
+const DAQmxWarningSampValCoercedToMin = 200022
+
+const DAQmxWarningPropertyVersionNew = 200024
+
+const DAQmxWarningUserDefinedInfoTooLong = 200025
+
+const DAQmxWarningCAPIStringTruncatedToFitBuffer = 200026
+
+const DAQmxWarningSampClkRateTooLow = 200027
+
+const DAQmxWarningPossiblyInvalidCTRSampsInFiniteDMAAcq = 200028
+
+const DAQmxWarningRISAcqCompletedSomeBinsNotFilled = 200029
+
+const DAQmxWarningPXIDevTempExceedsMaxOpTemp = 200030
+
+const DAQmxWarningOutputGainTooLowForRFFreq = 200031
+
+const DAQmxWarningOutputGainTooHighForRFFreq = 200032
+
+const DAQmxWarningMultipleWritesBetweenSampClks = 200033
+
+const DAQmxWarningDeviceMayShutDownDueToHighTemp = 200034
+
+const DAQmxWarningRateViolatesMinADCRate = 200035
+
+const DAQmxWarningSampClkRateAboveDevSpecs = 200036
+
+const DAQmxWarningCOPrevDAQmxWriteSettingsOverwrittenForHWTimedSinglePoint = 200037
+
+const DAQmxWarningLowpassFilterSettlingTimeExceedsUserTimeBetween2ADCConversions = 200038
+
+const DAQmxWarningLowpassFilterSettlingTimeExceedsDriverTimeBetween2ADCConversions = 200039
+
+const DAQmxWarningSampClkRateViolatesSettlingTimeForGen = 200040
+
+const DAQmxWarningInvalidCalConstValueForAI = 200041
+
+const DAQmxWarningInvalidCalConstValueForAO = 200042
+
+const DAQmxWarningChanCalExpired = 200043
+
+const DAQmxWarningUnrecognizedEnumValueEncounteredInStorage = 200044
+
+const DAQmxWarningTableCRCNotCorrect = 200045
+
+const DAQmxWarningExternalCRCNotCorrect = 200046
+
+const DAQmxWarningSelfCalCRCNotCorrect = 200047
+
+const DAQmxWarningDeviceSpecExceeded = 200048
+
+const DAQmxWarningOnlyGainCalibrated = 200049
+
+const DAQmxWarningReversePowerProtectionActivated = 200050
+
+const DAQmxWarningOverVoltageProtectionActivated = 200051
+
+const DAQmxWarningBufferSizeNotMultipleOfSectorSize = 200052
+
+const DAQmxWarningSampleRateMayCauseAcqToFail = 200053
+
+const DAQmxWarningUserAreaCRCNotCorrect = 200054
+
+const DAQmxWarningPowerUpInfoCRCNotCorrect = 200055
+
+const DAQmxWarningConnectionCountHasExceededRecommendedLimit = 200056
+
+const DAQmxWarningNetworkDeviceAlreadyAdded = 200057
+
+const DAQmxWarningAccessoryConnectionCountIsInvalid = 200058
+
+const DAQmxWarningUnableToDisconnectPorts = 200059
+
+const DAQmxWarningReadRepeatedData = 200060
+
+const DAQmxWarningPXI5600_NotConfigured = 200061
+
+const DAQmxWarningPXI5661_IncorrectlyConfigured = 200062
+
+const DAQmxWarningPXIe5601_NotConfigured = 200063
+
+const DAQmxWarningPXIe5663_IncorrectlyConfigured = 200064
+
+const DAQmxWarningPXIe5663E_IncorrectlyConfigured = 200065
+
+const DAQmxWarningPXIe5603_NotConfigured = 200066
+
+const DAQmxWarningPXIe5665_5603_IncorrectlyConfigured = 200067
+
+const DAQmxWarningPXIe5667_5603_IncorrectlyConfigured = 200068
+
+const DAQmxWarningPXIe5605_NotConfigured = 200069
+
+const DAQmxWarningPXIe5665_5605_IncorrectlyConfigured = 200070
+
+const DAQmxWarningPXIe5667_5605_IncorrectlyConfigured = 200071
+
+const DAQmxWarningPXIe5606_NotConfigured = 200072
+
+const DAQmxWarningPXIe5665_5606_IncorrectlyConfigured = 200073
+
+const DAQmxWarningPXI5610_NotConfigured = 200074
+
+const DAQmxWarningPXI5610_IncorrectlyConfigured = 200075
+
+const DAQmxWarningPXIe5611_NotConfigured = 200076
+
+const DAQmxWarningPXIe5611_IncorrectlyConfigured = 200077
+
+const DAQmxWarningUSBHotfixForDAQ = 200078
+
+const DAQmxWarningNoChangeSupersededByIdleBehavior = 200079
+
+const DAQmxWarningReadNotCompleteBeforeSampClk = 209800
+
+const DAQmxWarningWriteNotCompleteBeforeSampClk = 209801
+
+const DAQmxWarningWaitForNextSampClkDetectedMissedSampClk = 209802
+
+const DAQmxWarningOutputDataTransferConditionNotSupported = 209803
+
+const DAQmxWarningTimestampMayBeInvalid = 209804
+
+const DAQmxWarningFirstSampleTimestampInaccurate = 209805
+
+const DAQmxErrorInterfaceObsoleted_Routing = -89169
+
+const DAQmxErrorRoCoServiceNotAvailable_Routing = -89168
+
+const DAQmxErrorRoutingDestTermPXIDStarXNotInSystemTimingSlot_Routing = -89167
+
+const DAQmxErrorRoutingSrcTermPXIDStarXNotInSystemTimingSlot_Routing = -89166
+
+const DAQmxErrorRoutingSrcTermPXIDStarInNonDStarTriggerSlot_Routing = -89165
+
+const DAQmxErrorRoutingDestTermPXIDStarInNonDStarTriggerSlot_Routing = -89164
+
+const DAQmxErrorRoutingDestTermPXIClk10InNotInStarTriggerSlot_Routing = -89162
+
+const DAQmxErrorRoutingDestTermPXIClk10InNotInSystemTimingSlot_Routing = -89161
+
+const DAQmxErrorRoutingDestTermPXIStarXNotInStarTriggerSlot_Routing = -89160
+
+const DAQmxErrorRoutingDestTermPXIStarXNotInSystemTimingSlot_Routing = -89159
+
+const DAQmxErrorRoutingSrcTermPXIStarXNotInStarTriggerSlot_Routing = -89158
+
+const DAQmxErrorRoutingSrcTermPXIStarXNotInSystemTimingSlot_Routing = -89157
+
+const DAQmxErrorRoutingSrcTermPXIStarInNonStarTriggerSlot_Routing = -89156
+
+const DAQmxErrorRoutingDestTermPXIStarInNonStarTriggerSlot_Routing = -89155
+
+const DAQmxErrorRoutingDestTermPXIStarInStarTriggerSlot_Routing = -89154
+
+const DAQmxErrorRoutingDestTermPXIStarInSystemTimingSlot_Routing = -89153
+
+const DAQmxErrorRoutingSrcTermPXIStarInStarTriggerSlot_Routing = -89152
+
+const DAQmxErrorRoutingSrcTermPXIStarInSystemTimingSlot_Routing = -89151
+
+const DAQmxErrorInvalidSignalModifier_Routing = -89150
+
+const DAQmxErrorRoutingDestTermPXIClk10InNotInSlot2_Routing = -89149
+
+const DAQmxErrorRoutingDestTermPXIStarXNotInSlot2_Routing = -89148
+
+const DAQmxErrorRoutingSrcTermPXIStarXNotInSlot2_Routing = -89147
+
+const DAQmxErrorRoutingSrcTermPXIStarInSlot16AndAbove_Routing = -89146
+
+const DAQmxErrorRoutingDestTermPXIStarInSlot16AndAbove_Routing = -89145
+
+const DAQmxErrorRoutingDestTermPXIStarInSlot2_Routing = -89144
+
+const DAQmxErrorRoutingSrcTermPXIStarInSlot2_Routing = -89143
+
+const DAQmxErrorRoutingDestTermPXIChassisNotIdentified_Routing = -89142
+
+const DAQmxErrorRoutingSrcTermPXIChassisNotIdentified_Routing = -89141
+
+const DAQmxErrorTrigLineNotFoundSingleDevRoute_Routing = -89140
+
+const DAQmxErrorNoCommonTrigLineForRoute_Routing = -89139
+
+const DAQmxErrorResourcesInUseForRouteInTask_Routing = -89138
+
+const DAQmxErrorResourcesInUseForRoute_Routing = -89137
+
+const DAQmxErrorRouteNotSupportedByHW_Routing = -89136
+
+const DAQmxErrorResourcesInUseForInversionInTask_Routing = -89135
+
+const DAQmxErrorResourcesInUseForInversion_Routing = -89134
+
+const DAQmxErrorInversionNotSupportedByHW_Routing = -89133
+
+const DAQmxErrorResourcesInUseForProperty_Routing = -89132
+
+const DAQmxErrorRouteSrcAndDestSame_Routing = -89131
+
+const DAQmxErrorDevAbsentOrUnavailable_Routing = -89130
+
+const DAQmxErrorInvalidTerm_Routing = -89129
+
+const DAQmxErrorCannotTristateTerm_Routing = -89128
+
+const DAQmxErrorCannotTristateBusyTerm_Routing = -89127
+
+const DAQmxErrorCouldNotReserveRequestedTrigLine_Routing = -89126
+
+const DAQmxErrorTrigLineNotFound_Routing = -89125
+
+const DAQmxErrorRoutingPathNotAvailable_Routing = -89124
+
+const DAQmxErrorRoutingHardwareBusy_Routing = -89123
+
+const DAQmxErrorRequestedSignalInversionForRoutingNotPossible_Routing = -89122
+
+const DAQmxErrorInvalidRoutingDestinationTerminalName_Routing = -89121
+
+const DAQmxErrorInvalidRoutingSourceTerminalName_Routing = -89120
+
+const DAQmxErrorServiceLocatorNotAvailable_Routing = -88907
+
+const DAQmxErrorCouldNotConnectToServer_Routing = -88900
+
+const DAQmxErrorDeviceNameContainsSpacesOrPunctuation_Routing = -88720
+
+const DAQmxErrorDeviceNameContainsNonprintableCharacters_Routing = -88719
+
+const DAQmxErrorDeviceNameIsEmpty_Routing = -88718
+
+const DAQmxErrorDeviceNameNotFound_Routing = -88717
+
+const DAQmxErrorLocalRemoteDriverVersionMismatch_Routing = -88716
+
+const DAQmxErrorDuplicateDeviceName_Routing = -88715
+
+const DAQmxErrorRuntimeAborting_Routing = -88710
+
+const DAQmxErrorRuntimeAborted_Routing = -88709
+
+const DAQmxErrorResourceNotInPool_Routing = -88708
+
+const DAQmxErrorDriverDeviceGUIDNotFound_Routing = -88705
+
+const DAQmxErrorPALUSBTransactionError = -50808
+
+const DAQmxErrorPALIsocStreamBufferError = -50807
+
+const DAQmxErrorPALInvalidAddressComponent = -50806
+
+const DAQmxErrorPALSharingViolation = -50805
+
+const DAQmxErrorPALInvalidDeviceState = -50804
+
+const DAQmxErrorPALConnectionReset = -50803
+
+const DAQmxErrorPALConnectionAborted = -50802
+
+const DAQmxErrorPALConnectionRefused = -50801
+
+const DAQmxErrorPALBusResetOccurred = -50800
+
+const DAQmxErrorPALWaitInterrupted = -50700
+
+const DAQmxErrorPALMessageUnderflow = -50651
+
+const DAQmxErrorPALMessageOverflow = -50650
+
+const DAQmxErrorPALThreadAlreadyDead = -50604
+
+const DAQmxErrorPALThreadStackSizeNotSupported = -50603
+
+const DAQmxErrorPALThreadControllerIsNotThreadCreator = -50602
+
+const DAQmxErrorPALThreadHasNoThreadObject = -50601
+
+const DAQmxErrorPALThreadCouldNotRun = -50600
+
+const DAQmxErrorPALSyncAbandoned = -50551
+
+const DAQmxErrorPALSyncTimedOut = -50550
+
+const DAQmxErrorPALReceiverSocketInvalid = -50503
+
+const DAQmxErrorPALSocketListenerInvalid = -50502
+
+const DAQmxErrorPALSocketListenerAlreadyRegistered = -50501
+
+const DAQmxErrorPALDispatcherAlreadyExported = -50500
+
+const DAQmxErrorPALDMALinkEventMissed = -50450
+
+const DAQmxErrorPALBusError = -50413
+
+const DAQmxErrorPALRetryLimitExceeded = -50412
+
+const DAQmxErrorPALTransferOverread = -50411
+
+const DAQmxErrorPALTransferOverwritten = -50410
+
+const DAQmxErrorPALPhysicalBufferFull = -50409
+
+const DAQmxErrorPALPhysicalBufferEmpty = -50408
+
+const DAQmxErrorPALLogicalBufferFull = -50407
+
+const DAQmxErrorPALLogicalBufferEmpty = -50406
+
+const DAQmxErrorPALTransferAborted = -50405
+
+const DAQmxErrorPALTransferStopped = -50404
+
+const DAQmxErrorPALTransferInProgress = -50403
+
+const DAQmxErrorPALTransferNotInProgress = -50402
+
+const DAQmxErrorPALCommunicationsFault = -50401
+
+const DAQmxErrorPALTransferTimedOut = -50400
+
+const DAQmxErrorPALMemoryHeapNotEmpty = -50355
+
+const DAQmxErrorPALMemoryBlockCheckFailed = -50354
+
+const DAQmxErrorPALMemoryPageLockFailed = -50353
+
+const DAQmxErrorPALMemoryFull = -50352
+
+const DAQmxErrorPALMemoryAlignmentFault = -50351
+
+const DAQmxErrorPALMemoryConfigurationFault = -50350
+
+const DAQmxErrorPALDeviceInitializationFault = -50303
+
+const DAQmxErrorPALDeviceNotSupported = -50302
+
+const DAQmxErrorPALDeviceUnknown = -50301
+
+const DAQmxErrorPALDeviceNotFound = -50300
+
+const DAQmxErrorPALFeatureDisabled = -50265
+
+const DAQmxErrorPALComponentBusy = -50264
+
+const DAQmxErrorPALComponentAlreadyInstalled = -50263
+
+const DAQmxErrorPALComponentNotUnloadable = -50262
+
+const DAQmxErrorPALComponentNeverLoaded = -50261
+
+const DAQmxErrorPALComponentAlreadyLoaded = -50260
+
+const DAQmxErrorPALComponentCircularDependency = -50259
+
+const DAQmxErrorPALComponentInitializationFault = -50258
+
+const DAQmxErrorPALComponentImageCorrupt = -50257
+
+const DAQmxErrorPALFeatureNotSupported = -50256
+
+const DAQmxErrorPALFunctionNotFound = -50255
+
+const DAQmxErrorPALFunctionObsolete = -50254
+
+const DAQmxErrorPALComponentTooNew = -50253
+
+const DAQmxErrorPALComponentTooOld = -50252
+
+const DAQmxErrorPALComponentNotFound = -50251
+
+const DAQmxErrorPALVersionMismatch = -50250
+
+const DAQmxErrorPALFileFault = -50209
+
+const DAQmxErrorPALFileWriteFault = -50208
+
+const DAQmxErrorPALFileReadFault = -50207
+
+const DAQmxErrorPALFileSeekFault = -50206
+
+const DAQmxErrorPALFileCloseFault = -50205
+
+const DAQmxErrorPALFileOpenFault = -50204
+
+const DAQmxErrorPALDiskFull = -50203
+
+const DAQmxErrorPALOSFault = -50202
+
+const DAQmxErrorPALOSInitializationFault = -50201
+
+const DAQmxErrorPALOSUnsupported = -50200
+
+const DAQmxErrorPALCalculationOverflow = -50175
+
+const DAQmxErrorPALHardwareFault = -50152
+
+const DAQmxErrorPALFirmwareFault = -50151
+
+const DAQmxErrorPALSoftwareFault = -50150
+
+const DAQmxErrorPALMessageQueueFull = -50108
+
+const DAQmxErrorPALResourceAmbiguous = -50107
+
+const DAQmxErrorPALResourceBusy = -50106
+
+const DAQmxErrorPALResourceInitialized = -50105
+
+const DAQmxErrorPALResourceNotInitialized = -50104
+
+const DAQmxErrorPALResourceReserved = -50103
+
+const DAQmxErrorPALResourceNotReserved = -50102
+
+const DAQmxErrorPALResourceNotAvailable = -50101
+
+const DAQmxErrorPALResourceOwnedBySystem = -50100
+
+const DAQmxErrorPALBadToken = -50020
+
+const DAQmxErrorPALBadThreadMultitask = -50019
+
+const DAQmxErrorPALBadLibrarySpecifier = -50018
+
+const DAQmxErrorPALBadAddressSpace = -50017
+
+const DAQmxErrorPALBadWindowType = -50016
+
+const DAQmxErrorPALBadAddressClass = -50015
+
+const DAQmxErrorPALBadWriteCount = -50014
+
+const DAQmxErrorPALBadWriteOffset = -50013
+
+const DAQmxErrorPALBadWriteMode = -50012
+
+const DAQmxErrorPALBadReadCount = -50011
+
+const DAQmxErrorPALBadReadOffset = -50010
+
+const DAQmxErrorPALBadReadMode = -50009
+
+const DAQmxErrorPALBadCount = -50008
+
+const DAQmxErrorPALBadOffset = -50007
+
+const DAQmxErrorPALBadMode = -50006
+
+const DAQmxErrorPALBadDataSize = -50005
+
+const DAQmxErrorPALBadPointer = -50004
+
+const DAQmxErrorPALBadSelector = -50003
+
+const DAQmxErrorPALBadDevice = -50002
+
+const DAQmxErrorPALIrrelevantAttribute = -50001
+
+const DAQmxErrorPALValueConflict = -50000
+
+const DAQmxWarningPALValueConflict = 50000
+
+const DAQmxWarningPALIrrelevantAttribute = 50001
+
+const DAQmxWarningPALBadDevice = 50002
+
+const DAQmxWarningPALBadSelector = 50003
+
+const DAQmxWarningPALBadPointer = 50004
+
+const DAQmxWarningPALBadDataSize = 50005
+
+const DAQmxWarningPALBadMode = 50006
+
+const DAQmxWarningPALBadOffset = 50007
+
+const DAQmxWarningPALBadCount = 50008
+
+const DAQmxWarningPALBadReadMode = 50009
+
+const DAQmxWarningPALBadReadOffset = 50010
+
+const DAQmxWarningPALBadReadCount = 50011
+
+const DAQmxWarningPALBadWriteMode = 50012
+
+const DAQmxWarningPALBadWriteOffset = 50013
+
+const DAQmxWarningPALBadWriteCount = 50014
+
+const DAQmxWarningPALBadAddressClass = 50015
+
+const DAQmxWarningPALBadWindowType = 50016
+
+const DAQmxWarningPALBadThreadMultitask = 50019
+
+const DAQmxWarningPALResourceOwnedBySystem = 50100
+
+const DAQmxWarningPALResourceNotAvailable = 50101
+
+const DAQmxWarningPALResourceNotReserved = 50102
+
+const DAQmxWarningPALResourceReserved = 50103
+
+const DAQmxWarningPALResourceNotInitialized = 50104
+
+const DAQmxWarningPALResourceInitialized = 50105
+
+const DAQmxWarningPALResourceBusy = 50106
+
+const DAQmxWarningPALResourceAmbiguous = 50107
+
+const DAQmxWarningPALFirmwareFault = 50151
+
+const DAQmxWarningPALHardwareFault = 50152
+
+const DAQmxWarningPALOSUnsupported = 50200
+
+const DAQmxWarningPALOSFault = 50202
+
+const DAQmxWarningPALFunctionObsolete = 50254
+
+const DAQmxWarningPALFunctionNotFound = 50255
+
+const DAQmxWarningPALFeatureNotSupported = 50256
+
+const DAQmxWarningPALComponentInitializationFault = 50258
+
+const DAQmxWarningPALComponentAlreadyLoaded = 50260
+
+const DAQmxWarningPALComponentNotUnloadable = 50262
+
+const DAQmxWarningPALMemoryAlignmentFault = 50351
+
+const DAQmxWarningPALMemoryHeapNotEmpty = 50355
+
+const DAQmxWarningPALTransferNotInProgress = 50402
+
+const DAQmxWarningPALTransferInProgress = 50403
+
+const DAQmxWarningPALTransferStopped = 50404
+
+const DAQmxWarningPALTransferAborted = 50405
+
+const DAQmxWarningPALLogicalBufferEmpty = 50406
+
+const DAQmxWarningPALLogicalBufferFull = 50407
+
+const DAQmxWarningPALPhysicalBufferEmpty = 50408
+
+const DAQmxWarningPALPhysicalBufferFull = 50409
+
+const DAQmxWarningPALTransferOverwritten = 50410
+
+const DAQmxWarningPALTransferOverread = 50411
+
+const DAQmxWarningPALDispatcherAlreadyExported = 50500
+
+const DAQmxWarningPALSyncAbandoned = 50551
+
+
+# Public, not exported: the raw C API under NI's names.
+public int8, uInt8, int16, uInt16, int32, uInt32
+public float32, float64, int64, uInt64, CVITime, CVIAbsoluteTime
+public bool32, TaskHandle, CalHandle, DAQmxLoadTask, DAQmxCreateTask, DAQmxAddGlobalChansToTask
+public DAQmxStartTask, DAQmxStopTask, DAQmxClearTask, DAQmxWaitUntilTaskDone, DAQmxWaitForValidTimestamp, DAQmxIsTaskDone
+public DAQmxTaskControl, DAQmxGetNthTaskChannel, DAQmxGetNthTaskDevice, DAQmxGetTaskAttribute, DAQmxEveryNSamplesEventCallbackPtr, DAQmxDoneEventCallbackPtr
+public DAQmxSignalEventCallbackPtr, DAQmxRegisterEveryNSamplesEvent, DAQmxRegisterDoneEvent, DAQmxRegisterSignalEvent, DAQmxCreateAIVoltageChan, DAQmxCreateAICurrentChan
+public DAQmxCreateAIVoltageRMSChan, DAQmxCreateAICurrentRMSChan, DAQmxCreateAIThrmcplChan, DAQmxCreateAIRTDChan, DAQmxCreateAIThrmstrChanIex, DAQmxCreateAIThrmstrChanVex
+public DAQmxCreateAIFreqVoltageChan, DAQmxCreateAIResistanceChan, DAQmxCreateAIStrainGageChan, DAQmxCreateAIRosetteStrainGageChan, DAQmxCreateAIForceBridgeTwoPointLinChan, DAQmxCreateAIForceBridgeTableChan
+public DAQmxCreateAIForceBridgePolynomialChan, DAQmxCreateAIPressureBridgeTwoPointLinChan, DAQmxCreateAIPressureBridgeTableChan, DAQmxCreateAIPressureBridgePolynomialChan, DAQmxCreateAITorqueBridgeTwoPointLinChan, DAQmxCreateAITorqueBridgeTableChan
+public DAQmxCreateAITorqueBridgePolynomialChan, DAQmxCreateAIBridgeChan, DAQmxCreateAIVoltageChanWithExcit, DAQmxCreateAITempBuiltInSensorChan, DAQmxCreateAIAccelChan, DAQmxCreateAIVelocityIEPEChan
+public DAQmxCreateAIForceIEPEChan, DAQmxCreateAIMicrophoneChan, DAQmxCreateAIChargeChan, DAQmxCreateAIAccelChargeChan, DAQmxCreateAIAccel4WireDCVoltageChan, DAQmxCreateAIPosLVDTChan
+public DAQmxCreateAIPosRVDTChan, DAQmxCreateAIPosEddyCurrProxProbeChan, DAQmxCreateAIDeviceTempChan, DAQmxCreateTEDSAIVoltageChan, DAQmxCreateTEDSAICurrentChan, DAQmxCreateTEDSAIThrmcplChan
+public DAQmxCreateTEDSAIRTDChan, DAQmxCreateTEDSAIThrmstrChanIex, DAQmxCreateTEDSAIThrmstrChanVex, DAQmxCreateTEDSAIResistanceChan, DAQmxCreateTEDSAIStrainGageChan, DAQmxCreateTEDSAIForceBridgeChan
+public DAQmxCreateTEDSAIPressureBridgeChan, DAQmxCreateTEDSAITorqueBridgeChan, DAQmxCreateTEDSAIBridgeChan, DAQmxCreateTEDSAIVoltageChanWithExcit, DAQmxCreateTEDSAIAccelChan, DAQmxCreateTEDSAIForceIEPEChan
+public DAQmxCreateTEDSAIMicrophoneChan, DAQmxCreateTEDSAIPosLVDTChan, DAQmxCreateTEDSAIPosRVDTChan, DAQmxCreateAOVoltageChan, DAQmxCreateAOCurrentChan, DAQmxCreateAOFuncGenChan
+public DAQmxCreateDIChan, DAQmxCreateDOChan, DAQmxCreateCIFreqChan, DAQmxCreateCIPeriodChan, DAQmxCreateCICountEdgesChan, DAQmxCreateCIDutyCycleChan
+public DAQmxCreateCIPulseWidthChan, DAQmxCreateCISemiPeriodChan, DAQmxCreateCITwoEdgeSepChan, DAQmxCreateCIPulseChanFreq, DAQmxCreateCIPulseChanTime, DAQmxCreateCIPulseChanTicks
+public DAQmxCreateCILinEncoderChan, DAQmxCreateCIAngEncoderChan, DAQmxCreateCILinVelocityChan, DAQmxCreateCIAngVelocityChan, DAQmxCreateCIGPSTimestampChan, DAQmxCreateCOPulseChanFreq
+public DAQmxCreateCOPulseChanTime, DAQmxCreateCOPulseChanTicks, DAQmxCreateAIPowerChan, DAQmxCreateAICalculatedPowerChan, DAQmxGetAIChanCalCalDate, DAQmxSetAIChanCalCalDate
+public DAQmxGetAIChanCalExpDate, DAQmxSetAIChanCalExpDate, DAQmxGetChanAttribute, DAQmxSetChanAttribute, DAQmxResetChanAttribute, DAQmxCfgSampClkTiming
+public DAQmxCfgHandshakingTiming, DAQmxCfgBurstHandshakingTimingImportClock, DAQmxCfgBurstHandshakingTimingExportClock, DAQmxCfgChangeDetectionTiming, DAQmxCfgImplicitTiming, DAQmxCfgPipelinedSampClkTiming
+public DAQmxGetTimingAttribute, DAQmxSetTimingAttribute, DAQmxResetTimingAttribute, DAQmxGetTimingAttributeEx, DAQmxSetTimingAttributeEx, DAQmxResetTimingAttributeEx
+public DAQmxDisableStartTrig, DAQmxCfgDigEdgeStartTrig, DAQmxCfgAnlgEdgeStartTrig, DAQmxCfgAnlgMultiEdgeStartTrig, DAQmxCfgAnlgWindowStartTrig, DAQmxCfgTimeStartTrig
+public DAQmxCfgDigPatternStartTrig, DAQmxDisableRefTrig, DAQmxCfgDigEdgeRefTrig, DAQmxCfgAnlgEdgeRefTrig, DAQmxCfgAnlgMultiEdgeRefTrig, DAQmxCfgAnlgMultiEdgeRefTrigEx
+public DAQmxCfgAnlgWindowRefTrig, DAQmxCfgDigPatternRefTrig, DAQmxGetTrigAttribute, DAQmxSetTrigAttribute, DAQmxResetTrigAttribute, DAQmxReadAnalogF64
+public DAQmxReadAnalogScalarF64, DAQmxReadBinaryI16, DAQmxReadBinaryU16, DAQmxReadBinaryI32, DAQmxReadBinaryU32, DAQmxReadDigitalU8
+public DAQmxReadDigitalU16, DAQmxReadDigitalU32, DAQmxReadDigitalScalarU32, DAQmxReadDigitalLines, DAQmxReadCounterF64, DAQmxReadCounterU32
+public DAQmxReadCounterF64Ex, DAQmxReadCounterU32Ex, DAQmxReadCounterScalarF64, DAQmxReadCounterScalarU32, DAQmxReadPowerF64, DAQmxReadPowerBinaryI16
+public DAQmxReadPowerScalarF64, DAQmxReadCtrFreq, DAQmxReadCtrTime, DAQmxReadCtrTicks, DAQmxReadCtrFreqScalar, DAQmxReadCtrTimeScalar
+public DAQmxReadCtrTicksScalar, DAQmxReadRaw, DAQmxGetNthTaskReadChannel, DAQmxGetReadAttribute, DAQmxSetReadAttribute, DAQmxResetReadAttribute
+public DAQmxConfigureLogging, DAQmxStartNewFile, DAQmxWriteAnalogF64, DAQmxWriteAnalogScalarF64, DAQmxWriteBinaryI16, DAQmxWriteBinaryU16
+public DAQmxWriteBinaryI32, DAQmxWriteBinaryU32, DAQmxWriteDigitalU8, DAQmxWriteDigitalU16, DAQmxWriteDigitalU32, DAQmxWriteDigitalScalarU32
+public DAQmxWriteDigitalLines, DAQmxWriteCtrFreq, DAQmxWriteCtrFreqScalar, DAQmxWriteCtrTime, DAQmxWriteCtrTimeScalar, DAQmxWriteCtrTicks
+public DAQmxWriteCtrTicksScalar, DAQmxWriteRaw, DAQmxGetWriteAttribute, DAQmxSetWriteAttribute, DAQmxResetWriteAttribute, DAQmxExportSignal
+public DAQmxGetExportedSignalAttribute, DAQmxSetExportedSignalAttribute, DAQmxResetExportedSignalAttribute, DAQmxCreateLinScale, DAQmxCreateMapScale, DAQmxCreatePolynomialScale
+public DAQmxCreateTableScale, DAQmxCalculateReversePolyCoeff, DAQmxGetScaleAttribute, DAQmxSetScaleAttribute, DAQmxCfgInputBuffer, DAQmxCfgOutputBuffer
+public DAQmxGetBufferAttribute, DAQmxSetBufferAttribute, DAQmxResetBufferAttribute, DAQmxSwitchCreateScanList, DAQmxSwitchCreateScanListEx, DAQmxSwitchConnect
+public DAQmxSwitchConnectMulti, DAQmxSwitchDisconnect, DAQmxSwitchDisconnectMulti, DAQmxSwitchDisconnectAll, DAQmxSwitchSetTopologyAndReset, DAQmxSwitchFindPath
+public DAQmxSwitchOpenRelays, DAQmxSwitchCloseRelays, DAQmxSwitchGetSingleRelayCount, DAQmxSwitchGetMultiRelayCount, DAQmxSwitchGetSingleRelayPos, DAQmxSwitchGetMultiRelayPos
+public DAQmxSwitchWaitForSettling, DAQmxGetSwitchChanAttribute, DAQmxSetSwitchChanAttribute, DAQmxGetSwitchDeviceAttribute, DAQmxSetSwitchDeviceAttribute, DAQmxGetSwitchScanAttribute
+public DAQmxSetSwitchScanAttribute, DAQmxResetSwitchScanAttribute, DAQmxDisableAdvTrig, DAQmxCfgDigEdgeAdvTrig, DAQmxSendSoftwareTrigger, DAQmxConnectTerms
+public DAQmxDisconnectTerms, DAQmxTristateOutputTerm, DAQmxResetDevice, DAQmxSelfTestDevice, DAQmxGetDeviceAttribute, DAQmxCreateWatchdogTimerTask
+public DAQmxCreateWatchdogTimerTaskEx, DAQmxControlWatchdogTask, DAQmxCfgWatchdogAOExpirStates, DAQmxCfgWatchdogCOExpirStates, DAQmxCfgWatchdogDOExpirStates, DAQmxGetWatchdogAttribute
+public DAQmxSetWatchdogAttribute, DAQmxResetWatchdogAttribute, DAQmxSelfCal, DAQmxPerformBridgeOffsetNullingCal, DAQmxPerformBridgeOffsetNullingCalEx, DAQmxPerformThrmcplLeadOffsetNullingCal
+public DAQmxPerformStrainShuntCal, DAQmxPerformStrainShuntCalEx, DAQmxPerformBridgeShuntCal, DAQmxPerformBridgeShuntCalEx, DAQmxGetSelfCalLastDateAndTime, DAQmxGetSelfCalLastDateAndTimeEx
+public DAQmxGetExtCalLastDateAndTime, DAQmxGetExtCalLastDateAndTimeEx, DAQmxRestoreLastExtCalConst, DAQmxESeriesCalAdjust, DAQmxMSeriesCalAdjust, DAQmxSSeriesCalAdjust
+public DAQmxSCBaseboardCalAdjust, DAQmxAOSeriesCalAdjust, DAQmxXSeriesCalAdjust, DAQmxAdjust64xxCal, DAQmxDeviceSupportsCal, DAQmxGetCalInfoAttribute
+public DAQmxSetCalInfoAttribute, DAQmxInitExtCal, DAQmxCloseExtCal, DAQmxChangeExtCalPassword, DAQmxDSASetCalTemp, DAQmxAdjustDSAAICal
+public DAQmxAdjustDSAAICalEx, DAQmxAdjustDSAAICalWithGainAndCoupling, DAQmxAdjustDSAAOCal, DAQmxAdjust4610Cal, DAQmxAdjustDSATimebaseCal, DAQmxAdjustDSAAOTimebaseCal
+public DAQmxSetupDSAAOTimebaseCal, DAQmxGet4463AdjustPoints, DAQmxAdjust4463Cal, DAQmxSetup4463Cal, DAQmxSetup4480Cal, DAQmxAdjustTIOTimebaseCal
+public DAQmxAdjust4204Cal, DAQmxAdjust4220Cal, DAQmxAdjust4224Cal, DAQmxAdjust4225Cal, DAQmxSetup433xCal, DAQmxAdjust433xCal
+public DAQmxSetup4339Cal, DAQmxAdjust4339Cal, DAQmxGet4339CalAdjustPoints, DAQmxAdjust4300Cal, DAQmxSetup4302Cal, DAQmxGet4302CalAdjustPoints
+public DAQmxAdjust4302Cal, DAQmxSetup4303Cal, DAQmxGet4303CalAdjustPoints, DAQmxAdjust4303Cal, DAQmxSetup4304Cal, DAQmxGet4304CalAdjustPoints
+public DAQmxAdjust4304Cal, DAQmxSetup4305Cal, DAQmxGet4305CalAdjustPoints, DAQmxAdjust4305Cal, DAQmxAdjust4309Cal, DAQmxAdjust4310Cal
+public DAQmxAdjust4311Cal, DAQmxAdjust4353Cal, DAQmxAdjust4357Cal, DAQmxSetup4322Cal, DAQmxAdjust4322Cal, DAQmxGet4322CalAdjustPoints
+public DAQmxConnectSCExpressCalAccChans, DAQmxDisconnectSCExpressCalAccChans, DAQmxGetPossibleSCExpressCalAccConnections, DAQmxSetSCExpressCalAccBridgeOutput, DAQmxFieldDAQSetCalTemp, DAQmxGet11601CalAdjustPoints
+public DAQmxAdjust11601Cal, DAQmxGet11603CalAdjustPoints, DAQmxAdjust11603Cal, DAQmxSetup11605Cal, DAQmxGet11605CalAdjustPoints, DAQmxAdjust11605Cal
+public DAQmxGet11613CalAdjustPoints, DAQmxAdjust11613Cal, DAQmxGet11614CalAdjustPoints, DAQmxAdjust11614Cal, DAQmxSetup11634Cal, DAQmxGet11634CalAdjustPoints
+public DAQmxAdjust11634Cal, DAQmxSetup11637Cal, DAQmxAdjust11637Cal, DAQmxGet9201CalAdjustPoints, DAQmxCSeriesSetCalTemp, DAQmxAdjust9201Cal
+public DAQmxGet9202CalAdjustPoints, DAQmxAdjust9202Cal, DAQmxGet9203CalAdjustPoints, DAQmxAdjust9203GainCal, DAQmxAdjust9203OffsetCal, DAQmxAdjust9204Cal
+public DAQmxAdjust9205Cal, DAQmxAdjust9206Cal, DAQmxGet9207CalAdjustPoints, DAQmxAdjust9207GainCal, DAQmxAdjust9207OffsetCal, DAQmxGet9208CalAdjustPoints
+public DAQmxAdjust9208GainCal, DAQmxAdjust9208OffsetCal, DAQmxGet9209CalAdjustPoints, DAQmxAdjust9209GainCal, DAQmxAdjust9209OffsetCal, DAQmxAdjust9210Cal
+public DAQmxAdjust9211Cal, DAQmxGet9212CalAdjustPoints, DAQmxAdjust9212Cal, DAQmxGet9213CalAdjustPoints, DAQmxAdjust9213Cal, DAQmxGet9214CalAdjustPoints
+public DAQmxAdjust9214Cal, DAQmxGet9215CalAdjustPoints, DAQmxAdjust9215Cal, DAQmxGet9216CalAdjustPoints, DAQmxAdjust9216Cal, DAQmxGet9217CalAdjustPoints
+public DAQmxAdjust9217Cal, DAQmxSetup9218Cal, DAQmxGet9218CalAdjustPoints, DAQmxAdjust9218Cal, DAQmxSetup9219Cal, DAQmxGet9219CalAdjustPoints
+public DAQmxAdjust9219Cal, DAQmxGet9220CalAdjustPoints, DAQmxAdjust9220Cal, DAQmxGet9221CalAdjustPoints, DAQmxAdjust9221Cal, DAQmxGet9222CalAdjustPoints
+public DAQmxAdjust9222Cal, DAQmxGet9223CalAdjustPoints, DAQmxAdjust9223Cal, DAQmxGet9224CalAdjustPoints, DAQmxAdjust9224Cal, DAQmxGet9225CalAdjustPoints
+public DAQmxAdjust9225Cal, DAQmxGet9226CalAdjustPoints, DAQmxAdjust9226Cal, DAQmxGet9227CalAdjustPoints, DAQmxAdjust9227Cal, DAQmxGet9228CalAdjustPoints
+public DAQmxAdjust9228Cal, DAQmxGet9229CalAdjustPoints, DAQmxAdjust9229Cal, DAQmxGet9230CalAdjustPoints, DAQmxAdjust9230Cal, DAQmxGet9231CalAdjustPoints
+public DAQmxAdjust9231Cal, DAQmxGet9232CalAdjustPoints, DAQmxAdjust9232Cal, DAQmxGet9234CalAdjustPoints, DAQmxAdjust9234GainCal, DAQmxAdjust9234OffsetCal
+public DAQmxGet9238CalAdjustPoints, DAQmxAdjust9238Cal, DAQmxGet9239CalAdjustPoints, DAQmxAdjust9239Cal, DAQmxGet9242CalAdjustPoints, DAQmxSetup9242Cal
+public DAQmxAdjust9242Cal, DAQmxGet9244CalAdjustPoints, DAQmxSetup9244Cal, DAQmxAdjust9244Cal, DAQmxGet9246CalAdjustPoints, DAQmxAdjust9246Cal
+public DAQmxGet9247CalAdjustPoints, DAQmxAdjust9247Cal, DAQmxGet9250CalAdjustPoints, DAQmxAdjust9250Cal, DAQmxGet9251CalAdjustPoints, DAQmxAdjust9251Cal
+public DAQmxGet9252CalAdjustPoints, DAQmxAdjust9252Cal, DAQmxGet9253CalAdjustPoints, DAQmxAdjust9253Cal, DAQmxGet9260CalAdjustPoints, DAQmxSetup9260Cal
+public DAQmxAdjust9260Cal, DAQmxGet9262CalAdjustPoints, DAQmxSetup9262Cal, DAQmxAdjust9262Cal, DAQmxGet9263CalAdjustPoints, DAQmxSetup9263Cal
+public DAQmxAdjust9263Cal, DAQmxGet9264CalAdjustPoints, DAQmxSetup9264Cal, DAQmxAdjust9264Cal, DAQmxGet9265CalAdjustPoints, DAQmxSetup9265Cal
+public DAQmxAdjust9265Cal, DAQmxGet9266CalAdjustPoints, DAQmxSetup9266Cal, DAQmxAdjust9266Cal, DAQmxGet9269CalAdjustPoints, DAQmxSetup9269Cal
+public DAQmxAdjust9269Cal, DAQmxGet9313CalAdjustPoints, DAQmxAdjust9313Cal, DAQmxGet9320CalAdjustPoints, DAQmxAdjust9320Cal, DAQmxGet9628AICalAdjustPoints
+public DAQmxAdjust9628AICal, DAQmxGet9629AICalAdjustPoints, DAQmxAdjust9629AICal, DAQmxGet9638AICalAdjustPoints, DAQmxAdjust9638AICal, DAQmxGet9628AOCalAdjustPoints
+public DAQmxSetup9628AOCal, DAQmxAdjust9628AOCal, DAQmxGet9629AOCalAdjustPoints, DAQmxSetup9629AOCal, DAQmxAdjust9629AOCal, DAQmxGet9638AOCalAdjustPoints
+public DAQmxSetup9638AOCal, DAQmxAdjust9638AOCal, DAQmxGet9775CalAdjustPoints, DAQmxAdjust9775Cal, DAQmxGet15110CalAdjustPoints, DAQmxSetup15110Cal
+public DAQmxAdjust15110Cal, DAQmxAdjust15100Cal, DAQmxGet15200CalAdjustPoints, DAQmxSetup15200Cal, DAQmxAdjust15200Cal, DAQmxSetup1102Cal
+public DAQmxAdjust1102Cal, DAQmxSetup1104Cal, DAQmxAdjust1104Cal, DAQmxSetup1112Cal, DAQmxAdjust1112Cal, DAQmxSetup1122Cal
+public DAQmxAdjust1122Cal, DAQmxSetup1124Cal, DAQmxAdjust1124Cal, DAQmxSetup1125Cal, DAQmxAdjust1125Cal, DAQmxSetup1126Cal
+public DAQmxAdjust1126Cal, DAQmxSetup1141Cal, DAQmxAdjust1141Cal, DAQmxSetup1142Cal, DAQmxAdjust1142Cal, DAQmxSetup1143Cal
+public DAQmxAdjust1143Cal, DAQmxSetup1502Cal, DAQmxAdjust1502Cal, DAQmxSetup1503Cal, DAQmxAdjust1503Cal, DAQmxAdjust1503CurrentCal
+public DAQmxSetup1520Cal, DAQmxAdjust1520Cal, DAQmxSetup1521Cal, DAQmxAdjust1521Cal, DAQmxSetup153xCal, DAQmxAdjust153xCal
+public DAQmxSetup1540Cal, DAQmxAdjust1540Cal, DAQmxConfigureTEDS, DAQmxClearTEDS, DAQmxWriteToTEDSFromArray, DAQmxWriteToTEDSFromFile
+public DAQmxGetPhysicalChanAttribute, DAQmxWriteIDPinMemory, DAQmxReadIDPinMemory, DAQmxWaitForNextSampleClock, DAQmxGetRealTimeAttribute, DAQmxSetRealTimeAttribute
+public DAQmxResetRealTimeAttribute, DAQmxIsReadOrWriteLate, DAQmxSaveTask, DAQmxSaveGlobalChan, DAQmxSaveScale, DAQmxDeleteSavedTask
+public DAQmxDeleteSavedGlobalChan, DAQmxDeleteSavedScale, DAQmxGetPersistedTaskAttribute, DAQmxGetPersistedChanAttribute, DAQmxGetPersistedScaleAttribute, DAQmxGetSystemInfoAttribute
+public DAQmxSetDigitalPowerUpStates, DAQmxSetDigitalPowerUpStatesEx, DAQmxGetDigitalPowerUpStates, DAQmxGetDigitalPowerUpStatesEx, DAQmxSetDigitalPullUpPullDownStates, DAQmxSetDigitalPullUpPullDownStatesEx
+public DAQmxGetDigitalPullUpPullDownStates, DAQmxGetDigitalPullUpPullDownStatesEx, DAQmxSetAnalogPowerUpStates, DAQmxSetAnalogPowerUpStatesWithOutputType, DAQmxGetAnalogPowerUpStates, DAQmxGetAnalogPowerUpStatesWithOutputType
+public DAQmxSetDigitalLogicFamilyPowerUpState, DAQmxGetDigitalLogicFamilyPowerUpState, DAQmxAddNetworkDevice, DAQmxDeleteNetworkDevice, DAQmxReserveNetworkDevice, DAQmxUnreserveNetworkDevice
+public DAQmxAutoConfigureCDAQSyncConnections, DAQmxGetAutoConfiguredCDAQSyncConnections, DAQmxAreConfiguredCDAQSyncPortsDisconnected, DAQmxGetDisconnectedCDAQSyncPorts, DAQmxAddCDAQSyncConnection, DAQmxRemoveCDAQSyncConnection
+public DAQmxGetErrorString, DAQmxGetExtendedErrorInfo, DAQmxGetBufInputBufSize, DAQmxSetBufInputBufSize, DAQmxResetBufInputBufSize, DAQmxGetBufInputOnbrdBufSize
+public DAQmxGetBufOutputBufSize, DAQmxSetBufOutputBufSize, DAQmxResetBufOutputBufSize, DAQmxGetBufOutputOnbrdBufSize, DAQmxSetBufOutputOnbrdBufSize, DAQmxResetBufOutputOnbrdBufSize
+public DAQmxGetSelfCalSupported, DAQmxGetSelfCalLastTemp, DAQmxGetExtCalRecommendedInterval, DAQmxGetExtCalLastTemp, DAQmxGetCalUserDefinedInfo, DAQmxSetCalUserDefinedInfo
+public DAQmxGetCalUserDefinedInfoMaxSize, DAQmxGetCalDevTemp, DAQmxGetCalAccConnectionCount, DAQmxSetCalAccConnectionCount, DAQmxGetCalRecommendedAccConnectionCountLimit, DAQmxGetAIMax
+public DAQmxSetAIMax, DAQmxResetAIMax, DAQmxGetAIMin, DAQmxSetAIMin, DAQmxResetAIMin, DAQmxGetAICustomScaleName
+public DAQmxSetAICustomScaleName, DAQmxResetAICustomScaleName, DAQmxGetAIMeasType, DAQmxGetAIVoltageUnits, DAQmxSetAIVoltageUnits, DAQmxResetAIVoltageUnits
+public DAQmxGetAIVoltagedBRef, DAQmxSetAIVoltagedBRef, DAQmxResetAIVoltagedBRef, DAQmxGetAIVoltageACRMSUnits, DAQmxSetAIVoltageACRMSUnits, DAQmxResetAIVoltageACRMSUnits
+public DAQmxGetAITempUnits, DAQmxSetAITempUnits, DAQmxResetAITempUnits, DAQmxGetAIThrmcplType, DAQmxSetAIThrmcplType, DAQmxResetAIThrmcplType
+public DAQmxGetAIThrmcplScaleType, DAQmxSetAIThrmcplScaleType, DAQmxResetAIThrmcplScaleType, DAQmxGetAIThrmcplCJCSrc, DAQmxGetAIThrmcplCJCVal, DAQmxSetAIThrmcplCJCVal
+public DAQmxResetAIThrmcplCJCVal, DAQmxGetAIThrmcplCJCChan, DAQmxGetAIRTDType, DAQmxSetAIRTDType, DAQmxResetAIRTDType, DAQmxGetAIRTDR0
+public DAQmxSetAIRTDR0, DAQmxResetAIRTDR0, DAQmxGetAIRTDA, DAQmxSetAIRTDA, DAQmxResetAIRTDA, DAQmxGetAIRTDB
+public DAQmxSetAIRTDB, DAQmxResetAIRTDB, DAQmxGetAIRTDC, DAQmxSetAIRTDC, DAQmxResetAIRTDC, DAQmxGetAIThrmstrA
+public DAQmxSetAIThrmstrA, DAQmxResetAIThrmstrA, DAQmxGetAIThrmstrB, DAQmxSetAIThrmstrB, DAQmxResetAIThrmstrB, DAQmxGetAIThrmstrC
+public DAQmxSetAIThrmstrC, DAQmxResetAIThrmstrC, DAQmxGetAIThrmstrR1, DAQmxSetAIThrmstrR1, DAQmxResetAIThrmstrR1, DAQmxGetAIForceReadFromChan
+public DAQmxSetAIForceReadFromChan, DAQmxResetAIForceReadFromChan, DAQmxGetAICurrentUnits, DAQmxSetAICurrentUnits, DAQmxResetAICurrentUnits, DAQmxGetAICurrentACRMSUnits
+public DAQmxSetAICurrentACRMSUnits, DAQmxResetAICurrentACRMSUnits, DAQmxGetAIStrainUnits, DAQmxSetAIStrainUnits, DAQmxResetAIStrainUnits, DAQmxGetAIStrainGageForceReadFromChan
+public DAQmxSetAIStrainGageForceReadFromChan, DAQmxResetAIStrainGageForceReadFromChan, DAQmxGetAIStrainGageGageFactor, DAQmxSetAIStrainGageGageFactor, DAQmxResetAIStrainGageGageFactor, DAQmxGetAIStrainGagePoissonRatio
+public DAQmxSetAIStrainGagePoissonRatio, DAQmxResetAIStrainGagePoissonRatio, DAQmxGetAIStrainGageCfg, DAQmxSetAIStrainGageCfg, DAQmxResetAIStrainGageCfg, DAQmxGetAIRosetteStrainGageRosetteType
+public DAQmxGetAIRosetteStrainGageOrientation, DAQmxSetAIRosetteStrainGageOrientation, DAQmxResetAIRosetteStrainGageOrientation, DAQmxGetAIRosetteStrainGageStrainChans, DAQmxGetAIRosetteStrainGageRosetteMeasType, DAQmxSetAIRosetteStrainGageRosetteMeasType
+public DAQmxResetAIRosetteStrainGageRosetteMeasType, DAQmxGetAIResistanceUnits, DAQmxSetAIResistanceUnits, DAQmxResetAIResistanceUnits, DAQmxGetAIFreqUnits, DAQmxSetAIFreqUnits
+public DAQmxResetAIFreqUnits, DAQmxGetAIFreqThreshVoltage, DAQmxSetAIFreqThreshVoltage, DAQmxResetAIFreqThreshVoltage, DAQmxGetAIFreqHyst, DAQmxSetAIFreqHyst
+public DAQmxResetAIFreqHyst, DAQmxGetAILVDTUnits, DAQmxSetAILVDTUnits, DAQmxResetAILVDTUnits, DAQmxGetAILVDTSensitivity, DAQmxSetAILVDTSensitivity
+public DAQmxResetAILVDTSensitivity, DAQmxGetAILVDTSensitivityUnits, DAQmxSetAILVDTSensitivityUnits, DAQmxResetAILVDTSensitivityUnits, DAQmxGetAIRVDTUnits, DAQmxSetAIRVDTUnits
+public DAQmxResetAIRVDTUnits, DAQmxGetAIRVDTSensitivity, DAQmxSetAIRVDTSensitivity, DAQmxResetAIRVDTSensitivity, DAQmxGetAIRVDTSensitivityUnits, DAQmxSetAIRVDTSensitivityUnits
+public DAQmxResetAIRVDTSensitivityUnits, DAQmxGetAIEddyCurrentProxProbeUnits, DAQmxSetAIEddyCurrentProxProbeUnits, DAQmxResetAIEddyCurrentProxProbeUnits, DAQmxGetAIEddyCurrentProxProbeSensitivity, DAQmxSetAIEddyCurrentProxProbeSensitivity
+public DAQmxResetAIEddyCurrentProxProbeSensitivity, DAQmxGetAIEddyCurrentProxProbeSensitivityUnits, DAQmxSetAIEddyCurrentProxProbeSensitivityUnits, DAQmxResetAIEddyCurrentProxProbeSensitivityUnits, DAQmxGetAIPowerUnits, DAQmxSetAIPowerUnits
+public DAQmxResetAIPowerUnits, DAQmxGetAICalculatedPowerVoltageMax, DAQmxSetAICalculatedPowerVoltageMax, DAQmxResetAICalculatedPowerVoltageMax, DAQmxGetAICalculatedPowerVoltageMin, DAQmxSetAICalculatedPowerVoltageMin
+public DAQmxResetAICalculatedPowerVoltageMin, DAQmxGetAICalculatedPowerCurrentMax, DAQmxSetAICalculatedPowerCurrentMax, DAQmxResetAICalculatedPowerCurrentMax, DAQmxGetAICalculatedPowerCurrentMin, DAQmxSetAICalculatedPowerCurrentMin
+public DAQmxResetAICalculatedPowerCurrentMin, DAQmxGetAISoundPressureMaxSoundPressureLvl, DAQmxSetAISoundPressureMaxSoundPressureLvl, DAQmxResetAISoundPressureMaxSoundPressureLvl, DAQmxGetAISoundPressureUnits, DAQmxSetAISoundPressureUnits
+public DAQmxResetAISoundPressureUnits, DAQmxGetAISoundPressuredBRef, DAQmxSetAISoundPressuredBRef, DAQmxResetAISoundPressuredBRef, DAQmxGetAIMicrophoneSensitivity, DAQmxSetAIMicrophoneSensitivity
+public DAQmxResetAIMicrophoneSensitivity, DAQmxGetAIAccelUnits, DAQmxSetAIAccelUnits, DAQmxResetAIAccelUnits, DAQmxGetAIAcceldBRef, DAQmxSetAIAcceldBRef
+public DAQmxResetAIAcceldBRef, DAQmxGetAIAccel4WireDCVoltageSensitivity, DAQmxSetAIAccel4WireDCVoltageSensitivity, DAQmxResetAIAccel4WireDCVoltageSensitivity, DAQmxGetAIAccel4WireDCVoltageSensitivityUnits, DAQmxSetAIAccel4WireDCVoltageSensitivityUnits
+public DAQmxResetAIAccel4WireDCVoltageSensitivityUnits, DAQmxGetAIAccelSensitivity, DAQmxSetAIAccelSensitivity, DAQmxResetAIAccelSensitivity, DAQmxGetAIAccelSensitivityUnits, DAQmxSetAIAccelSensitivityUnits
+public DAQmxResetAIAccelSensitivityUnits, DAQmxGetAIAccelChargeSensitivity, DAQmxSetAIAccelChargeSensitivity, DAQmxResetAIAccelChargeSensitivity, DAQmxGetAIAccelChargeSensitivityUnits, DAQmxSetAIAccelChargeSensitivityUnits
+public DAQmxResetAIAccelChargeSensitivityUnits, DAQmxGetAIVelocityUnits, DAQmxSetAIVelocityUnits, DAQmxResetAIVelocityUnits, DAQmxGetAIVelocityIEPESensordBRef, DAQmxSetAIVelocityIEPESensordBRef
+public DAQmxResetAIVelocityIEPESensordBRef, DAQmxGetAIVelocityIEPESensorSensitivity, DAQmxSetAIVelocityIEPESensorSensitivity, DAQmxResetAIVelocityIEPESensorSensitivity, DAQmxGetAIVelocityIEPESensorSensitivityUnits, DAQmxSetAIVelocityIEPESensorSensitivityUnits
+public DAQmxResetAIVelocityIEPESensorSensitivityUnits, DAQmxGetAIForceUnits, DAQmxSetAIForceUnits, DAQmxResetAIForceUnits, DAQmxGetAIForceIEPESensorSensitivity, DAQmxSetAIForceIEPESensorSensitivity
+public DAQmxResetAIForceIEPESensorSensitivity, DAQmxGetAIForceIEPESensorSensitivityUnits, DAQmxSetAIForceIEPESensorSensitivityUnits, DAQmxResetAIForceIEPESensorSensitivityUnits, DAQmxGetAIPressureUnits, DAQmxSetAIPressureUnits
+public DAQmxResetAIPressureUnits, DAQmxGetAITorqueUnits, DAQmxSetAITorqueUnits, DAQmxResetAITorqueUnits, DAQmxGetAIBridgeUnits, DAQmxSetAIBridgeUnits
+public DAQmxResetAIBridgeUnits, DAQmxGetAIBridgeElectricalUnits, DAQmxSetAIBridgeElectricalUnits, DAQmxResetAIBridgeElectricalUnits, DAQmxGetAIBridgePhysicalUnits, DAQmxSetAIBridgePhysicalUnits
+public DAQmxResetAIBridgePhysicalUnits, DAQmxGetAIBridgeScaleType, DAQmxSetAIBridgeScaleType, DAQmxResetAIBridgeScaleType, DAQmxGetAIBridgeTwoPointLinFirstElectricalVal, DAQmxSetAIBridgeTwoPointLinFirstElectricalVal
+public DAQmxResetAIBridgeTwoPointLinFirstElectricalVal, DAQmxGetAIBridgeTwoPointLinFirstPhysicalVal, DAQmxSetAIBridgeTwoPointLinFirstPhysicalVal, DAQmxResetAIBridgeTwoPointLinFirstPhysicalVal, DAQmxGetAIBridgeTwoPointLinSecondElectricalVal, DAQmxSetAIBridgeTwoPointLinSecondElectricalVal
+public DAQmxResetAIBridgeTwoPointLinSecondElectricalVal, DAQmxGetAIBridgeTwoPointLinSecondPhysicalVal, DAQmxSetAIBridgeTwoPointLinSecondPhysicalVal, DAQmxResetAIBridgeTwoPointLinSecondPhysicalVal, DAQmxGetAIBridgeTableElectricalVals, DAQmxSetAIBridgeTableElectricalVals
+public DAQmxResetAIBridgeTableElectricalVals, DAQmxGetAIBridgeTablePhysicalVals, DAQmxSetAIBridgeTablePhysicalVals, DAQmxResetAIBridgeTablePhysicalVals, DAQmxGetAIBridgePolyForwardCoeff, DAQmxSetAIBridgePolyForwardCoeff
+public DAQmxResetAIBridgePolyForwardCoeff, DAQmxGetAIBridgePolyReverseCoeff, DAQmxSetAIBridgePolyReverseCoeff, DAQmxResetAIBridgePolyReverseCoeff, DAQmxGetAIChargeUnits, DAQmxSetAIChargeUnits
+public DAQmxResetAIChargeUnits, DAQmxGetAIIsTEDS, DAQmxGetAITEDSUnits, DAQmxGetAICoupling, DAQmxSetAICoupling, DAQmxResetAICoupling
+public DAQmxGetAIImpedance, DAQmxSetAIImpedance, DAQmxResetAIImpedance, DAQmxGetAITermCfg, DAQmxSetAITermCfg, DAQmxResetAITermCfg
+public DAQmxGetAIInputSrc, DAQmxSetAIInputSrc, DAQmxResetAIInputSrc, DAQmxGetAIResistanceCfg, DAQmxSetAIResistanceCfg, DAQmxResetAIResistanceCfg
+public DAQmxGetAILeadWireResistance, DAQmxSetAILeadWireResistance, DAQmxResetAILeadWireResistance, DAQmxGetAIBridgeCfg, DAQmxSetAIBridgeCfg, DAQmxResetAIBridgeCfg
+public DAQmxGetAIBridgeNomResistance, DAQmxSetAIBridgeNomResistance, DAQmxResetAIBridgeNomResistance, DAQmxGetAIBridgeInitialVoltage, DAQmxSetAIBridgeInitialVoltage, DAQmxResetAIBridgeInitialVoltage
+public DAQmxGetAIBridgeInitialRatio, DAQmxSetAIBridgeInitialRatio, DAQmxResetAIBridgeInitialRatio, DAQmxGetAIBridgeShuntCalEnable, DAQmxSetAIBridgeShuntCalEnable, DAQmxResetAIBridgeShuntCalEnable
+public DAQmxGetAIBridgeShuntCalSelect, DAQmxSetAIBridgeShuntCalSelect, DAQmxResetAIBridgeShuntCalSelect, DAQmxGetAIBridgeShuntCalShuntCalASrc, DAQmxSetAIBridgeShuntCalShuntCalASrc, DAQmxResetAIBridgeShuntCalShuntCalASrc
+public DAQmxGetAIBridgeShuntCalGainAdjust, DAQmxSetAIBridgeShuntCalGainAdjust, DAQmxResetAIBridgeShuntCalGainAdjust, DAQmxGetAIBridgeShuntCalShuntCalAResistance, DAQmxSetAIBridgeShuntCalShuntCalAResistance, DAQmxResetAIBridgeShuntCalShuntCalAResistance
+public DAQmxGetAIBridgeShuntCalShuntCalAActualResistance, DAQmxSetAIBridgeShuntCalShuntCalAActualResistance, DAQmxResetAIBridgeShuntCalShuntCalAActualResistance, DAQmxGetAIBridgeShuntCalShuntCalBResistance, DAQmxSetAIBridgeShuntCalShuntCalBResistance, DAQmxResetAIBridgeShuntCalShuntCalBResistance
+public DAQmxGetAIBridgeShuntCalShuntCalBActualResistance, DAQmxSetAIBridgeShuntCalShuntCalBActualResistance, DAQmxResetAIBridgeShuntCalShuntCalBActualResistance, DAQmxGetAIBridgeBalanceCoarsePot, DAQmxSetAIBridgeBalanceCoarsePot, DAQmxResetAIBridgeBalanceCoarsePot
+public DAQmxGetAIBridgeBalanceFinePot, DAQmxSetAIBridgeBalanceFinePot, DAQmxResetAIBridgeBalanceFinePot, DAQmxGetAICurrentShuntLoc, DAQmxSetAICurrentShuntLoc, DAQmxResetAICurrentShuntLoc
+public DAQmxGetAICurrentShuntResistance, DAQmxSetAICurrentShuntResistance, DAQmxResetAICurrentShuntResistance, DAQmxGetAIExcitSense, DAQmxSetAIExcitSense, DAQmxResetAIExcitSense
+public DAQmxGetAIExcitSrc, DAQmxSetAIExcitSrc, DAQmxResetAIExcitSrc, DAQmxGetAIExcitVal, DAQmxSetAIExcitVal, DAQmxResetAIExcitVal
+public DAQmxGetAIExcitUseForScaling, DAQmxSetAIExcitUseForScaling, DAQmxResetAIExcitUseForScaling, DAQmxGetAIExcitUseMultiplexed, DAQmxSetAIExcitUseMultiplexed, DAQmxResetAIExcitUseMultiplexed
+public DAQmxGetAIExcitActualVal, DAQmxSetAIExcitActualVal, DAQmxResetAIExcitActualVal, DAQmxGetAIExcitDCorAC, DAQmxSetAIExcitDCorAC, DAQmxResetAIExcitDCorAC
+public DAQmxGetAIExcitVoltageOrCurrent, DAQmxSetAIExcitVoltageOrCurrent, DAQmxResetAIExcitVoltageOrCurrent, DAQmxGetAIExcitIdleOutputBehavior, DAQmxSetAIExcitIdleOutputBehavior, DAQmxResetAIExcitIdleOutputBehavior
+public DAQmxGetAIACExcitFreq, DAQmxSetAIACExcitFreq, DAQmxResetAIACExcitFreq, DAQmxGetAIACExcitSyncEnable, DAQmxSetAIACExcitSyncEnable, DAQmxResetAIACExcitSyncEnable
+public DAQmxGetAIACExcitWireMode, DAQmxSetAIACExcitWireMode, DAQmxResetAIACExcitWireMode, DAQmxGetAISensorPowerVoltage, DAQmxSetAISensorPowerVoltage, DAQmxResetAISensorPowerVoltage
+public DAQmxGetAISensorPowerCfg, DAQmxSetAISensorPowerCfg, DAQmxResetAISensorPowerCfg, DAQmxGetAISensorPowerType, DAQmxSetAISensorPowerType, DAQmxResetAISensorPowerType
+public DAQmxGetAIOpenThrmcplDetectEnable, DAQmxSetAIOpenThrmcplDetectEnable, DAQmxResetAIOpenThrmcplDetectEnable, DAQmxGetAIThrmcplLeadOffsetVoltage, DAQmxSetAIThrmcplLeadOffsetVoltage, DAQmxResetAIThrmcplLeadOffsetVoltage
+public DAQmxGetAIAtten, DAQmxSetAIAtten, DAQmxResetAIAtten, DAQmxGetAIProbeAtten, DAQmxSetAIProbeAtten, DAQmxResetAIProbeAtten
+public DAQmxGetAILowpassEnable, DAQmxSetAILowpassEnable, DAQmxResetAILowpassEnable, DAQmxGetAILowpassCutoffFreq, DAQmxSetAILowpassCutoffFreq, DAQmxResetAILowpassCutoffFreq
+public DAQmxGetAILowpassSwitchCapClkSrc, DAQmxSetAILowpassSwitchCapClkSrc, DAQmxResetAILowpassSwitchCapClkSrc, DAQmxGetAILowpassSwitchCapExtClkFreq, DAQmxSetAILowpassSwitchCapExtClkFreq, DAQmxResetAILowpassSwitchCapExtClkFreq
+public DAQmxGetAILowpassSwitchCapExtClkDiv, DAQmxSetAILowpassSwitchCapExtClkDiv, DAQmxResetAILowpassSwitchCapExtClkDiv, DAQmxGetAILowpassSwitchCapOutClkDiv, DAQmxSetAILowpassSwitchCapOutClkDiv, DAQmxResetAILowpassSwitchCapOutClkDiv
+public DAQmxGetAIDigFltrEnable, DAQmxSetAIDigFltrEnable, DAQmxResetAIDigFltrEnable, DAQmxGetAIDigFltrType, DAQmxSetAIDigFltrType, DAQmxResetAIDigFltrType
+public DAQmxGetAIDigFltrResponse, DAQmxSetAIDigFltrResponse, DAQmxResetAIDigFltrResponse, DAQmxGetAIDigFltrOrder, DAQmxSetAIDigFltrOrder, DAQmxResetAIDigFltrOrder
+public DAQmxGetAIDigFltrLowpassCutoffFreq, DAQmxSetAIDigFltrLowpassCutoffFreq, DAQmxResetAIDigFltrLowpassCutoffFreq, DAQmxGetAIDigFltrHighpassCutoffFreq, DAQmxSetAIDigFltrHighpassCutoffFreq, DAQmxResetAIDigFltrHighpassCutoffFreq
+public DAQmxGetAIDigFltrBandpassCenterFreq, DAQmxSetAIDigFltrBandpassCenterFreq, DAQmxResetAIDigFltrBandpassCenterFreq, DAQmxGetAIDigFltrBandpassWidth, DAQmxSetAIDigFltrBandpassWidth, DAQmxResetAIDigFltrBandpassWidth
+public DAQmxGetAIDigFltrNotchCenterFreq, DAQmxSetAIDigFltrNotchCenterFreq, DAQmxResetAIDigFltrNotchCenterFreq, DAQmxGetAIDigFltrNotchWidth, DAQmxSetAIDigFltrNotchWidth, DAQmxResetAIDigFltrNotchWidth
+public DAQmxGetAIDigFltrCoeff, DAQmxSetAIDigFltrCoeff, DAQmxResetAIDigFltrCoeff, DAQmxGetAIFilterEnable, DAQmxSetAIFilterEnable, DAQmxResetAIFilterEnable
+public DAQmxGetAIFilterFreq, DAQmxSetAIFilterFreq, DAQmxResetAIFilterFreq, DAQmxGetAIFilterResponse, DAQmxSetAIFilterResponse, DAQmxResetAIFilterResponse
+public DAQmxGetAIFilterOrder, DAQmxSetAIFilterOrder, DAQmxResetAIFilterOrder, DAQmxGetAIFilterDelay, DAQmxGetAIFilterDelayUnits, DAQmxSetAIFilterDelayUnits
+public DAQmxResetAIFilterDelayUnits, DAQmxGetAIRemoveFilterDelay, DAQmxSetAIRemoveFilterDelay, DAQmxResetAIRemoveFilterDelay, DAQmxGetAIFilterDelayAdjustment, DAQmxSetAIFilterDelayAdjustment
+public DAQmxResetAIFilterDelayAdjustment, DAQmxGetAIAnalogPathDelay, DAQmxGetAIAnalogPathDelayUnits, DAQmxSetAIAnalogPathDelayUnits, DAQmxResetAIAnalogPathDelayUnits, DAQmxGetAIRemoveAnalogPathDelay
+public DAQmxSetAIRemoveAnalogPathDelay, DAQmxResetAIRemoveAnalogPathDelay, DAQmxGetAIAveragingWinSize, DAQmxSetAIAveragingWinSize, DAQmxResetAIAveragingWinSize, DAQmxGetAIResolutionUnits
+public DAQmxGetAIResolution, DAQmxGetAIRawSampSize, DAQmxGetAIRawSampJustification, DAQmxGetAIADCTimingMode, DAQmxSetAIADCTimingMode, DAQmxResetAIADCTimingMode
+public DAQmxGetAIADCCustomTimingMode, DAQmxSetAIADCCustomTimingMode, DAQmxResetAIADCCustomTimingMode, DAQmxGetAIDitherEnable, DAQmxSetAIDitherEnable, DAQmxResetAIDitherEnable
+public DAQmxGetAIChanCalHasValidCalInfo, DAQmxGetAIChanCalEnableCal, DAQmxSetAIChanCalEnableCal, DAQmxResetAIChanCalEnableCal, DAQmxGetAIChanCalApplyCalIfExp, DAQmxSetAIChanCalApplyCalIfExp
+public DAQmxResetAIChanCalApplyCalIfExp, DAQmxGetAIChanCalScaleType, DAQmxSetAIChanCalScaleType, DAQmxResetAIChanCalScaleType, DAQmxGetAIChanCalTablePreScaledVals, DAQmxSetAIChanCalTablePreScaledVals
+public DAQmxResetAIChanCalTablePreScaledVals, DAQmxGetAIChanCalTableScaledVals, DAQmxSetAIChanCalTableScaledVals, DAQmxResetAIChanCalTableScaledVals, DAQmxGetAIChanCalPolyForwardCoeff, DAQmxSetAIChanCalPolyForwardCoeff
+public DAQmxResetAIChanCalPolyForwardCoeff, DAQmxGetAIChanCalPolyReverseCoeff, DAQmxSetAIChanCalPolyReverseCoeff, DAQmxResetAIChanCalPolyReverseCoeff, DAQmxGetAIChanCalOperatorName, DAQmxSetAIChanCalOperatorName
+public DAQmxResetAIChanCalOperatorName, DAQmxGetAIChanCalDesc, DAQmxSetAIChanCalDesc, DAQmxResetAIChanCalDesc, DAQmxGetAIChanCalVerifRefVals, DAQmxSetAIChanCalVerifRefVals
+public DAQmxResetAIChanCalVerifRefVals, DAQmxGetAIChanCalVerifAcqVals, DAQmxSetAIChanCalVerifAcqVals, DAQmxResetAIChanCalVerifAcqVals, DAQmxGetAIRngHigh, DAQmxSetAIRngHigh
+public DAQmxResetAIRngHigh, DAQmxGetAIRngLow, DAQmxSetAIRngLow, DAQmxResetAIRngLow, DAQmxGetAIDCOffset, DAQmxSetAIDCOffset
+public DAQmxResetAIDCOffset, DAQmxGetAIGain, DAQmxSetAIGain, DAQmxResetAIGain, DAQmxGetAISampAndHoldEnable, DAQmxSetAISampAndHoldEnable
+public DAQmxResetAISampAndHoldEnable, DAQmxGetAIAutoZeroMode, DAQmxSetAIAutoZeroMode, DAQmxResetAIAutoZeroMode, DAQmxGetAIChopEnable, DAQmxSetAIChopEnable
+public DAQmxResetAIChopEnable, DAQmxGetAIDataXferMaxRate, DAQmxSetAIDataXferMaxRate, DAQmxResetAIDataXferMaxRate, DAQmxGetAIDataXferMech, DAQmxSetAIDataXferMech
+public DAQmxResetAIDataXferMech, DAQmxGetAIDataXferReqCond, DAQmxSetAIDataXferReqCond, DAQmxResetAIDataXferReqCond, DAQmxGetAIDataXferCustomThreshold, DAQmxSetAIDataXferCustomThreshold
+public DAQmxResetAIDataXferCustomThreshold, DAQmxGetAIUsbXferReqSize, DAQmxSetAIUsbXferReqSize, DAQmxResetAIUsbXferReqSize, DAQmxGetAIUsbXferReqCount, DAQmxSetAIUsbXferReqCount
+public DAQmxResetAIUsbXferReqCount, DAQmxGetAIMemMapEnable, DAQmxSetAIMemMapEnable, DAQmxResetAIMemMapEnable, DAQmxGetAIRawDataCompressionType, DAQmxSetAIRawDataCompressionType
+public DAQmxResetAIRawDataCompressionType, DAQmxGetAILossyLSBRemovalCompressedSampSize, DAQmxSetAILossyLSBRemovalCompressedSampSize, DAQmxResetAILossyLSBRemovalCompressedSampSize, DAQmxGetAIDevScalingCoeff, DAQmxGetAIEnhancedAliasRejectionEnable
+public DAQmxSetAIEnhancedAliasRejectionEnable, DAQmxResetAIEnhancedAliasRejectionEnable, DAQmxGetAIOpenChanDetectEnable, DAQmxSetAIOpenChanDetectEnable, DAQmxResetAIOpenChanDetectEnable, DAQmxGetAIInputLimitsFaultDetectUpperLimit
+public DAQmxSetAIInputLimitsFaultDetectUpperLimit, DAQmxResetAIInputLimitsFaultDetectUpperLimit, DAQmxGetAIInputLimitsFaultDetectLowerLimit, DAQmxSetAIInputLimitsFaultDetectLowerLimit, DAQmxResetAIInputLimitsFaultDetectLowerLimit, DAQmxGetAIInputLimitsFaultDetectEnable
+public DAQmxSetAIInputLimitsFaultDetectEnable, DAQmxResetAIInputLimitsFaultDetectEnable, DAQmxGetAIPowerSupplyFaultDetectEnable, DAQmxSetAIPowerSupplyFaultDetectEnable, DAQmxResetAIPowerSupplyFaultDetectEnable, DAQmxGetAIOvercurrentDetectEnable
+public DAQmxSetAIOvercurrentDetectEnable, DAQmxResetAIOvercurrentDetectEnable, DAQmxGetAOMax, DAQmxSetAOMax, DAQmxResetAOMax, DAQmxGetAOMin
+public DAQmxSetAOMin, DAQmxResetAOMin, DAQmxGetAOCustomScaleName, DAQmxSetAOCustomScaleName, DAQmxResetAOCustomScaleName, DAQmxGetAOOutputType
+public DAQmxGetAOVoltageUnits, DAQmxSetAOVoltageUnits, DAQmxResetAOVoltageUnits, DAQmxGetAOVoltageCurrentLimit, DAQmxSetAOVoltageCurrentLimit, DAQmxResetAOVoltageCurrentLimit
+public DAQmxGetAOCurrentUnits, DAQmxSetAOCurrentUnits, DAQmxResetAOCurrentUnits, DAQmxGetAOFuncGenType, DAQmxSetAOFuncGenType, DAQmxResetAOFuncGenType
+public DAQmxGetAOFuncGenFreq, DAQmxSetAOFuncGenFreq, DAQmxResetAOFuncGenFreq, DAQmxGetAOFuncGenAmplitude, DAQmxSetAOFuncGenAmplitude, DAQmxResetAOFuncGenAmplitude
+public DAQmxGetAOFuncGenOffset, DAQmxSetAOFuncGenOffset, DAQmxResetAOFuncGenOffset, DAQmxGetAOFuncGenStartPhase, DAQmxSetAOFuncGenStartPhase, DAQmxResetAOFuncGenStartPhase
+public DAQmxGetAOFuncGenSquareDutyCycle, DAQmxSetAOFuncGenSquareDutyCycle, DAQmxResetAOFuncGenSquareDutyCycle, DAQmxGetAOFuncGenModulationType, DAQmxSetAOFuncGenModulationType, DAQmxResetAOFuncGenModulationType
+public DAQmxGetAOFuncGenFMDeviation, DAQmxSetAOFuncGenFMDeviation, DAQmxResetAOFuncGenFMDeviation, DAQmxGetAOOutputImpedance, DAQmxSetAOOutputImpedance, DAQmxResetAOOutputImpedance
+public DAQmxGetAOLoadImpedance, DAQmxSetAOLoadImpedance, DAQmxResetAOLoadImpedance, DAQmxGetAOIdleOutputBehavior, DAQmxSetAOIdleOutputBehavior, DAQmxResetAOIdleOutputBehavior
+public DAQmxGetAOTermCfg, DAQmxSetAOTermCfg, DAQmxResetAOTermCfg, DAQmxGetAOCommonModeOffset, DAQmxSetAOCommonModeOffset, DAQmxResetAOCommonModeOffset
+public DAQmxGetAOResolutionUnits, DAQmxSetAOResolutionUnits, DAQmxResetAOResolutionUnits, DAQmxGetAOResolution, DAQmxGetAODACRngHigh, DAQmxSetAODACRngHigh
+public DAQmxResetAODACRngHigh, DAQmxGetAODACRngLow, DAQmxSetAODACRngLow, DAQmxResetAODACRngLow, DAQmxGetAODACRefConnToGnd, DAQmxSetAODACRefConnToGnd
+public DAQmxResetAODACRefConnToGnd, DAQmxGetAODACRefAllowConnToGnd, DAQmxSetAODACRefAllowConnToGnd, DAQmxResetAODACRefAllowConnToGnd, DAQmxGetAODACRefSrc, DAQmxSetAODACRefSrc
+public DAQmxResetAODACRefSrc, DAQmxGetAODACRefExtSrc, DAQmxSetAODACRefExtSrc, DAQmxResetAODACRefExtSrc, DAQmxGetAODACRefVal, DAQmxSetAODACRefVal
+public DAQmxResetAODACRefVal, DAQmxGetAODACOffsetSrc, DAQmxSetAODACOffsetSrc, DAQmxResetAODACOffsetSrc, DAQmxGetAODACOffsetExtSrc, DAQmxSetAODACOffsetExtSrc
+public DAQmxResetAODACOffsetExtSrc, DAQmxGetAODACOffsetVal, DAQmxSetAODACOffsetVal, DAQmxResetAODACOffsetVal, DAQmxGetAOReglitchEnable, DAQmxSetAOReglitchEnable
+public DAQmxResetAOReglitchEnable, DAQmxGetAOFilterDelay, DAQmxSetAOFilterDelay, DAQmxResetAOFilterDelay, DAQmxGetAOFilterDelayUnits, DAQmxSetAOFilterDelayUnits
+public DAQmxResetAOFilterDelayUnits, DAQmxGetAOFilterDelayAdjustment, DAQmxSetAOFilterDelayAdjustment, DAQmxResetAOFilterDelayAdjustment, DAQmxGetAOGain, DAQmxSetAOGain
+public DAQmxResetAOGain, DAQmxGetAOUseOnlyOnBrdMem, DAQmxSetAOUseOnlyOnBrdMem, DAQmxResetAOUseOnlyOnBrdMem, DAQmxGetAODataXferMech, DAQmxSetAODataXferMech
+public DAQmxResetAODataXferMech, DAQmxGetAODataXferReqCond, DAQmxSetAODataXferReqCond, DAQmxResetAODataXferReqCond, DAQmxGetAOUsbXferReqSize, DAQmxSetAOUsbXferReqSize
+public DAQmxResetAOUsbXferReqSize, DAQmxGetAOUsbXferReqCount, DAQmxSetAOUsbXferReqCount, DAQmxResetAOUsbXferReqCount, DAQmxGetAOMemMapEnable, DAQmxSetAOMemMapEnable
+public DAQmxResetAOMemMapEnable, DAQmxGetAODevScalingCoeff, DAQmxGetAOEnhancedImageRejectionEnable, DAQmxSetAOEnhancedImageRejectionEnable, DAQmxResetAOEnhancedImageRejectionEnable, DAQmxGetDIInvertLines
+public DAQmxSetDIInvertLines, DAQmxResetDIInvertLines, DAQmxGetDINumLines, DAQmxGetDIDigFltrEnable, DAQmxSetDIDigFltrEnable, DAQmxResetDIDigFltrEnable
+public DAQmxGetDIDigFltrMinPulseWidth, DAQmxSetDIDigFltrMinPulseWidth, DAQmxResetDIDigFltrMinPulseWidth, DAQmxGetDIDigFltrEnableBusMode, DAQmxSetDIDigFltrEnableBusMode, DAQmxResetDIDigFltrEnableBusMode
+public DAQmxGetDIDigFltrTimebaseSrc, DAQmxSetDIDigFltrTimebaseSrc, DAQmxResetDIDigFltrTimebaseSrc, DAQmxGetDIDigFltrTimebaseRate, DAQmxSetDIDigFltrTimebaseRate, DAQmxResetDIDigFltrTimebaseRate
+public DAQmxGetDIDigSyncEnable, DAQmxSetDIDigSyncEnable, DAQmxResetDIDigSyncEnable, DAQmxGetDITristate, DAQmxSetDITristate, DAQmxResetDITristate
+public DAQmxGetDILogicFamily, DAQmxSetDILogicFamily, DAQmxResetDILogicFamily, DAQmxGetDIDataXferMech, DAQmxSetDIDataXferMech, DAQmxResetDIDataXferMech
+public DAQmxGetDIDataXferReqCond, DAQmxSetDIDataXferReqCond, DAQmxResetDIDataXferReqCond, DAQmxGetDIUsbXferReqSize, DAQmxSetDIUsbXferReqSize, DAQmxResetDIUsbXferReqSize
+public DAQmxGetDIUsbXferReqCount, DAQmxSetDIUsbXferReqCount, DAQmxResetDIUsbXferReqCount, DAQmxGetDIMemMapEnable, DAQmxSetDIMemMapEnable, DAQmxResetDIMemMapEnable
+public DAQmxGetDIAcquireOn, DAQmxSetDIAcquireOn, DAQmxResetDIAcquireOn, DAQmxGetDOOutputDriveType, DAQmxSetDOOutputDriveType, DAQmxResetDOOutputDriveType
+public DAQmxGetDOInvertLines, DAQmxSetDOInvertLines, DAQmxResetDOInvertLines, DAQmxGetDONumLines, DAQmxGetDOTristate, DAQmxSetDOTristate
+public DAQmxResetDOTristate, DAQmxGetDOLineStatesStartState, DAQmxSetDOLineStatesStartState, DAQmxResetDOLineStatesStartState, DAQmxGetDOLineStatesPausedState, DAQmxSetDOLineStatesPausedState
+public DAQmxResetDOLineStatesPausedState, DAQmxGetDOLineStatesDoneState, DAQmxSetDOLineStatesDoneState, DAQmxResetDOLineStatesDoneState, DAQmxGetDOLogicFamily, DAQmxSetDOLogicFamily
+public DAQmxResetDOLogicFamily, DAQmxGetDOOvercurrentLimit, DAQmxSetDOOvercurrentLimit, DAQmxResetDOOvercurrentLimit, DAQmxGetDOOvercurrentAutoReenable, DAQmxSetDOOvercurrentAutoReenable
+public DAQmxResetDOOvercurrentAutoReenable, DAQmxGetDOOvercurrentReenablePeriod, DAQmxSetDOOvercurrentReenablePeriod, DAQmxResetDOOvercurrentReenablePeriod, DAQmxGetDOUseOnlyOnBrdMem, DAQmxSetDOUseOnlyOnBrdMem
+public DAQmxResetDOUseOnlyOnBrdMem, DAQmxGetDODataXferMech, DAQmxSetDODataXferMech, DAQmxResetDODataXferMech, DAQmxGetDODataXferReqCond, DAQmxSetDODataXferReqCond
+public DAQmxResetDODataXferReqCond, DAQmxGetDOUsbXferReqSize, DAQmxSetDOUsbXferReqSize, DAQmxResetDOUsbXferReqSize, DAQmxGetDOUsbXferReqCount, DAQmxSetDOUsbXferReqCount
+public DAQmxResetDOUsbXferReqCount, DAQmxGetDOMemMapEnable, DAQmxSetDOMemMapEnable, DAQmxResetDOMemMapEnable, DAQmxGetDOGenerateOn, DAQmxSetDOGenerateOn
+public DAQmxResetDOGenerateOn, DAQmxGetCIMax, DAQmxSetCIMax, DAQmxResetCIMax, DAQmxGetCIMin, DAQmxSetCIMin
+public DAQmxResetCIMin, DAQmxGetCICustomScaleName, DAQmxSetCICustomScaleName, DAQmxResetCICustomScaleName, DAQmxGetCIMeasType, DAQmxGetCIFreqUnits
+public DAQmxSetCIFreqUnits, DAQmxResetCIFreqUnits, DAQmxGetCIFreqTerm, DAQmxSetCIFreqTerm, DAQmxResetCIFreqTerm, DAQmxGetCIFreqTermCfg
+public DAQmxSetCIFreqTermCfg, DAQmxResetCIFreqTermCfg, DAQmxGetCIFreqLogicLvlBehavior, DAQmxSetCIFreqLogicLvlBehavior, DAQmxResetCIFreqLogicLvlBehavior, DAQmxGetCIFreqThreshVoltage
+public DAQmxSetCIFreqThreshVoltage, DAQmxResetCIFreqThreshVoltage, DAQmxGetCIFreqHyst, DAQmxSetCIFreqHyst, DAQmxResetCIFreqHyst, DAQmxGetCIFreqDigFltrEnable
+public DAQmxSetCIFreqDigFltrEnable, DAQmxResetCIFreqDigFltrEnable, DAQmxGetCIFreqDigFltrMinPulseWidth, DAQmxSetCIFreqDigFltrMinPulseWidth, DAQmxResetCIFreqDigFltrMinPulseWidth, DAQmxGetCIFreqDigFltrTimebaseSrc
+public DAQmxSetCIFreqDigFltrTimebaseSrc, DAQmxResetCIFreqDigFltrTimebaseSrc, DAQmxGetCIFreqDigFltrTimebaseRate, DAQmxSetCIFreqDigFltrTimebaseRate, DAQmxResetCIFreqDigFltrTimebaseRate, DAQmxGetCIFreqDigSyncEnable
+public DAQmxSetCIFreqDigSyncEnable, DAQmxResetCIFreqDigSyncEnable, DAQmxGetCIFreqStartingEdge, DAQmxSetCIFreqStartingEdge, DAQmxResetCIFreqStartingEdge, DAQmxGetCIFreqMeasMeth
+public DAQmxSetCIFreqMeasMeth, DAQmxResetCIFreqMeasMeth, DAQmxGetCIFreqEnableAveraging, DAQmxSetCIFreqEnableAveraging, DAQmxResetCIFreqEnableAveraging, DAQmxGetCIFreqMeasTime
+public DAQmxSetCIFreqMeasTime, DAQmxResetCIFreqMeasTime, DAQmxGetCIFreqDiv, DAQmxSetCIFreqDiv, DAQmxResetCIFreqDiv, DAQmxGetCIPeriodUnits
+public DAQmxSetCIPeriodUnits, DAQmxResetCIPeriodUnits, DAQmxGetCIPeriodTerm, DAQmxSetCIPeriodTerm, DAQmxResetCIPeriodTerm, DAQmxGetCIPeriodTermCfg
+public DAQmxSetCIPeriodTermCfg, DAQmxResetCIPeriodTermCfg, DAQmxGetCIPeriodLogicLvlBehavior, DAQmxSetCIPeriodLogicLvlBehavior, DAQmxResetCIPeriodLogicLvlBehavior, DAQmxGetCIPeriodThreshVoltage
+public DAQmxSetCIPeriodThreshVoltage, DAQmxResetCIPeriodThreshVoltage, DAQmxGetCIPeriodHyst, DAQmxSetCIPeriodHyst, DAQmxResetCIPeriodHyst, DAQmxGetCIPeriodDigFltrEnable
+public DAQmxSetCIPeriodDigFltrEnable, DAQmxResetCIPeriodDigFltrEnable, DAQmxGetCIPeriodDigFltrMinPulseWidth, DAQmxSetCIPeriodDigFltrMinPulseWidth, DAQmxResetCIPeriodDigFltrMinPulseWidth, DAQmxGetCIPeriodDigFltrTimebaseSrc
+public DAQmxSetCIPeriodDigFltrTimebaseSrc, DAQmxResetCIPeriodDigFltrTimebaseSrc, DAQmxGetCIPeriodDigFltrTimebaseRate, DAQmxSetCIPeriodDigFltrTimebaseRate, DAQmxResetCIPeriodDigFltrTimebaseRate, DAQmxGetCIPeriodDigSyncEnable
+public DAQmxSetCIPeriodDigSyncEnable, DAQmxResetCIPeriodDigSyncEnable, DAQmxGetCIPeriodStartingEdge, DAQmxSetCIPeriodStartingEdge, DAQmxResetCIPeriodStartingEdge, DAQmxGetCIPeriodMeasMeth
+public DAQmxSetCIPeriodMeasMeth, DAQmxResetCIPeriodMeasMeth, DAQmxGetCIPeriodEnableAveraging, DAQmxSetCIPeriodEnableAveraging, DAQmxResetCIPeriodEnableAveraging, DAQmxGetCIPeriodMeasTime
+public DAQmxSetCIPeriodMeasTime, DAQmxResetCIPeriodMeasTime, DAQmxGetCIPeriodDiv, DAQmxSetCIPeriodDiv, DAQmxResetCIPeriodDiv, DAQmxGetCICountEdgesTerm
+public DAQmxSetCICountEdgesTerm, DAQmxResetCICountEdgesTerm, DAQmxGetCICountEdgesTermCfg, DAQmxSetCICountEdgesTermCfg, DAQmxResetCICountEdgesTermCfg, DAQmxGetCICountEdgesLogicLvlBehavior
+public DAQmxSetCICountEdgesLogicLvlBehavior, DAQmxResetCICountEdgesLogicLvlBehavior, DAQmxGetCICountEdgesThreshVoltage, DAQmxSetCICountEdgesThreshVoltage, DAQmxResetCICountEdgesThreshVoltage, DAQmxGetCICountEdgesHyst
+public DAQmxSetCICountEdgesHyst, DAQmxResetCICountEdgesHyst, DAQmxGetCICountEdgesDigFltrEnable, DAQmxSetCICountEdgesDigFltrEnable, DAQmxResetCICountEdgesDigFltrEnable, DAQmxGetCICountEdgesDigFltrMinPulseWidth
+public DAQmxSetCICountEdgesDigFltrMinPulseWidth, DAQmxResetCICountEdgesDigFltrMinPulseWidth, DAQmxGetCICountEdgesDigFltrTimebaseSrc, DAQmxSetCICountEdgesDigFltrTimebaseSrc, DAQmxResetCICountEdgesDigFltrTimebaseSrc, DAQmxGetCICountEdgesDigFltrTimebaseRate
+public DAQmxSetCICountEdgesDigFltrTimebaseRate, DAQmxResetCICountEdgesDigFltrTimebaseRate, DAQmxGetCICountEdgesDigSyncEnable, DAQmxSetCICountEdgesDigSyncEnable, DAQmxResetCICountEdgesDigSyncEnable, DAQmxGetCICountEdgesDir
+public DAQmxSetCICountEdgesDir, DAQmxResetCICountEdgesDir, DAQmxGetCICountEdgesDirTerm, DAQmxSetCICountEdgesDirTerm, DAQmxResetCICountEdgesDirTerm, DAQmxGetCICountEdgesCountDirTermCfg
+public DAQmxSetCICountEdgesCountDirTermCfg, DAQmxResetCICountEdgesCountDirTermCfg, DAQmxGetCICountEdgesCountDirLogicLvlBehavior, DAQmxSetCICountEdgesCountDirLogicLvlBehavior, DAQmxResetCICountEdgesCountDirLogicLvlBehavior, DAQmxGetCICountEdgesCountDirThreshVoltage
+public DAQmxSetCICountEdgesCountDirThreshVoltage, DAQmxResetCICountEdgesCountDirThreshVoltage, DAQmxGetCICountEdgesCountDirHyst, DAQmxSetCICountEdgesCountDirHyst, DAQmxResetCICountEdgesCountDirHyst, DAQmxGetCICountEdgesCountDirDigFltrEnable
+public DAQmxSetCICountEdgesCountDirDigFltrEnable, DAQmxResetCICountEdgesCountDirDigFltrEnable, DAQmxGetCICountEdgesCountDirDigFltrMinPulseWidth, DAQmxSetCICountEdgesCountDirDigFltrMinPulseWidth, DAQmxResetCICountEdgesCountDirDigFltrMinPulseWidth, DAQmxGetCICountEdgesCountDirDigFltrTimebaseSrc
+public DAQmxSetCICountEdgesCountDirDigFltrTimebaseSrc, DAQmxResetCICountEdgesCountDirDigFltrTimebaseSrc, DAQmxGetCICountEdgesCountDirDigFltrTimebaseRate, DAQmxSetCICountEdgesCountDirDigFltrTimebaseRate, DAQmxResetCICountEdgesCountDirDigFltrTimebaseRate, DAQmxGetCICountEdgesCountDirDigSyncEnable
+public DAQmxSetCICountEdgesCountDirDigSyncEnable, DAQmxResetCICountEdgesCountDirDigSyncEnable, DAQmxGetCICountEdgesInitialCnt, DAQmxSetCICountEdgesInitialCnt, DAQmxResetCICountEdgesInitialCnt, DAQmxGetCICountEdgesActiveEdge
+public DAQmxSetCICountEdgesActiveEdge, DAQmxResetCICountEdgesActiveEdge, DAQmxGetCICountEdgesCountResetEnable, DAQmxSetCICountEdgesCountResetEnable, DAQmxResetCICountEdgesCountResetEnable, DAQmxGetCICountEdgesCountResetResetCount
+public DAQmxSetCICountEdgesCountResetResetCount, DAQmxResetCICountEdgesCountResetResetCount, DAQmxGetCICountEdgesCountResetTerm, DAQmxSetCICountEdgesCountResetTerm, DAQmxResetCICountEdgesCountResetTerm, DAQmxGetCICountEdgesCountResetTermCfg
+public DAQmxSetCICountEdgesCountResetTermCfg, DAQmxResetCICountEdgesCountResetTermCfg, DAQmxGetCICountEdgesCountResetLogicLvlBehavior, DAQmxSetCICountEdgesCountResetLogicLvlBehavior, DAQmxResetCICountEdgesCountResetLogicLvlBehavior, DAQmxGetCICountEdgesCountResetThreshVoltage
+public DAQmxSetCICountEdgesCountResetThreshVoltage, DAQmxResetCICountEdgesCountResetThreshVoltage, DAQmxGetCICountEdgesCountResetHyst, DAQmxSetCICountEdgesCountResetHyst, DAQmxResetCICountEdgesCountResetHyst, DAQmxGetCICountEdgesCountResetDigFltrEnable
+public DAQmxSetCICountEdgesCountResetDigFltrEnable, DAQmxResetCICountEdgesCountResetDigFltrEnable, DAQmxGetCICountEdgesCountResetDigFltrMinPulseWidth, DAQmxSetCICountEdgesCountResetDigFltrMinPulseWidth, DAQmxResetCICountEdgesCountResetDigFltrMinPulseWidth, DAQmxGetCICountEdgesCountResetDigFltrTimebaseSrc
+public DAQmxSetCICountEdgesCountResetDigFltrTimebaseSrc, DAQmxResetCICountEdgesCountResetDigFltrTimebaseSrc, DAQmxGetCICountEdgesCountResetDigFltrTimebaseRate, DAQmxSetCICountEdgesCountResetDigFltrTimebaseRate, DAQmxResetCICountEdgesCountResetDigFltrTimebaseRate, DAQmxGetCICountEdgesCountResetDigSyncEnable
+public DAQmxSetCICountEdgesCountResetDigSyncEnable, DAQmxResetCICountEdgesCountResetDigSyncEnable, DAQmxGetCICountEdgesCountResetActiveEdge, DAQmxSetCICountEdgesCountResetActiveEdge, DAQmxResetCICountEdgesCountResetActiveEdge, DAQmxGetCICountEdgesGateEnable
+public DAQmxSetCICountEdgesGateEnable, DAQmxResetCICountEdgesGateEnable, DAQmxGetCICountEdgesGateTerm, DAQmxSetCICountEdgesGateTerm, DAQmxResetCICountEdgesGateTerm, DAQmxGetCICountEdgesGateTermCfg
+public DAQmxSetCICountEdgesGateTermCfg, DAQmxResetCICountEdgesGateTermCfg, DAQmxGetCICountEdgesGateLogicLvlBehavior, DAQmxSetCICountEdgesGateLogicLvlBehavior, DAQmxResetCICountEdgesGateLogicLvlBehavior, DAQmxGetCICountEdgesGateThreshVoltage
+public DAQmxSetCICountEdgesGateThreshVoltage, DAQmxResetCICountEdgesGateThreshVoltage, DAQmxGetCICountEdgesGateHyst, DAQmxSetCICountEdgesGateHyst, DAQmxResetCICountEdgesGateHyst, DAQmxGetCICountEdgesGateDigFltrEnable
+public DAQmxSetCICountEdgesGateDigFltrEnable, DAQmxResetCICountEdgesGateDigFltrEnable, DAQmxGetCICountEdgesGateDigFltrMinPulseWidth, DAQmxSetCICountEdgesGateDigFltrMinPulseWidth, DAQmxResetCICountEdgesGateDigFltrMinPulseWidth, DAQmxGetCICountEdgesGateDigFltrTimebaseSrc
+public DAQmxSetCICountEdgesGateDigFltrTimebaseSrc, DAQmxResetCICountEdgesGateDigFltrTimebaseSrc, DAQmxGetCICountEdgesGateDigFltrTimebaseRate, DAQmxSetCICountEdgesGateDigFltrTimebaseRate, DAQmxResetCICountEdgesGateDigFltrTimebaseRate, DAQmxGetCICountEdgesGateWhen
+public DAQmxSetCICountEdgesGateWhen, DAQmxResetCICountEdgesGateWhen, DAQmxGetCIDutyCycleTerm, DAQmxSetCIDutyCycleTerm, DAQmxResetCIDutyCycleTerm, DAQmxGetCIDutyCycleTermCfg
+public DAQmxSetCIDutyCycleTermCfg, DAQmxResetCIDutyCycleTermCfg, DAQmxGetCIDutyCycleLogicLvlBehavior, DAQmxSetCIDutyCycleLogicLvlBehavior, DAQmxResetCIDutyCycleLogicLvlBehavior, DAQmxGetCIDutyCycleDigFltrEnable
+public DAQmxSetCIDutyCycleDigFltrEnable, DAQmxResetCIDutyCycleDigFltrEnable, DAQmxGetCIDutyCycleDigFltrMinPulseWidth, DAQmxSetCIDutyCycleDigFltrMinPulseWidth, DAQmxResetCIDutyCycleDigFltrMinPulseWidth, DAQmxGetCIDutyCycleDigFltrTimebaseSrc
+public DAQmxSetCIDutyCycleDigFltrTimebaseSrc, DAQmxResetCIDutyCycleDigFltrTimebaseSrc, DAQmxGetCIDutyCycleDigFltrTimebaseRate, DAQmxSetCIDutyCycleDigFltrTimebaseRate, DAQmxResetCIDutyCycleDigFltrTimebaseRate, DAQmxGetCIDutyCycleStartingEdge
+public DAQmxSetCIDutyCycleStartingEdge, DAQmxResetCIDutyCycleStartingEdge, DAQmxGetCIAngEncoderUnits, DAQmxSetCIAngEncoderUnits, DAQmxResetCIAngEncoderUnits, DAQmxGetCIAngEncoderPulsesPerRev
+public DAQmxSetCIAngEncoderPulsesPerRev, DAQmxResetCIAngEncoderPulsesPerRev, DAQmxGetCIAngEncoderInitialAngle, DAQmxSetCIAngEncoderInitialAngle, DAQmxResetCIAngEncoderInitialAngle, DAQmxGetCILinEncoderUnits
+public DAQmxSetCILinEncoderUnits, DAQmxResetCILinEncoderUnits, DAQmxGetCILinEncoderDistPerPulse, DAQmxSetCILinEncoderDistPerPulse, DAQmxResetCILinEncoderDistPerPulse, DAQmxGetCILinEncoderInitialPos
+public DAQmxSetCILinEncoderInitialPos, DAQmxResetCILinEncoderInitialPos, DAQmxGetCIEncoderDecodingType, DAQmxSetCIEncoderDecodingType, DAQmxResetCIEncoderDecodingType, DAQmxGetCIEncoderAInputTerm
+public DAQmxSetCIEncoderAInputTerm, DAQmxResetCIEncoderAInputTerm, DAQmxGetCIEncoderAInputTermCfg, DAQmxSetCIEncoderAInputTermCfg, DAQmxResetCIEncoderAInputTermCfg, DAQmxGetCIEncoderAInputLogicLvlBehavior
+public DAQmxSetCIEncoderAInputLogicLvlBehavior, DAQmxResetCIEncoderAInputLogicLvlBehavior, DAQmxGetCIEncoderAInputDigFltrEnable, DAQmxSetCIEncoderAInputDigFltrEnable, DAQmxResetCIEncoderAInputDigFltrEnable, DAQmxGetCIEncoderAInputDigFltrMinPulseWidth
+public DAQmxSetCIEncoderAInputDigFltrMinPulseWidth, DAQmxResetCIEncoderAInputDigFltrMinPulseWidth, DAQmxGetCIEncoderAInputDigFltrTimebaseSrc, DAQmxSetCIEncoderAInputDigFltrTimebaseSrc, DAQmxResetCIEncoderAInputDigFltrTimebaseSrc, DAQmxGetCIEncoderAInputDigFltrTimebaseRate
+public DAQmxSetCIEncoderAInputDigFltrTimebaseRate, DAQmxResetCIEncoderAInputDigFltrTimebaseRate, DAQmxGetCIEncoderAInputDigSyncEnable, DAQmxSetCIEncoderAInputDigSyncEnable, DAQmxResetCIEncoderAInputDigSyncEnable, DAQmxGetCIEncoderBInputTerm
+public DAQmxSetCIEncoderBInputTerm, DAQmxResetCIEncoderBInputTerm, DAQmxGetCIEncoderBInputTermCfg, DAQmxSetCIEncoderBInputTermCfg, DAQmxResetCIEncoderBInputTermCfg, DAQmxGetCIEncoderBInputLogicLvlBehavior
+public DAQmxSetCIEncoderBInputLogicLvlBehavior, DAQmxResetCIEncoderBInputLogicLvlBehavior, DAQmxGetCIEncoderBInputDigFltrEnable, DAQmxSetCIEncoderBInputDigFltrEnable, DAQmxResetCIEncoderBInputDigFltrEnable, DAQmxGetCIEncoderBInputDigFltrMinPulseWidth
+public DAQmxSetCIEncoderBInputDigFltrMinPulseWidth, DAQmxResetCIEncoderBInputDigFltrMinPulseWidth, DAQmxGetCIEncoderBInputDigFltrTimebaseSrc, DAQmxSetCIEncoderBInputDigFltrTimebaseSrc, DAQmxResetCIEncoderBInputDigFltrTimebaseSrc, DAQmxGetCIEncoderBInputDigFltrTimebaseRate
+public DAQmxSetCIEncoderBInputDigFltrTimebaseRate, DAQmxResetCIEncoderBInputDigFltrTimebaseRate, DAQmxGetCIEncoderBInputDigSyncEnable, DAQmxSetCIEncoderBInputDigSyncEnable, DAQmxResetCIEncoderBInputDigSyncEnable, DAQmxGetCIEncoderZInputTerm
+public DAQmxSetCIEncoderZInputTerm, DAQmxResetCIEncoderZInputTerm, DAQmxGetCIEncoderZInputTermCfg, DAQmxSetCIEncoderZInputTermCfg, DAQmxResetCIEncoderZInputTermCfg, DAQmxGetCIEncoderZInputLogicLvlBehavior
+public DAQmxSetCIEncoderZInputLogicLvlBehavior, DAQmxResetCIEncoderZInputLogicLvlBehavior, DAQmxGetCIEncoderZInputDigFltrEnable, DAQmxSetCIEncoderZInputDigFltrEnable, DAQmxResetCIEncoderZInputDigFltrEnable, DAQmxGetCIEncoderZInputDigFltrMinPulseWidth
+public DAQmxSetCIEncoderZInputDigFltrMinPulseWidth, DAQmxResetCIEncoderZInputDigFltrMinPulseWidth, DAQmxGetCIEncoderZInputDigFltrTimebaseSrc, DAQmxSetCIEncoderZInputDigFltrTimebaseSrc, DAQmxResetCIEncoderZInputDigFltrTimebaseSrc, DAQmxGetCIEncoderZInputDigFltrTimebaseRate
+public DAQmxSetCIEncoderZInputDigFltrTimebaseRate, DAQmxResetCIEncoderZInputDigFltrTimebaseRate, DAQmxGetCIEncoderZInputDigSyncEnable, DAQmxSetCIEncoderZInputDigSyncEnable, DAQmxResetCIEncoderZInputDigSyncEnable, DAQmxGetCIEncoderZIndexEnable
+public DAQmxSetCIEncoderZIndexEnable, DAQmxResetCIEncoderZIndexEnable, DAQmxGetCIEncoderZIndexVal, DAQmxSetCIEncoderZIndexVal, DAQmxResetCIEncoderZIndexVal, DAQmxGetCIEncoderZIndexPhase
+public DAQmxSetCIEncoderZIndexPhase, DAQmxResetCIEncoderZIndexPhase, DAQmxGetCIPulseWidthUnits, DAQmxSetCIPulseWidthUnits, DAQmxResetCIPulseWidthUnits, DAQmxGetCIPulseWidthTerm
+public DAQmxSetCIPulseWidthTerm, DAQmxResetCIPulseWidthTerm, DAQmxGetCIPulseWidthTermCfg, DAQmxSetCIPulseWidthTermCfg, DAQmxResetCIPulseWidthTermCfg, DAQmxGetCIPulseWidthLogicLvlBehavior
+public DAQmxSetCIPulseWidthLogicLvlBehavior, DAQmxResetCIPulseWidthLogicLvlBehavior, DAQmxGetCIPulseWidthDigFltrEnable, DAQmxSetCIPulseWidthDigFltrEnable, DAQmxResetCIPulseWidthDigFltrEnable, DAQmxGetCIPulseWidthDigFltrMinPulseWidth
+public DAQmxSetCIPulseWidthDigFltrMinPulseWidth, DAQmxResetCIPulseWidthDigFltrMinPulseWidth, DAQmxGetCIPulseWidthDigFltrTimebaseSrc, DAQmxSetCIPulseWidthDigFltrTimebaseSrc, DAQmxResetCIPulseWidthDigFltrTimebaseSrc, DAQmxGetCIPulseWidthDigFltrTimebaseRate
+public DAQmxSetCIPulseWidthDigFltrTimebaseRate, DAQmxResetCIPulseWidthDigFltrTimebaseRate, DAQmxGetCIPulseWidthDigSyncEnable, DAQmxSetCIPulseWidthDigSyncEnable, DAQmxResetCIPulseWidthDigSyncEnable, DAQmxGetCIPulseWidthStartingEdge
+public DAQmxSetCIPulseWidthStartingEdge, DAQmxResetCIPulseWidthStartingEdge, DAQmxGetCITimestampUnits, DAQmxSetCITimestampUnits, DAQmxResetCITimestampUnits, DAQmxGetCITimestampInitialSeconds
+public DAQmxSetCITimestampInitialSeconds, DAQmxResetCITimestampInitialSeconds, DAQmxGetCIGPSSyncMethod, DAQmxSetCIGPSSyncMethod, DAQmxResetCIGPSSyncMethod, DAQmxGetCIGPSSyncSrc
+public DAQmxSetCIGPSSyncSrc, DAQmxResetCIGPSSyncSrc, DAQmxGetCIVelocityAngEncoderUnits, DAQmxSetCIVelocityAngEncoderUnits, DAQmxResetCIVelocityAngEncoderUnits, DAQmxGetCIVelocityAngEncoderPulsesPerRev
+public DAQmxSetCIVelocityAngEncoderPulsesPerRev, DAQmxResetCIVelocityAngEncoderPulsesPerRev, DAQmxGetCIVelocityLinEncoderUnits, DAQmxSetCIVelocityLinEncoderUnits, DAQmxResetCIVelocityLinEncoderUnits, DAQmxGetCIVelocityLinEncoderDistPerPulse
+public DAQmxSetCIVelocityLinEncoderDistPerPulse, DAQmxResetCIVelocityLinEncoderDistPerPulse, DAQmxGetCIVelocityEncoderDecodingType, DAQmxSetCIVelocityEncoderDecodingType, DAQmxResetCIVelocityEncoderDecodingType, DAQmxGetCIVelocityEncoderAInputTerm
+public DAQmxSetCIVelocityEncoderAInputTerm, DAQmxResetCIVelocityEncoderAInputTerm, DAQmxGetCIVelocityEncoderAInputTermCfg, DAQmxSetCIVelocityEncoderAInputTermCfg, DAQmxResetCIVelocityEncoderAInputTermCfg, DAQmxGetCIVelocityEncoderAInputLogicLvlBehavior
+public DAQmxSetCIVelocityEncoderAInputLogicLvlBehavior, DAQmxResetCIVelocityEncoderAInputLogicLvlBehavior, DAQmxGetCIVelocityEncoderAInputDigFltrEnable, DAQmxSetCIVelocityEncoderAInputDigFltrEnable, DAQmxResetCIVelocityEncoderAInputDigFltrEnable, DAQmxGetCIVelocityEncoderAInputDigFltrMinPulseWidth
+public DAQmxSetCIVelocityEncoderAInputDigFltrMinPulseWidth, DAQmxResetCIVelocityEncoderAInputDigFltrMinPulseWidth, DAQmxGetCIVelocityEncoderAInputDigFltrTimebaseSrc, DAQmxSetCIVelocityEncoderAInputDigFltrTimebaseSrc, DAQmxResetCIVelocityEncoderAInputDigFltrTimebaseSrc, DAQmxGetCIVelocityEncoderAInputDigFltrTimebaseRate
+public DAQmxSetCIVelocityEncoderAInputDigFltrTimebaseRate, DAQmxResetCIVelocityEncoderAInputDigFltrTimebaseRate, DAQmxGetCIVelocityEncoderBInputTerm, DAQmxSetCIVelocityEncoderBInputTerm, DAQmxResetCIVelocityEncoderBInputTerm, DAQmxGetCIVelocityEncoderBInputTermCfg
+public DAQmxSetCIVelocityEncoderBInputTermCfg, DAQmxResetCIVelocityEncoderBInputTermCfg, DAQmxGetCIVelocityEncoderBInputLogicLvlBehavior, DAQmxSetCIVelocityEncoderBInputLogicLvlBehavior, DAQmxResetCIVelocityEncoderBInputLogicLvlBehavior, DAQmxGetCIVelocityEncoderBInputDigFltrEnable
+public DAQmxSetCIVelocityEncoderBInputDigFltrEnable, DAQmxResetCIVelocityEncoderBInputDigFltrEnable, DAQmxGetCIVelocityEncoderBInputDigFltrMinPulseWidth, DAQmxSetCIVelocityEncoderBInputDigFltrMinPulseWidth, DAQmxResetCIVelocityEncoderBInputDigFltrMinPulseWidth, DAQmxGetCIVelocityEncoderBInputDigFltrTimebaseSrc
+public DAQmxSetCIVelocityEncoderBInputDigFltrTimebaseSrc, DAQmxResetCIVelocityEncoderBInputDigFltrTimebaseSrc, DAQmxGetCIVelocityEncoderBInputDigFltrTimebaseRate, DAQmxSetCIVelocityEncoderBInputDigFltrTimebaseRate, DAQmxResetCIVelocityEncoderBInputDigFltrTimebaseRate, DAQmxGetCIVelocityMeasTime
+public DAQmxSetCIVelocityMeasTime, DAQmxResetCIVelocityMeasTime, DAQmxGetCIVelocityDiv, DAQmxSetCIVelocityDiv, DAQmxResetCIVelocityDiv, DAQmxGetCITwoEdgeSepUnits
+public DAQmxSetCITwoEdgeSepUnits, DAQmxResetCITwoEdgeSepUnits, DAQmxGetCITwoEdgeSepFirstTerm, DAQmxSetCITwoEdgeSepFirstTerm, DAQmxResetCITwoEdgeSepFirstTerm, DAQmxGetCITwoEdgeSepFirstTermCfg
+public DAQmxSetCITwoEdgeSepFirstTermCfg, DAQmxResetCITwoEdgeSepFirstTermCfg, DAQmxGetCITwoEdgeSepFirstLogicLvlBehavior, DAQmxSetCITwoEdgeSepFirstLogicLvlBehavior, DAQmxResetCITwoEdgeSepFirstLogicLvlBehavior, DAQmxGetCITwoEdgeSepFirstDigFltrEnable
+public DAQmxSetCITwoEdgeSepFirstDigFltrEnable, DAQmxResetCITwoEdgeSepFirstDigFltrEnable, DAQmxGetCITwoEdgeSepFirstDigFltrMinPulseWidth, DAQmxSetCITwoEdgeSepFirstDigFltrMinPulseWidth, DAQmxResetCITwoEdgeSepFirstDigFltrMinPulseWidth, DAQmxGetCITwoEdgeSepFirstDigFltrTimebaseSrc
+public DAQmxSetCITwoEdgeSepFirstDigFltrTimebaseSrc, DAQmxResetCITwoEdgeSepFirstDigFltrTimebaseSrc, DAQmxGetCITwoEdgeSepFirstDigFltrTimebaseRate, DAQmxSetCITwoEdgeSepFirstDigFltrTimebaseRate, DAQmxResetCITwoEdgeSepFirstDigFltrTimebaseRate, DAQmxGetCITwoEdgeSepFirstDigSyncEnable
+public DAQmxSetCITwoEdgeSepFirstDigSyncEnable, DAQmxResetCITwoEdgeSepFirstDigSyncEnable, DAQmxGetCITwoEdgeSepFirstEdge, DAQmxSetCITwoEdgeSepFirstEdge, DAQmxResetCITwoEdgeSepFirstEdge, DAQmxGetCITwoEdgeSepSecondTerm
+public DAQmxSetCITwoEdgeSepSecondTerm, DAQmxResetCITwoEdgeSepSecondTerm, DAQmxGetCITwoEdgeSepSecondTermCfg, DAQmxSetCITwoEdgeSepSecondTermCfg, DAQmxResetCITwoEdgeSepSecondTermCfg, DAQmxGetCITwoEdgeSepSecondLogicLvlBehavior
+public DAQmxSetCITwoEdgeSepSecondLogicLvlBehavior, DAQmxResetCITwoEdgeSepSecondLogicLvlBehavior, DAQmxGetCITwoEdgeSepSecondDigFltrEnable, DAQmxSetCITwoEdgeSepSecondDigFltrEnable, DAQmxResetCITwoEdgeSepSecondDigFltrEnable, DAQmxGetCITwoEdgeSepSecondDigFltrMinPulseWidth
+public DAQmxSetCITwoEdgeSepSecondDigFltrMinPulseWidth, DAQmxResetCITwoEdgeSepSecondDigFltrMinPulseWidth, DAQmxGetCITwoEdgeSepSecondDigFltrTimebaseSrc, DAQmxSetCITwoEdgeSepSecondDigFltrTimebaseSrc, DAQmxResetCITwoEdgeSepSecondDigFltrTimebaseSrc, DAQmxGetCITwoEdgeSepSecondDigFltrTimebaseRate
+public DAQmxSetCITwoEdgeSepSecondDigFltrTimebaseRate, DAQmxResetCITwoEdgeSepSecondDigFltrTimebaseRate, DAQmxGetCITwoEdgeSepSecondDigSyncEnable, DAQmxSetCITwoEdgeSepSecondDigSyncEnable, DAQmxResetCITwoEdgeSepSecondDigSyncEnable, DAQmxGetCITwoEdgeSepSecondEdge
+public DAQmxSetCITwoEdgeSepSecondEdge, DAQmxResetCITwoEdgeSepSecondEdge, DAQmxGetCISemiPeriodUnits, DAQmxSetCISemiPeriodUnits, DAQmxResetCISemiPeriodUnits, DAQmxGetCISemiPeriodTerm
+public DAQmxSetCISemiPeriodTerm, DAQmxResetCISemiPeriodTerm, DAQmxGetCISemiPeriodTermCfg, DAQmxSetCISemiPeriodTermCfg, DAQmxResetCISemiPeriodTermCfg, DAQmxGetCISemiPeriodLogicLvlBehavior
+public DAQmxSetCISemiPeriodLogicLvlBehavior, DAQmxResetCISemiPeriodLogicLvlBehavior, DAQmxGetCISemiPeriodDigFltrEnable, DAQmxSetCISemiPeriodDigFltrEnable, DAQmxResetCISemiPeriodDigFltrEnable, DAQmxGetCISemiPeriodDigFltrMinPulseWidth
+public DAQmxSetCISemiPeriodDigFltrMinPulseWidth, DAQmxResetCISemiPeriodDigFltrMinPulseWidth, DAQmxGetCISemiPeriodDigFltrTimebaseSrc, DAQmxSetCISemiPeriodDigFltrTimebaseSrc, DAQmxResetCISemiPeriodDigFltrTimebaseSrc, DAQmxGetCISemiPeriodDigFltrTimebaseRate
+public DAQmxSetCISemiPeriodDigFltrTimebaseRate, DAQmxResetCISemiPeriodDigFltrTimebaseRate, DAQmxGetCISemiPeriodDigSyncEnable, DAQmxSetCISemiPeriodDigSyncEnable, DAQmxResetCISemiPeriodDigSyncEnable, DAQmxGetCISemiPeriodStartingEdge
+public DAQmxSetCISemiPeriodStartingEdge, DAQmxResetCISemiPeriodStartingEdge, DAQmxGetCIPulseFreqUnits, DAQmxSetCIPulseFreqUnits, DAQmxResetCIPulseFreqUnits, DAQmxGetCIPulseFreqTerm
+public DAQmxSetCIPulseFreqTerm, DAQmxResetCIPulseFreqTerm, DAQmxGetCIPulseFreqTermCfg, DAQmxSetCIPulseFreqTermCfg, DAQmxResetCIPulseFreqTermCfg, DAQmxGetCIPulseFreqLogicLvlBehavior
+public DAQmxSetCIPulseFreqLogicLvlBehavior, DAQmxResetCIPulseFreqLogicLvlBehavior, DAQmxGetCIPulseFreqDigFltrEnable, DAQmxSetCIPulseFreqDigFltrEnable, DAQmxResetCIPulseFreqDigFltrEnable, DAQmxGetCIPulseFreqDigFltrMinPulseWidth
+public DAQmxSetCIPulseFreqDigFltrMinPulseWidth, DAQmxResetCIPulseFreqDigFltrMinPulseWidth, DAQmxGetCIPulseFreqDigFltrTimebaseSrc, DAQmxSetCIPulseFreqDigFltrTimebaseSrc, DAQmxResetCIPulseFreqDigFltrTimebaseSrc, DAQmxGetCIPulseFreqDigFltrTimebaseRate
+public DAQmxSetCIPulseFreqDigFltrTimebaseRate, DAQmxResetCIPulseFreqDigFltrTimebaseRate, DAQmxGetCIPulseFreqDigSyncEnable, DAQmxSetCIPulseFreqDigSyncEnable, DAQmxResetCIPulseFreqDigSyncEnable, DAQmxGetCIPulseFreqStartEdge
+public DAQmxSetCIPulseFreqStartEdge, DAQmxResetCIPulseFreqStartEdge, DAQmxGetCIPulseTimeUnits, DAQmxSetCIPulseTimeUnits, DAQmxResetCIPulseTimeUnits, DAQmxGetCIPulseTimeTerm
+public DAQmxSetCIPulseTimeTerm, DAQmxResetCIPulseTimeTerm, DAQmxGetCIPulseTimeTermCfg, DAQmxSetCIPulseTimeTermCfg, DAQmxResetCIPulseTimeTermCfg, DAQmxGetCIPulseTimeLogicLvlBehavior
+public DAQmxSetCIPulseTimeLogicLvlBehavior, DAQmxResetCIPulseTimeLogicLvlBehavior, DAQmxGetCIPulseTimeDigFltrEnable, DAQmxSetCIPulseTimeDigFltrEnable, DAQmxResetCIPulseTimeDigFltrEnable, DAQmxGetCIPulseTimeDigFltrMinPulseWidth
+public DAQmxSetCIPulseTimeDigFltrMinPulseWidth, DAQmxResetCIPulseTimeDigFltrMinPulseWidth, DAQmxGetCIPulseTimeDigFltrTimebaseSrc, DAQmxSetCIPulseTimeDigFltrTimebaseSrc, DAQmxResetCIPulseTimeDigFltrTimebaseSrc, DAQmxGetCIPulseTimeDigFltrTimebaseRate
+public DAQmxSetCIPulseTimeDigFltrTimebaseRate, DAQmxResetCIPulseTimeDigFltrTimebaseRate, DAQmxGetCIPulseTimeDigSyncEnable, DAQmxSetCIPulseTimeDigSyncEnable, DAQmxResetCIPulseTimeDigSyncEnable, DAQmxGetCIPulseTimeStartEdge
+public DAQmxSetCIPulseTimeStartEdge, DAQmxResetCIPulseTimeStartEdge, DAQmxGetCIPulseTicksTerm, DAQmxSetCIPulseTicksTerm, DAQmxResetCIPulseTicksTerm, DAQmxGetCIPulseTicksTermCfg
+public DAQmxSetCIPulseTicksTermCfg, DAQmxResetCIPulseTicksTermCfg, DAQmxGetCIPulseTicksLogicLvlBehavior, DAQmxSetCIPulseTicksLogicLvlBehavior, DAQmxResetCIPulseTicksLogicLvlBehavior, DAQmxGetCIPulseTicksDigFltrEnable
+public DAQmxSetCIPulseTicksDigFltrEnable, DAQmxResetCIPulseTicksDigFltrEnable, DAQmxGetCIPulseTicksDigFltrMinPulseWidth, DAQmxSetCIPulseTicksDigFltrMinPulseWidth, DAQmxResetCIPulseTicksDigFltrMinPulseWidth, DAQmxGetCIPulseTicksDigFltrTimebaseSrc
+public DAQmxSetCIPulseTicksDigFltrTimebaseSrc, DAQmxResetCIPulseTicksDigFltrTimebaseSrc, DAQmxGetCIPulseTicksDigFltrTimebaseRate, DAQmxSetCIPulseTicksDigFltrTimebaseRate, DAQmxResetCIPulseTicksDigFltrTimebaseRate, DAQmxGetCIPulseTicksDigSyncEnable
+public DAQmxSetCIPulseTicksDigSyncEnable, DAQmxResetCIPulseTicksDigSyncEnable, DAQmxGetCIPulseTicksStartEdge, DAQmxSetCIPulseTicksStartEdge, DAQmxResetCIPulseTicksStartEdge, DAQmxGetCICtrTimebaseSrc
+public DAQmxSetCICtrTimebaseSrc, DAQmxResetCICtrTimebaseSrc, DAQmxGetCICtrTimebaseRate, DAQmxSetCICtrTimebaseRate, DAQmxResetCICtrTimebaseRate, DAQmxGetCICtrTimebaseActiveEdge
+public DAQmxSetCICtrTimebaseActiveEdge, DAQmxResetCICtrTimebaseActiveEdge, DAQmxGetCICtrTimebaseDigFltrEnable, DAQmxSetCICtrTimebaseDigFltrEnable, DAQmxResetCICtrTimebaseDigFltrEnable, DAQmxGetCICtrTimebaseDigFltrMinPulseWidth
+public DAQmxSetCICtrTimebaseDigFltrMinPulseWidth, DAQmxResetCICtrTimebaseDigFltrMinPulseWidth, DAQmxGetCICtrTimebaseDigFltrTimebaseSrc, DAQmxSetCICtrTimebaseDigFltrTimebaseSrc, DAQmxResetCICtrTimebaseDigFltrTimebaseSrc, DAQmxGetCICtrTimebaseDigFltrTimebaseRate
+public DAQmxSetCICtrTimebaseDigFltrTimebaseRate, DAQmxResetCICtrTimebaseDigFltrTimebaseRate, DAQmxGetCICtrTimebaseDigSyncEnable, DAQmxSetCICtrTimebaseDigSyncEnable, DAQmxResetCICtrTimebaseDigSyncEnable, DAQmxGetCIThreshVoltage
+public DAQmxSetCIThreshVoltage, DAQmxResetCIThreshVoltage, DAQmxGetCIFilterEnable, DAQmxSetCIFilterEnable, DAQmxResetCIFilterEnable, DAQmxGetCIFilterFreq
+public DAQmxSetCIFilterFreq, DAQmxResetCIFilterFreq, DAQmxGetCIFilterResponse, DAQmxSetCIFilterResponse, DAQmxResetCIFilterResponse, DAQmxGetCIFilterOrder
+public DAQmxSetCIFilterOrder, DAQmxResetCIFilterOrder, DAQmxGetCIFilterDelay, DAQmxGetCIFilterDelayUnits, DAQmxSetCIFilterDelayUnits, DAQmxResetCIFilterDelayUnits
+public DAQmxGetCICount, DAQmxGetCIOutputState, DAQmxGetCITCReached, DAQmxGetCICtrTimebaseMasterTimebaseDiv, DAQmxSetCICtrTimebaseMasterTimebaseDiv, DAQmxResetCICtrTimebaseMasterTimebaseDiv
+public DAQmxGetCISampClkOverrunBehavior, DAQmxSetCISampClkOverrunBehavior, DAQmxResetCISampClkOverrunBehavior, DAQmxGetCISampClkOverrunSentinelVal, DAQmxSetCISampClkOverrunSentinelVal, DAQmxResetCISampClkOverrunSentinelVal
+public DAQmxGetCIDataXferMech, DAQmxSetCIDataXferMech, DAQmxResetCIDataXferMech, DAQmxGetCIDataXferReqCond, DAQmxSetCIDataXferReqCond, DAQmxResetCIDataXferReqCond
+public DAQmxGetCIUsbXferReqSize, DAQmxSetCIUsbXferReqSize, DAQmxResetCIUsbXferReqSize, DAQmxGetCIUsbXferReqCount, DAQmxSetCIUsbXferReqCount, DAQmxResetCIUsbXferReqCount
+public DAQmxGetCIMemMapEnable, DAQmxSetCIMemMapEnable, DAQmxResetCIMemMapEnable, DAQmxGetCINumPossiblyInvalidSamps, DAQmxGetCIDupCountPrevent, DAQmxSetCIDupCountPrevent
+public DAQmxResetCIDupCountPrevent, DAQmxGetCIPrescaler, DAQmxSetCIPrescaler, DAQmxResetCIPrescaler, DAQmxGetCIMaxMeasPeriod, DAQmxSetCIMaxMeasPeriod
+public DAQmxResetCIMaxMeasPeriod, DAQmxGetCOOutputType, DAQmxGetCOPulseIdleState, DAQmxSetCOPulseIdleState, DAQmxResetCOPulseIdleState, DAQmxGetCOPulseTerm
+public DAQmxSetCOPulseTerm, DAQmxResetCOPulseTerm, DAQmxGetCOPulseTimeUnits, DAQmxSetCOPulseTimeUnits, DAQmxResetCOPulseTimeUnits, DAQmxGetCOPulseHighTime
+public DAQmxSetCOPulseHighTime, DAQmxResetCOPulseHighTime, DAQmxGetCOPulseLowTime, DAQmxSetCOPulseLowTime, DAQmxResetCOPulseLowTime, DAQmxGetCOPulseTimeInitialDelay
+public DAQmxSetCOPulseTimeInitialDelay, DAQmxResetCOPulseTimeInitialDelay, DAQmxGetCOPulseDutyCyc, DAQmxSetCOPulseDutyCyc, DAQmxResetCOPulseDutyCyc, DAQmxGetCOPulseFreqUnits
+public DAQmxSetCOPulseFreqUnits, DAQmxResetCOPulseFreqUnits, DAQmxGetCOPulseFreq, DAQmxSetCOPulseFreq, DAQmxResetCOPulseFreq, DAQmxGetCOPulseFreqInitialDelay
+public DAQmxSetCOPulseFreqInitialDelay, DAQmxResetCOPulseFreqInitialDelay, DAQmxGetCOPulseHighTicks, DAQmxSetCOPulseHighTicks, DAQmxResetCOPulseHighTicks, DAQmxGetCOPulseLowTicks
+public DAQmxSetCOPulseLowTicks, DAQmxResetCOPulseLowTicks, DAQmxGetCOPulseTicksInitialDelay, DAQmxSetCOPulseTicksInitialDelay, DAQmxResetCOPulseTicksInitialDelay, DAQmxGetCOCtrTimebaseSrc
+public DAQmxSetCOCtrTimebaseSrc, DAQmxResetCOCtrTimebaseSrc, DAQmxGetCOCtrTimebaseRate, DAQmxSetCOCtrTimebaseRate, DAQmxResetCOCtrTimebaseRate, DAQmxGetCOCtrTimebaseActiveEdge
+public DAQmxSetCOCtrTimebaseActiveEdge, DAQmxResetCOCtrTimebaseActiveEdge, DAQmxGetCOCtrTimebaseDigFltrEnable, DAQmxSetCOCtrTimebaseDigFltrEnable, DAQmxResetCOCtrTimebaseDigFltrEnable, DAQmxGetCOCtrTimebaseDigFltrMinPulseWidth
+public DAQmxSetCOCtrTimebaseDigFltrMinPulseWidth, DAQmxResetCOCtrTimebaseDigFltrMinPulseWidth, DAQmxGetCOCtrTimebaseDigFltrTimebaseSrc, DAQmxSetCOCtrTimebaseDigFltrTimebaseSrc, DAQmxResetCOCtrTimebaseDigFltrTimebaseSrc, DAQmxGetCOCtrTimebaseDigFltrTimebaseRate
+public DAQmxSetCOCtrTimebaseDigFltrTimebaseRate, DAQmxResetCOCtrTimebaseDigFltrTimebaseRate, DAQmxGetCOCtrTimebaseDigSyncEnable, DAQmxSetCOCtrTimebaseDigSyncEnable, DAQmxResetCOCtrTimebaseDigSyncEnable, DAQmxGetCOCount
+public DAQmxGetCOOutputState, DAQmxGetCOAutoIncrCnt, DAQmxSetCOAutoIncrCnt, DAQmxResetCOAutoIncrCnt, DAQmxGetCOCtrTimebaseMasterTimebaseDiv, DAQmxSetCOCtrTimebaseMasterTimebaseDiv
+public DAQmxResetCOCtrTimebaseMasterTimebaseDiv, DAQmxGetCOPulseDone, DAQmxGetCOEnableInitialDelayOnRetrigger, DAQmxSetCOEnableInitialDelayOnRetrigger, DAQmxResetCOEnableInitialDelayOnRetrigger, DAQmxGetCOConstrainedGenMode
+public DAQmxSetCOConstrainedGenMode, DAQmxResetCOConstrainedGenMode, DAQmxGetCOUseOnlyOnBrdMem, DAQmxSetCOUseOnlyOnBrdMem, DAQmxResetCOUseOnlyOnBrdMem, DAQmxGetCODataXferMech
+public DAQmxSetCODataXferMech, DAQmxResetCODataXferMech, DAQmxGetCODataXferReqCond, DAQmxSetCODataXferReqCond, DAQmxResetCODataXferReqCond, DAQmxGetCOUsbXferReqSize
+public DAQmxSetCOUsbXferReqSize, DAQmxResetCOUsbXferReqSize, DAQmxGetCOUsbXferReqCount, DAQmxSetCOUsbXferReqCount, DAQmxResetCOUsbXferReqCount, DAQmxGetCOMemMapEnable
+public DAQmxSetCOMemMapEnable, DAQmxResetCOMemMapEnable, DAQmxGetCOPrescaler, DAQmxSetCOPrescaler, DAQmxResetCOPrescaler, DAQmxGetCORdyForNewVal
+public DAQmxGetPwrVoltageSetpoint, DAQmxSetPwrVoltageSetpoint, DAQmxResetPwrVoltageSetpoint, DAQmxGetPwrVoltageDevScalingCoeff, DAQmxGetPwrCurrentSetpoint, DAQmxSetPwrCurrentSetpoint
+public DAQmxResetPwrCurrentSetpoint, DAQmxGetPwrCurrentDevScalingCoeff, DAQmxGetPwrOutputEnable, DAQmxSetPwrOutputEnable, DAQmxResetPwrOutputEnable, DAQmxGetPwrOutputState
+public DAQmxGetPwrIdleOutputBehavior, DAQmxSetPwrIdleOutputBehavior, DAQmxResetPwrIdleOutputBehavior, DAQmxGetPwrRemoteSense, DAQmxSetPwrRemoteSense, DAQmxResetPwrRemoteSense
+public DAQmxGetChanType, DAQmxGetPhysicalChanName, DAQmxSetPhysicalChanName, DAQmxGetChanDescr, DAQmxSetChanDescr, DAQmxResetChanDescr
+public DAQmxGetChanIsGlobal, DAQmxGetChanSyncUnlockBehavior, DAQmxSetChanSyncUnlockBehavior, DAQmxResetChanSyncUnlockBehavior, DAQmxGetDevIsSimulated, DAQmxGetDevProductCategory
+public DAQmxGetDevProductType, DAQmxGetDevProductNum, DAQmxGetDevSerialNum, DAQmxGetDevAccessoryProductTypes, DAQmxGetDevAccessoryProductNums, DAQmxGetDevAccessorySerialNums
+public DAQmxGetCarrierSerialNum, DAQmxGetFieldDAQDevName, DAQmxGetFieldDAQBankDevNames, DAQmxGetDevIDPinPinNames, DAQmxGetDevIDPinPinStatuses, DAQmxGetDevIDPinMemFamilyCodes
+public DAQmxGetDevIDPinMemSerialNums, DAQmxGetDevIDPinMemSizes, DAQmxGetDevChassisModuleDevNames, DAQmxGetDevAnlgTrigSupported, DAQmxGetDevDigTrigSupported, DAQmxGetDevTimeTrigSupported
+public DAQmxGetDevAIPhysicalChans, DAQmxGetDevAISupportedMeasTypes, DAQmxGetDevAIMaxSingleChanRate, DAQmxGetDevAIMaxMultiChanRate, DAQmxGetDevAIMinRate, DAQmxGetDevAISimultaneousSamplingSupported
+public DAQmxGetDevAINumSampTimingEngines, DAQmxGetDevAISampModes, DAQmxGetDevAINumSyncPulseSrcs, DAQmxGetDevAITrigUsage, DAQmxGetDevAIVoltageRngs, DAQmxGetDevAIVoltageIntExcitDiscreteVals
+public DAQmxGetDevAIVoltageIntExcitRangeVals, DAQmxGetDevAIChargeRngs, DAQmxGetDevAICurrentRngs, DAQmxGetDevAICurrentIntExcitDiscreteVals, DAQmxGetDevAIBridgeRngs, DAQmxGetDevAIResistanceRngs
+public DAQmxGetDevAIFreqRngs, DAQmxGetDevAIGains, DAQmxGetDevAICouplings, DAQmxGetDevAILowpassCutoffFreqDiscreteVals, DAQmxGetDevAILowpassCutoffFreqRangeVals, DAQmxGetAIDigFltrTypes
+public DAQmxGetDevAIDigFltrLowpassCutoffFreqDiscreteVals, DAQmxGetDevAIDigFltrLowpassCutoffFreqRangeVals, DAQmxGetDevAOPhysicalChans, DAQmxGetDevAOSupportedOutputTypes, DAQmxGetDevAOMaxRate, DAQmxGetDevAOMinRate
+public DAQmxGetDevAOSampClkSupported, DAQmxGetDevAONumSampTimingEngines, DAQmxGetDevAOSampModes, DAQmxGetDevAONumSyncPulseSrcs, DAQmxGetDevAOTrigUsage, DAQmxGetDevAOVoltageRngs
+public DAQmxGetDevAOCurrentRngs, DAQmxGetDevAOGains, DAQmxGetDevDILines, DAQmxGetDevDIPorts, DAQmxGetDevDIMaxRate, DAQmxGetDevDINumSampTimingEngines
+public DAQmxGetDevDITrigUsage, DAQmxGetDevDOLines, DAQmxGetDevDOPorts, DAQmxGetDevDOMaxRate, DAQmxGetDevDONumSampTimingEngines, DAQmxGetDevDOTrigUsage
+public DAQmxGetDevCIPhysicalChans, DAQmxGetDevCISupportedMeasTypes, DAQmxGetDevCITrigUsage, DAQmxGetDevCISampClkSupported, DAQmxGetDevCISampModes, DAQmxGetDevCIMaxSize
+public DAQmxGetDevCIMaxTimebase, DAQmxGetDevCOPhysicalChans, DAQmxGetDevCOSupportedOutputTypes, DAQmxGetDevCOSampClkSupported, DAQmxGetDevCOSampModes, DAQmxGetDevCOTrigUsage
+public DAQmxGetDevCOMaxSize, DAQmxGetDevCOMaxTimebase, DAQmxGetDevTEDSHWTEDSSupported, DAQmxGetDevNumDMAChans, DAQmxGetDevBusType, DAQmxGetDevPCIBusNum
+public DAQmxGetDevPCIDevNum, DAQmxGetDevPXIChassisNum, DAQmxGetDevPXISlotNum, DAQmxGetDevCompactDAQChassisDevName, DAQmxGetDevCompactDAQSlotNum, DAQmxGetDevCompactRIOChassisDevName
+public DAQmxGetDevCompactRIOSlotNum, DAQmxGetDevTCPIPHostname, DAQmxGetDevTCPIPEthernetIP, DAQmxGetDevTCPIPWirelessIP, DAQmxGetDevTerminals, DAQmxGetDevNumTimeTrigs
+public DAQmxGetDevNumTimestampEngines, DAQmxGetExportedAIConvClkOutputTerm, DAQmxSetExportedAIConvClkOutputTerm, DAQmxResetExportedAIConvClkOutputTerm, DAQmxGetExportedAIConvClkPulsePolarity, DAQmxGetExported10MHzRefClkOutputTerm
+public DAQmxSetExported10MHzRefClkOutputTerm, DAQmxResetExported10MHzRefClkOutputTerm, DAQmxGetExported20MHzTimebaseOutputTerm, DAQmxSetExported20MHzTimebaseOutputTerm, DAQmxResetExported20MHzTimebaseOutputTerm, DAQmxGetExportedSampClkOutputBehavior
+public DAQmxSetExportedSampClkOutputBehavior, DAQmxResetExportedSampClkOutputBehavior, DAQmxGetExportedSampClkOutputTerm, DAQmxSetExportedSampClkOutputTerm, DAQmxResetExportedSampClkOutputTerm, DAQmxGetExportedSampClkDelayOffset
+public DAQmxSetExportedSampClkDelayOffset, DAQmxResetExportedSampClkDelayOffset, DAQmxGetExportedSampClkPulsePolarity, DAQmxSetExportedSampClkPulsePolarity, DAQmxResetExportedSampClkPulsePolarity, DAQmxGetExportedSampClkTimebaseOutputTerm
+public DAQmxSetExportedSampClkTimebaseOutputTerm, DAQmxResetExportedSampClkTimebaseOutputTerm, DAQmxGetExportedDividedSampClkTimebaseOutputTerm, DAQmxSetExportedDividedSampClkTimebaseOutputTerm, DAQmxResetExportedDividedSampClkTimebaseOutputTerm, DAQmxGetExportedAdvTrigOutputTerm
+public DAQmxSetExportedAdvTrigOutputTerm, DAQmxResetExportedAdvTrigOutputTerm, DAQmxGetExportedAdvTrigPulsePolarity, DAQmxGetExportedAdvTrigPulseWidthUnits, DAQmxSetExportedAdvTrigPulseWidthUnits, DAQmxResetExportedAdvTrigPulseWidthUnits
+public DAQmxGetExportedAdvTrigPulseWidth, DAQmxSetExportedAdvTrigPulseWidth, DAQmxResetExportedAdvTrigPulseWidth, DAQmxGetExportedPauseTrigOutputTerm, DAQmxSetExportedPauseTrigOutputTerm, DAQmxResetExportedPauseTrigOutputTerm
+public DAQmxGetExportedPauseTrigLvlActiveLvl, DAQmxSetExportedPauseTrigLvlActiveLvl, DAQmxResetExportedPauseTrigLvlActiveLvl, DAQmxGetExportedRefTrigOutputTerm, DAQmxSetExportedRefTrigOutputTerm, DAQmxResetExportedRefTrigOutputTerm
+public DAQmxGetExportedRefTrigPulsePolarity, DAQmxSetExportedRefTrigPulsePolarity, DAQmxResetExportedRefTrigPulsePolarity, DAQmxGetExportedStartTrigOutputTerm, DAQmxSetExportedStartTrigOutputTerm, DAQmxResetExportedStartTrigOutputTerm
+public DAQmxGetExportedStartTrigPulsePolarity, DAQmxSetExportedStartTrigPulsePolarity, DAQmxResetExportedStartTrigPulsePolarity, DAQmxGetExportedAdvCmpltEventOutputTerm, DAQmxSetExportedAdvCmpltEventOutputTerm, DAQmxResetExportedAdvCmpltEventOutputTerm
+public DAQmxGetExportedAdvCmpltEventDelay, DAQmxSetExportedAdvCmpltEventDelay, DAQmxResetExportedAdvCmpltEventDelay, DAQmxGetExportedAdvCmpltEventPulsePolarity, DAQmxSetExportedAdvCmpltEventPulsePolarity, DAQmxResetExportedAdvCmpltEventPulsePolarity
+public DAQmxGetExportedAdvCmpltEventPulseWidth, DAQmxSetExportedAdvCmpltEventPulseWidth, DAQmxResetExportedAdvCmpltEventPulseWidth, DAQmxGetExportedAIHoldCmpltEventOutputTerm, DAQmxSetExportedAIHoldCmpltEventOutputTerm, DAQmxResetExportedAIHoldCmpltEventOutputTerm
+public DAQmxGetExportedAIHoldCmpltEventPulsePolarity, DAQmxSetExportedAIHoldCmpltEventPulsePolarity, DAQmxResetExportedAIHoldCmpltEventPulsePolarity, DAQmxGetExportedChangeDetectEventOutputTerm, DAQmxSetExportedChangeDetectEventOutputTerm, DAQmxResetExportedChangeDetectEventOutputTerm
+public DAQmxGetExportedChangeDetectEventPulsePolarity, DAQmxSetExportedChangeDetectEventPulsePolarity, DAQmxResetExportedChangeDetectEventPulsePolarity, DAQmxGetExportedCtrOutEventOutputTerm, DAQmxSetExportedCtrOutEventOutputTerm, DAQmxResetExportedCtrOutEventOutputTerm
+public DAQmxGetExportedCtrOutEventOutputBehavior, DAQmxSetExportedCtrOutEventOutputBehavior, DAQmxResetExportedCtrOutEventOutputBehavior, DAQmxGetExportedCtrOutEventPulsePolarity, DAQmxSetExportedCtrOutEventPulsePolarity, DAQmxResetExportedCtrOutEventPulsePolarity
+public DAQmxGetExportedCtrOutEventToggleIdleState, DAQmxSetExportedCtrOutEventToggleIdleState, DAQmxResetExportedCtrOutEventToggleIdleState, DAQmxGetExportedHshkEventOutputTerm, DAQmxSetExportedHshkEventOutputTerm, DAQmxResetExportedHshkEventOutputTerm
+public DAQmxGetExportedHshkEventOutputBehavior, DAQmxSetExportedHshkEventOutputBehavior, DAQmxResetExportedHshkEventOutputBehavior, DAQmxGetExportedHshkEventDelay, DAQmxSetExportedHshkEventDelay, DAQmxResetExportedHshkEventDelay
+public DAQmxGetExportedHshkEventInterlockedAssertedLvl, DAQmxSetExportedHshkEventInterlockedAssertedLvl, DAQmxResetExportedHshkEventInterlockedAssertedLvl, DAQmxGetExportedHshkEventInterlockedAssertOnStart, DAQmxSetExportedHshkEventInterlockedAssertOnStart, DAQmxResetExportedHshkEventInterlockedAssertOnStart
+public DAQmxGetExportedHshkEventInterlockedDeassertDelay, DAQmxSetExportedHshkEventInterlockedDeassertDelay, DAQmxResetExportedHshkEventInterlockedDeassertDelay, DAQmxGetExportedHshkEventPulsePolarity, DAQmxSetExportedHshkEventPulsePolarity, DAQmxResetExportedHshkEventPulsePolarity
+public DAQmxGetExportedHshkEventPulseWidth, DAQmxSetExportedHshkEventPulseWidth, DAQmxResetExportedHshkEventPulseWidth, DAQmxGetExportedRdyForXferEventOutputTerm, DAQmxSetExportedRdyForXferEventOutputTerm, DAQmxResetExportedRdyForXferEventOutputTerm
+public DAQmxGetExportedRdyForXferEventLvlActiveLvl, DAQmxSetExportedRdyForXferEventLvlActiveLvl, DAQmxResetExportedRdyForXferEventLvlActiveLvl, DAQmxGetExportedRdyForXferEventDeassertCond, DAQmxSetExportedRdyForXferEventDeassertCond, DAQmxResetExportedRdyForXferEventDeassertCond
+public DAQmxGetExportedRdyForXferEventDeassertCondCustomThreshold, DAQmxSetExportedRdyForXferEventDeassertCondCustomThreshold, DAQmxResetExportedRdyForXferEventDeassertCondCustomThreshold, DAQmxGetExportedDataActiveEventOutputTerm, DAQmxSetExportedDataActiveEventOutputTerm, DAQmxResetExportedDataActiveEventOutputTerm
+public DAQmxGetExportedDataActiveEventLvlActiveLvl, DAQmxSetExportedDataActiveEventLvlActiveLvl, DAQmxResetExportedDataActiveEventLvlActiveLvl, DAQmxGetExportedRdyForStartEventOutputTerm, DAQmxSetExportedRdyForStartEventOutputTerm, DAQmxResetExportedRdyForStartEventOutputTerm
+public DAQmxGetExportedRdyForStartEventLvlActiveLvl, DAQmxSetExportedRdyForStartEventLvlActiveLvl, DAQmxResetExportedRdyForStartEventLvlActiveLvl, DAQmxGetExportedSyncPulseEventOutputTerm, DAQmxSetExportedSyncPulseEventOutputTerm, DAQmxResetExportedSyncPulseEventOutputTerm
+public DAQmxGetExportedWatchdogExpiredEventOutputTerm, DAQmxSetExportedWatchdogExpiredEventOutputTerm, DAQmxResetExportedWatchdogExpiredEventOutputTerm, DAQmxGetPersistedChanAuthor, DAQmxGetPersistedChanAllowInteractiveEditing, DAQmxGetPersistedChanAllowInteractiveDeletion
+public DAQmxGetPersistedScaleAuthor, DAQmxGetPersistedScaleAllowInteractiveEditing, DAQmxGetPersistedScaleAllowInteractiveDeletion, DAQmxGetPersistedTaskAuthor, DAQmxGetPersistedTaskAllowInteractiveEditing, DAQmxGetPersistedTaskAllowInteractiveDeletion
+public DAQmxGetPhysicalChanAISupportedMeasTypes, DAQmxGetPhysicalChanAITermCfgs, DAQmxGetPhysicalChanAIInputSrcs, DAQmxGetPhysicalChanAISensorPowerTypes, DAQmxGetPhysicalChanAISensorPowerVoltageRangeVals, DAQmxGetPhysicalChanAIPowerControlVoltage
+public DAQmxSetPhysicalChanAIPowerControlVoltage, DAQmxResetPhysicalChanAIPowerControlVoltage, DAQmxGetPhysicalChanAIPowerControlEnable, DAQmxSetPhysicalChanAIPowerControlEnable, DAQmxResetPhysicalChanAIPowerControlEnable, DAQmxGetPhysicalChanAIPowerControlType
+public DAQmxSetPhysicalChanAIPowerControlType, DAQmxResetPhysicalChanAIPowerControlType, DAQmxGetPhysicalChanAISensorPowerOpenChan, DAQmxGetPhysicalChanAISensorPowerOvercurrent, DAQmxGetPhysicalChanAOSupportedOutputTypes, DAQmxGetPhysicalChanAOSupportedPowerUpOutputTypes
+public DAQmxGetPhysicalChanAOTermCfgs, DAQmxGetPhysicalChanAOManualControlEnable, DAQmxSetPhysicalChanAOManualControlEnable, DAQmxResetPhysicalChanAOManualControlEnable, DAQmxGetPhysicalChanAOManualControlShortDetected, DAQmxGetPhysicalChanAOManualControlAmplitude
+public DAQmxGetPhysicalChanAOManualControlFreq, DAQmxGetAOPowerAmpChannelEnable, DAQmxSetAOPowerAmpChannelEnable, DAQmxResetAOPowerAmpChannelEnable, DAQmxGetAOPowerAmpScalingCoeff, DAQmxGetAOPowerAmpOvercurrent
+public DAQmxGetAOPowerAmpGain, DAQmxGetAOPowerAmpOffset, DAQmxGetPhysicalChanDIPortWidth, DAQmxGetPhysicalChanDISampClkSupported, DAQmxGetPhysicalChanDISampModes, DAQmxGetPhysicalChanDIChangeDetectSupported
+public DAQmxGetPhysicalChanDOPortWidth, DAQmxGetPhysicalChanDOSampClkSupported, DAQmxGetPhysicalChanDOSampModes, DAQmxGetPhysicalChanCISupportedMeasTypes, DAQmxGetPhysicalChanCOSupportedOutputTypes, DAQmxGetPhysicalChanDigPortLogicFamily
+public DAQmxSetPhysicalChanDigPortLogicFamily, DAQmxResetPhysicalChanDigPortLogicFamily, DAQmxGetPhysicalChanTEDSMfgID, DAQmxGetPhysicalChanTEDSModelNum, DAQmxGetPhysicalChanTEDSSerialNum, DAQmxGetPhysicalChanTEDSVersionNum
+public DAQmxGetPhysicalChanTEDSVersionLetter, DAQmxGetPhysicalChanTEDSBitStream, DAQmxGetPhysicalChanTEDSTemplateIDs, DAQmxGetReadRelativeTo, DAQmxSetReadRelativeTo, DAQmxResetReadRelativeTo
+public DAQmxGetReadOffset, DAQmxSetReadOffset, DAQmxResetReadOffset, DAQmxGetReadChannelsToRead, DAQmxSetReadChannelsToRead, DAQmxResetReadChannelsToRead
+public DAQmxGetReadReadAllAvailSamp, DAQmxSetReadReadAllAvailSamp, DAQmxResetReadReadAllAvailSamp, DAQmxGetReadAutoStart, DAQmxSetReadAutoStart, DAQmxResetReadAutoStart
+public DAQmxGetReadOverWrite, DAQmxSetReadOverWrite, DAQmxResetReadOverWrite, DAQmxGetLoggingFilePath, DAQmxSetLoggingFilePath, DAQmxResetLoggingFilePath
+public DAQmxGetLoggingMode, DAQmxSetLoggingMode, DAQmxResetLoggingMode, DAQmxGetLoggingTDMSGroupName, DAQmxSetLoggingTDMSGroupName, DAQmxResetLoggingTDMSGroupName
+public DAQmxGetLoggingTDMSOperation, DAQmxSetLoggingTDMSOperation, DAQmxResetLoggingTDMSOperation, DAQmxGetLoggingPause, DAQmxSetLoggingPause, DAQmxResetLoggingPause
+public DAQmxGetLoggingSampsPerFile, DAQmxSetLoggingSampsPerFile, DAQmxResetLoggingSampsPerFile, DAQmxGetLoggingFileWriteSize, DAQmxSetLoggingFileWriteSize, DAQmxResetLoggingFileWriteSize
+public DAQmxGetLoggingFilePreallocationSize, DAQmxSetLoggingFilePreallocationSize, DAQmxResetLoggingFilePreallocationSize, DAQmxGetReadCurrReadPos, DAQmxGetReadAvailSampPerChan, DAQmxGetReadTotalSampPerChanAcquired
+public DAQmxGetReadCommonModeRangeErrorChansExist, DAQmxGetReadCommonModeRangeErrorChans, DAQmxGetReadExcitFaultChansExist, DAQmxGetReadExcitFaultChans, DAQmxGetReadOvercurrentChansExist, DAQmxGetReadOvercurrentChans
+public DAQmxGetReadOvertemperatureChansExist, DAQmxGetReadOvertemperatureChans, DAQmxGetReadOpenChansExist, DAQmxGetReadOpenChans, DAQmxGetReadOpenChansDetails, DAQmxGetReadOpenCurrentLoopChansExist
+public DAQmxGetReadOpenCurrentLoopChans, DAQmxGetReadOpenThrmcplChansExist, DAQmxGetReadOpenThrmcplChans, DAQmxGetReadOverloadedChansExist, DAQmxGetReadOverloadedChans, DAQmxGetReadInputLimitsFaultChansExist
+public DAQmxGetReadInputLimitsFaultChans, DAQmxGetReadPLLUnlockedChansExist, DAQmxGetReadPLLUnlockedChans, DAQmxGetReadPowerSupplyFaultChansExist, DAQmxGetReadPowerSupplyFaultChans, DAQmxGetReadSyncUnlockedChansExist
+public DAQmxGetReadSyncUnlockedChans, DAQmxGetReadAccessoryInsertionOrRemovalDetected, DAQmxGetReadDevsWithInsertedOrRemovedAccessories, DAQmxGetRemoteSenseErrorChansExist, DAQmxGetRemoteSenseErrorChans, DAQmxGetAuxPowerErrorChansExist
+public DAQmxGetAuxPowerErrorChans, DAQmxGetReverseVoltageErrorChansExist, DAQmxGetReverseVoltageErrorChans, DAQmxGetReadChangeDetectHasOverflowed, DAQmxGetReadRawDataWidth, DAQmxGetReadNumChans
+public DAQmxGetReadDigitalLinesBytesPerChan, DAQmxGetReadWaitMode, DAQmxSetReadWaitMode, DAQmxResetReadWaitMode, DAQmxGetReadSleepTime, DAQmxSetReadSleepTime
+public DAQmxResetReadSleepTime, DAQmxGetRealTimeConvLateErrorsToWarnings, DAQmxSetRealTimeConvLateErrorsToWarnings, DAQmxResetRealTimeConvLateErrorsToWarnings, DAQmxGetRealTimeNumOfWarmupIters, DAQmxSetRealTimeNumOfWarmupIters
+public DAQmxResetRealTimeNumOfWarmupIters, DAQmxGetRealTimeWaitForNextSampClkWaitMode, DAQmxSetRealTimeWaitForNextSampClkWaitMode, DAQmxResetRealTimeWaitForNextSampClkWaitMode, DAQmxGetRealTimeReportMissedSamp, DAQmxSetRealTimeReportMissedSamp
+public DAQmxResetRealTimeReportMissedSamp, DAQmxGetRealTimeWriteRecoveryMode, DAQmxSetRealTimeWriteRecoveryMode, DAQmxResetRealTimeWriteRecoveryMode, DAQmxGetScaleDescr, DAQmxSetScaleDescr
+public DAQmxGetScaleScaledUnits, DAQmxSetScaleScaledUnits, DAQmxGetScalePreScaledUnits, DAQmxSetScalePreScaledUnits, DAQmxGetScaleType, DAQmxGetScaleLinSlope
+public DAQmxSetScaleLinSlope, DAQmxGetScaleLinYIntercept, DAQmxSetScaleLinYIntercept, DAQmxGetScaleMapScaledMax, DAQmxSetScaleMapScaledMax, DAQmxGetScaleMapPreScaledMax
+public DAQmxSetScaleMapPreScaledMax, DAQmxGetScaleMapScaledMin, DAQmxSetScaleMapScaledMin, DAQmxGetScaleMapPreScaledMin, DAQmxSetScaleMapPreScaledMin, DAQmxGetScalePolyForwardCoeff
+public DAQmxSetScalePolyForwardCoeff, DAQmxGetScalePolyReverseCoeff, DAQmxSetScalePolyReverseCoeff, DAQmxGetScaleTableScaledVals, DAQmxSetScaleTableScaledVals, DAQmxGetScaleTablePreScaledVals
+public DAQmxSetScaleTablePreScaledVals, DAQmxGetSwitchChanUsage, DAQmxSetSwitchChanUsage, DAQmxGetSwitchChanAnlgBusSharingEnable, DAQmxSetSwitchChanAnlgBusSharingEnable, DAQmxGetSwitchChanMaxACCarryCurrent
+public DAQmxGetSwitchChanMaxACSwitchCurrent, DAQmxGetSwitchChanMaxACCarryPwr, DAQmxGetSwitchChanMaxACSwitchPwr, DAQmxGetSwitchChanMaxDCCarryCurrent, DAQmxGetSwitchChanMaxDCSwitchCurrent, DAQmxGetSwitchChanMaxDCCarryPwr
+public DAQmxGetSwitchChanMaxDCSwitchPwr, DAQmxGetSwitchChanMaxACVoltage, DAQmxGetSwitchChanMaxDCVoltage, DAQmxGetSwitchChanWireMode, DAQmxGetSwitchChanBandwidth, DAQmxGetSwitchChanImpedance
+public DAQmxGetSwitchDevSettlingTime, DAQmxSetSwitchDevSettlingTime, DAQmxGetSwitchDevAutoConnAnlgBus, DAQmxSetSwitchDevAutoConnAnlgBus, DAQmxGetSwitchDevPwrDownLatchRelaysAfterSettling, DAQmxSetSwitchDevPwrDownLatchRelaysAfterSettling
+public DAQmxGetSwitchDevSettled, DAQmxGetSwitchDevRelayList, DAQmxGetSwitchDevNumRelays, DAQmxGetSwitchDevSwitchChanList, DAQmxGetSwitchDevNumSwitchChans, DAQmxGetSwitchDevNumRows
+public DAQmxGetSwitchDevNumColumns, DAQmxGetSwitchDevTopology, DAQmxGetSwitchDevTemperature, DAQmxGetSwitchScanBreakMode, DAQmxSetSwitchScanBreakMode, DAQmxResetSwitchScanBreakMode
+public DAQmxGetSwitchScanRepeatMode, DAQmxSetSwitchScanRepeatMode, DAQmxResetSwitchScanRepeatMode, DAQmxGetSwitchScanWaitingForAdv, DAQmxGetSysGlobalChans, DAQmxGetSysScales
+public DAQmxGetSysTasks, DAQmxGetSysDevNames, DAQmxGetSysNIDAQMajorVersion, DAQmxGetSysNIDAQMinorVersion, DAQmxGetSysNIDAQUpdateVersion, DAQmxGetTaskName
+public DAQmxGetTaskChannels, DAQmxGetTaskNumChans, DAQmxGetTaskDevices, DAQmxGetTaskNumDevices, DAQmxGetTaskComplete, DAQmxGetSampQuantSampMode
+public DAQmxSetSampQuantSampMode, DAQmxResetSampQuantSampMode, DAQmxGetSampQuantSampPerChan, DAQmxSetSampQuantSampPerChan, DAQmxResetSampQuantSampPerChan, DAQmxGetSampTimingType
+public DAQmxSetSampTimingType, DAQmxResetSampTimingType, DAQmxGetSampClkRate, DAQmxSetSampClkRate, DAQmxResetSampClkRate, DAQmxGetSampClkMaxRate
+public DAQmxGetSampClkSrc, DAQmxSetSampClkSrc, DAQmxResetSampClkSrc, DAQmxGetSampClkActiveEdge, DAQmxSetSampClkActiveEdge, DAQmxResetSampClkActiveEdge
+public DAQmxGetSampClkOverrunBehavior, DAQmxSetSampClkOverrunBehavior, DAQmxResetSampClkOverrunBehavior, DAQmxGetSampClkUnderflowBehavior, DAQmxSetSampClkUnderflowBehavior, DAQmxResetSampClkUnderflowBehavior
+public DAQmxGetSampClkTimebaseDiv, DAQmxSetSampClkTimebaseDiv, DAQmxResetSampClkTimebaseDiv, DAQmxGetSampClkTerm, DAQmxGetSampClkTimebaseRate, DAQmxSetSampClkTimebaseRate
+public DAQmxResetSampClkTimebaseRate, DAQmxGetSampClkTimebaseSrc, DAQmxSetSampClkTimebaseSrc, DAQmxResetSampClkTimebaseSrc, DAQmxGetSampClkTimebaseActiveEdge, DAQmxSetSampClkTimebaseActiveEdge
+public DAQmxResetSampClkTimebaseActiveEdge, DAQmxGetSampClkTimebaseMasterTimebaseDiv, DAQmxSetSampClkTimebaseMasterTimebaseDiv, DAQmxResetSampClkTimebaseMasterTimebaseDiv, DAQmxGetSampClkTimebaseTerm, DAQmxGetSampClkDigFltrEnable
+public DAQmxSetSampClkDigFltrEnable, DAQmxResetSampClkDigFltrEnable, DAQmxGetSampClkDigFltrMinPulseWidth, DAQmxSetSampClkDigFltrMinPulseWidth, DAQmxResetSampClkDigFltrMinPulseWidth, DAQmxGetSampClkDigFltrTimebaseSrc
+public DAQmxSetSampClkDigFltrTimebaseSrc, DAQmxResetSampClkDigFltrTimebaseSrc, DAQmxGetSampClkDigFltrTimebaseRate, DAQmxSetSampClkDigFltrTimebaseRate, DAQmxResetSampClkDigFltrTimebaseRate, DAQmxGetSampClkDigSyncEnable
+public DAQmxSetSampClkDigSyncEnable, DAQmxResetSampClkDigSyncEnable, DAQmxGetSampClkWriteWfmUseInitialWfmDT, DAQmxSetSampClkWriteWfmUseInitialWfmDT, DAQmxResetSampClkWriteWfmUseInitialWfmDT, DAQmxGetHshkDelayAfterXfer
+public DAQmxSetHshkDelayAfterXfer, DAQmxResetHshkDelayAfterXfer, DAQmxGetHshkStartCond, DAQmxSetHshkStartCond, DAQmxResetHshkStartCond, DAQmxGetHshkSampleInputDataWhen
+public DAQmxSetHshkSampleInputDataWhen, DAQmxResetHshkSampleInputDataWhen, DAQmxGetChangeDetectDIRisingEdgePhysicalChans, DAQmxSetChangeDetectDIRisingEdgePhysicalChans, DAQmxResetChangeDetectDIRisingEdgePhysicalChans, DAQmxGetChangeDetectDIFallingEdgePhysicalChans
+public DAQmxSetChangeDetectDIFallingEdgePhysicalChans, DAQmxResetChangeDetectDIFallingEdgePhysicalChans, DAQmxGetChangeDetectDITristate, DAQmxSetChangeDetectDITristate, DAQmxResetChangeDetectDITristate, DAQmxGetOnDemandSimultaneousAOEnable
+public DAQmxSetOnDemandSimultaneousAOEnable, DAQmxResetOnDemandSimultaneousAOEnable, DAQmxGetImplicitUnderflowBehavior, DAQmxSetImplicitUnderflowBehavior, DAQmxResetImplicitUnderflowBehavior, DAQmxGetAIConvRate
+public DAQmxSetAIConvRate, DAQmxResetAIConvRate, DAQmxGetAIConvRateEx, DAQmxSetAIConvRateEx, DAQmxResetAIConvRateEx, DAQmxGetAIConvMaxRate
+public DAQmxGetAIConvMaxRateEx, DAQmxGetAIConvSrc, DAQmxSetAIConvSrc, DAQmxResetAIConvSrc, DAQmxGetAIConvSrcEx, DAQmxSetAIConvSrcEx
+public DAQmxResetAIConvSrcEx, DAQmxGetAIConvActiveEdge, DAQmxSetAIConvActiveEdge, DAQmxResetAIConvActiveEdge, DAQmxGetAIConvActiveEdgeEx, DAQmxSetAIConvActiveEdgeEx
+public DAQmxResetAIConvActiveEdgeEx, DAQmxGetAIConvTimebaseDiv, DAQmxSetAIConvTimebaseDiv, DAQmxResetAIConvTimebaseDiv, DAQmxGetAIConvTimebaseDivEx, DAQmxSetAIConvTimebaseDivEx
+public DAQmxResetAIConvTimebaseDivEx, DAQmxGetAIConvTimebaseSrc, DAQmxSetAIConvTimebaseSrc, DAQmxResetAIConvTimebaseSrc, DAQmxGetAIConvTimebaseSrcEx, DAQmxSetAIConvTimebaseSrcEx
+public DAQmxResetAIConvTimebaseSrcEx, DAQmxGetDelayFromSampClkDelayUnits, DAQmxSetDelayFromSampClkDelayUnits, DAQmxResetDelayFromSampClkDelayUnits, DAQmxGetDelayFromSampClkDelayUnitsEx, DAQmxSetDelayFromSampClkDelayUnitsEx
+public DAQmxResetDelayFromSampClkDelayUnitsEx, DAQmxGetDelayFromSampClkDelay, DAQmxSetDelayFromSampClkDelay, DAQmxResetDelayFromSampClkDelay, DAQmxGetDelayFromSampClkDelayEx, DAQmxSetDelayFromSampClkDelayEx
+public DAQmxResetDelayFromSampClkDelayEx, DAQmxGetAIConvDigFltrEnable, DAQmxSetAIConvDigFltrEnable, DAQmxResetAIConvDigFltrEnable, DAQmxGetAIConvDigFltrEnableEx, DAQmxSetAIConvDigFltrEnableEx
+public DAQmxResetAIConvDigFltrEnableEx, DAQmxGetAIConvDigFltrMinPulseWidth, DAQmxSetAIConvDigFltrMinPulseWidth, DAQmxResetAIConvDigFltrMinPulseWidth, DAQmxGetAIConvDigFltrMinPulseWidthEx, DAQmxSetAIConvDigFltrMinPulseWidthEx
+public DAQmxResetAIConvDigFltrMinPulseWidthEx, DAQmxGetAIConvDigFltrTimebaseSrc, DAQmxSetAIConvDigFltrTimebaseSrc, DAQmxResetAIConvDigFltrTimebaseSrc, DAQmxGetAIConvDigFltrTimebaseSrcEx, DAQmxSetAIConvDigFltrTimebaseSrcEx
+public DAQmxResetAIConvDigFltrTimebaseSrcEx, DAQmxGetAIConvDigFltrTimebaseRate, DAQmxSetAIConvDigFltrTimebaseRate, DAQmxResetAIConvDigFltrTimebaseRate, DAQmxGetAIConvDigFltrTimebaseRateEx, DAQmxSetAIConvDigFltrTimebaseRateEx
+public DAQmxResetAIConvDigFltrTimebaseRateEx, DAQmxGetAIConvDigSyncEnable, DAQmxSetAIConvDigSyncEnable, DAQmxResetAIConvDigSyncEnable, DAQmxGetAIConvDigSyncEnableEx, DAQmxSetAIConvDigSyncEnableEx
+public DAQmxResetAIConvDigSyncEnableEx, DAQmxGetMasterTimebaseRate, DAQmxSetMasterTimebaseRate, DAQmxResetMasterTimebaseRate, DAQmxGetMasterTimebaseSrc, DAQmxSetMasterTimebaseSrc
+public DAQmxResetMasterTimebaseSrc, DAQmxGetRefClkRate, DAQmxSetRefClkRate, DAQmxResetRefClkRate, DAQmxGetRefClkSrc, DAQmxSetRefClkSrc
+public DAQmxResetRefClkSrc, DAQmxGetSyncPulseType, DAQmxSetSyncPulseType, DAQmxResetSyncPulseType, DAQmxGetSyncPulseSrc, DAQmxSetSyncPulseSrc
+public DAQmxResetSyncPulseSrc, DAQmxGetSyncPulseTimeWhen, DAQmxSetSyncPulseTimeWhen, DAQmxResetSyncPulseTimeWhen, DAQmxGetSyncPulseTimeTimescale, DAQmxSetSyncPulseTimeTimescale
+public DAQmxResetSyncPulseTimeTimescale, DAQmxGetSyncPulseSyncTime, DAQmxGetSyncPulseMinDelayToStart, DAQmxSetSyncPulseMinDelayToStart, DAQmxResetSyncPulseMinDelayToStart, DAQmxGetSyncPulseResetTime
+public DAQmxGetSyncPulseResetDelay, DAQmxSetSyncPulseResetDelay, DAQmxResetSyncPulseResetDelay, DAQmxGetSyncPulseTerm, DAQmxGetSyncClkInterval, DAQmxSetSyncClkInterval
+public DAQmxResetSyncClkInterval, DAQmxGetSampTimingEngine, DAQmxSetSampTimingEngine, DAQmxResetSampTimingEngine, DAQmxGetFirstSampTimestampEnable, DAQmxSetFirstSampTimestampEnable
+public DAQmxResetFirstSampTimestampEnable, DAQmxGetFirstSampTimestampTimescale, DAQmxSetFirstSampTimestampTimescale, DAQmxResetFirstSampTimestampTimescale, DAQmxGetFirstSampTimestampVal, DAQmxGetFirstSampClkWhen
+public DAQmxSetFirstSampClkWhen, DAQmxResetFirstSampClkWhen, DAQmxGetFirstSampClkTimescale, DAQmxSetFirstSampClkTimescale, DAQmxResetFirstSampClkTimescale, DAQmxGetFirstSampClkOffset
+public DAQmxSetFirstSampClkOffset, DAQmxResetFirstSampClkOffset, DAQmxGetStartTrigType, DAQmxSetStartTrigType, DAQmxResetStartTrigType, DAQmxGetStartTrigTerm
+public DAQmxGetDigEdgeStartTrigSrc, DAQmxSetDigEdgeStartTrigSrc, DAQmxResetDigEdgeStartTrigSrc, DAQmxGetDigEdgeStartTrigEdge, DAQmxSetDigEdgeStartTrigEdge, DAQmxResetDigEdgeStartTrigEdge
+public DAQmxGetDigEdgeStartTrigDigFltrEnable, DAQmxSetDigEdgeStartTrigDigFltrEnable, DAQmxResetDigEdgeStartTrigDigFltrEnable, DAQmxGetDigEdgeStartTrigDigFltrMinPulseWidth, DAQmxSetDigEdgeStartTrigDigFltrMinPulseWidth, DAQmxResetDigEdgeStartTrigDigFltrMinPulseWidth
+public DAQmxGetDigEdgeStartTrigDigFltrTimebaseSrc, DAQmxSetDigEdgeStartTrigDigFltrTimebaseSrc, DAQmxResetDigEdgeStartTrigDigFltrTimebaseSrc, DAQmxGetDigEdgeStartTrigDigFltrTimebaseRate, DAQmxSetDigEdgeStartTrigDigFltrTimebaseRate, DAQmxResetDigEdgeStartTrigDigFltrTimebaseRate
+public DAQmxGetDigEdgeStartTrigDigSyncEnable, DAQmxSetDigEdgeStartTrigDigSyncEnable, DAQmxResetDigEdgeStartTrigDigSyncEnable, DAQmxGetDigPatternStartTrigSrc, DAQmxSetDigPatternStartTrigSrc, DAQmxResetDigPatternStartTrigSrc
+public DAQmxGetDigPatternStartTrigPattern, DAQmxSetDigPatternStartTrigPattern, DAQmxResetDigPatternStartTrigPattern, DAQmxGetDigPatternStartTrigWhen, DAQmxSetDigPatternStartTrigWhen, DAQmxResetDigPatternStartTrigWhen
+public DAQmxGetAnlgEdgeStartTrigSrc, DAQmxSetAnlgEdgeStartTrigSrc, DAQmxResetAnlgEdgeStartTrigSrc, DAQmxGetAnlgEdgeStartTrigSlope, DAQmxSetAnlgEdgeStartTrigSlope, DAQmxResetAnlgEdgeStartTrigSlope
+public DAQmxGetAnlgEdgeStartTrigLvl, DAQmxSetAnlgEdgeStartTrigLvl, DAQmxResetAnlgEdgeStartTrigLvl, DAQmxGetAnlgEdgeStartTrigHyst, DAQmxSetAnlgEdgeStartTrigHyst, DAQmxResetAnlgEdgeStartTrigHyst
+public DAQmxGetAnlgEdgeStartTrigCoupling, DAQmxSetAnlgEdgeStartTrigCoupling, DAQmxResetAnlgEdgeStartTrigCoupling, DAQmxGetAnlgEdgeStartTrigDigFltrEnable, DAQmxSetAnlgEdgeStartTrigDigFltrEnable, DAQmxResetAnlgEdgeStartTrigDigFltrEnable
+public DAQmxGetAnlgEdgeStartTrigDigFltrMinPulseWidth, DAQmxSetAnlgEdgeStartTrigDigFltrMinPulseWidth, DAQmxResetAnlgEdgeStartTrigDigFltrMinPulseWidth, DAQmxGetAnlgEdgeStartTrigDigFltrTimebaseSrc, DAQmxSetAnlgEdgeStartTrigDigFltrTimebaseSrc, DAQmxResetAnlgEdgeStartTrigDigFltrTimebaseSrc
+public DAQmxGetAnlgEdgeStartTrigDigFltrTimebaseRate, DAQmxSetAnlgEdgeStartTrigDigFltrTimebaseRate, DAQmxResetAnlgEdgeStartTrigDigFltrTimebaseRate, DAQmxGetAnlgEdgeStartTrigDigSyncEnable, DAQmxSetAnlgEdgeStartTrigDigSyncEnable, DAQmxResetAnlgEdgeStartTrigDigSyncEnable
+public DAQmxGetAnlgMultiEdgeStartTrigSrcs, DAQmxSetAnlgMultiEdgeStartTrigSrcs, DAQmxResetAnlgMultiEdgeStartTrigSrcs, DAQmxGetAnlgMultiEdgeStartTrigSlopes, DAQmxSetAnlgMultiEdgeStartTrigSlopes, DAQmxResetAnlgMultiEdgeStartTrigSlopes
+public DAQmxGetAnlgMultiEdgeStartTrigLvls, DAQmxSetAnlgMultiEdgeStartTrigLvls, DAQmxResetAnlgMultiEdgeStartTrigLvls, DAQmxGetAnlgMultiEdgeStartTrigHysts, DAQmxSetAnlgMultiEdgeStartTrigHysts, DAQmxResetAnlgMultiEdgeStartTrigHysts
+public DAQmxGetAnlgMultiEdgeStartTrigCouplings, DAQmxSetAnlgMultiEdgeStartTrigCouplings, DAQmxResetAnlgMultiEdgeStartTrigCouplings, DAQmxGetAnlgWinStartTrigSrc, DAQmxSetAnlgWinStartTrigSrc, DAQmxResetAnlgWinStartTrigSrc
+public DAQmxGetAnlgWinStartTrigWhen, DAQmxSetAnlgWinStartTrigWhen, DAQmxResetAnlgWinStartTrigWhen, DAQmxGetAnlgWinStartTrigTop, DAQmxSetAnlgWinStartTrigTop, DAQmxResetAnlgWinStartTrigTop
+public DAQmxGetAnlgWinStartTrigBtm, DAQmxSetAnlgWinStartTrigBtm, DAQmxResetAnlgWinStartTrigBtm, DAQmxGetAnlgWinStartTrigCoupling, DAQmxSetAnlgWinStartTrigCoupling, DAQmxResetAnlgWinStartTrigCoupling
+public DAQmxGetAnlgWinStartTrigDigFltrEnable, DAQmxSetAnlgWinStartTrigDigFltrEnable, DAQmxResetAnlgWinStartTrigDigFltrEnable, DAQmxGetAnlgWinStartTrigDigFltrMinPulseWidth, DAQmxSetAnlgWinStartTrigDigFltrMinPulseWidth, DAQmxResetAnlgWinStartTrigDigFltrMinPulseWidth
+public DAQmxGetAnlgWinStartTrigDigFltrTimebaseSrc, DAQmxSetAnlgWinStartTrigDigFltrTimebaseSrc, DAQmxResetAnlgWinStartTrigDigFltrTimebaseSrc, DAQmxGetAnlgWinStartTrigDigFltrTimebaseRate, DAQmxSetAnlgWinStartTrigDigFltrTimebaseRate, DAQmxResetAnlgWinStartTrigDigFltrTimebaseRate
+public DAQmxGetAnlgWinStartTrigDigSyncEnable, DAQmxSetAnlgWinStartTrigDigSyncEnable, DAQmxResetAnlgWinStartTrigDigSyncEnable, DAQmxGetStartTrigTrigWhen, DAQmxSetStartTrigTrigWhen, DAQmxResetStartTrigTrigWhen
+public DAQmxGetStartTrigTimescale, DAQmxSetStartTrigTimescale, DAQmxResetStartTrigTimescale, DAQmxGetStartTrigTimestampEnable, DAQmxSetStartTrigTimestampEnable, DAQmxResetStartTrigTimestampEnable
+public DAQmxGetStartTrigTimestampTimescale, DAQmxSetStartTrigTimestampTimescale, DAQmxResetStartTrigTimestampTimescale, DAQmxGetStartTrigTimestampVal, DAQmxGetStartTrigDelay, DAQmxSetStartTrigDelay
+public DAQmxResetStartTrigDelay, DAQmxGetStartTrigDelayUnits, DAQmxSetStartTrigDelayUnits, DAQmxResetStartTrigDelayUnits, DAQmxGetStartTrigRetriggerable, DAQmxSetStartTrigRetriggerable
+public DAQmxResetStartTrigRetriggerable, DAQmxGetStartTrigTrigWin, DAQmxSetStartTrigTrigWin, DAQmxResetStartTrigTrigWin, DAQmxGetStartTrigRetriggerWin, DAQmxSetStartTrigRetriggerWin
+public DAQmxResetStartTrigRetriggerWin, DAQmxGetStartTrigMaxNumTrigsToDetect, DAQmxSetStartTrigMaxNumTrigsToDetect, DAQmxResetStartTrigMaxNumTrigsToDetect, DAQmxGetRefTrigType, DAQmxSetRefTrigType
+public DAQmxResetRefTrigType, DAQmxGetRefTrigPretrigSamples, DAQmxSetRefTrigPretrigSamples, DAQmxResetRefTrigPretrigSamples, DAQmxGetRefTrigTerm, DAQmxGetDigEdgeRefTrigSrc
+public DAQmxSetDigEdgeRefTrigSrc, DAQmxResetDigEdgeRefTrigSrc, DAQmxGetDigEdgeRefTrigEdge, DAQmxSetDigEdgeRefTrigEdge, DAQmxResetDigEdgeRefTrigEdge, DAQmxGetDigEdgeRefTrigDigFltrEnable
+public DAQmxSetDigEdgeRefTrigDigFltrEnable, DAQmxResetDigEdgeRefTrigDigFltrEnable, DAQmxGetDigEdgeRefTrigDigFltrMinPulseWidth, DAQmxSetDigEdgeRefTrigDigFltrMinPulseWidth, DAQmxResetDigEdgeRefTrigDigFltrMinPulseWidth, DAQmxGetDigEdgeRefTrigDigFltrTimebaseSrc
+public DAQmxSetDigEdgeRefTrigDigFltrTimebaseSrc, DAQmxResetDigEdgeRefTrigDigFltrTimebaseSrc, DAQmxGetDigEdgeRefTrigDigFltrTimebaseRate, DAQmxSetDigEdgeRefTrigDigFltrTimebaseRate, DAQmxResetDigEdgeRefTrigDigFltrTimebaseRate, DAQmxGetDigEdgeRefTrigDigSyncEnable
+public DAQmxSetDigEdgeRefTrigDigSyncEnable, DAQmxResetDigEdgeRefTrigDigSyncEnable, DAQmxGetDigPatternRefTrigSrc, DAQmxSetDigPatternRefTrigSrc, DAQmxResetDigPatternRefTrigSrc, DAQmxGetDigPatternRefTrigPattern
+public DAQmxSetDigPatternRefTrigPattern, DAQmxResetDigPatternRefTrigPattern, DAQmxGetDigPatternRefTrigWhen, DAQmxSetDigPatternRefTrigWhen, DAQmxResetDigPatternRefTrigWhen, DAQmxGetAnlgEdgeRefTrigSrc
+public DAQmxSetAnlgEdgeRefTrigSrc, DAQmxResetAnlgEdgeRefTrigSrc, DAQmxGetAnlgEdgeRefTrigSlope, DAQmxSetAnlgEdgeRefTrigSlope, DAQmxResetAnlgEdgeRefTrigSlope, DAQmxGetAnlgEdgeRefTrigLvl
+public DAQmxSetAnlgEdgeRefTrigLvl, DAQmxResetAnlgEdgeRefTrigLvl, DAQmxGetAnlgEdgeRefTrigHyst, DAQmxSetAnlgEdgeRefTrigHyst, DAQmxResetAnlgEdgeRefTrigHyst, DAQmxGetAnlgEdgeRefTrigCoupling
+public DAQmxSetAnlgEdgeRefTrigCoupling, DAQmxResetAnlgEdgeRefTrigCoupling, DAQmxGetAnlgEdgeRefTrigDigFltrEnable, DAQmxSetAnlgEdgeRefTrigDigFltrEnable, DAQmxResetAnlgEdgeRefTrigDigFltrEnable, DAQmxGetAnlgEdgeRefTrigDigFltrMinPulseWidth
+public DAQmxSetAnlgEdgeRefTrigDigFltrMinPulseWidth, DAQmxResetAnlgEdgeRefTrigDigFltrMinPulseWidth, DAQmxGetAnlgEdgeRefTrigDigFltrTimebaseSrc, DAQmxSetAnlgEdgeRefTrigDigFltrTimebaseSrc, DAQmxResetAnlgEdgeRefTrigDigFltrTimebaseSrc, DAQmxGetAnlgEdgeRefTrigDigFltrTimebaseRate
+public DAQmxSetAnlgEdgeRefTrigDigFltrTimebaseRate, DAQmxResetAnlgEdgeRefTrigDigFltrTimebaseRate, DAQmxGetAnlgEdgeRefTrigDigSyncEnable, DAQmxSetAnlgEdgeRefTrigDigSyncEnable, DAQmxResetAnlgEdgeRefTrigDigSyncEnable, DAQmxGetAnlgMultiEdgeRefTrigSrcs
+public DAQmxSetAnlgMultiEdgeRefTrigSrcs, DAQmxResetAnlgMultiEdgeRefTrigSrcs, DAQmxGetAnlgMultiEdgeRefTrigSlopes, DAQmxSetAnlgMultiEdgeRefTrigSlopes, DAQmxResetAnlgMultiEdgeRefTrigSlopes, DAQmxGetAnlgMultiEdgeRefTrigLvls
+public DAQmxSetAnlgMultiEdgeRefTrigLvls, DAQmxResetAnlgMultiEdgeRefTrigLvls, DAQmxGetAnlgMultiEdgeRefTrigHysts, DAQmxSetAnlgMultiEdgeRefTrigHysts, DAQmxResetAnlgMultiEdgeRefTrigHysts, DAQmxGetAnlgMultiEdgeRefTrigCouplings
+public DAQmxSetAnlgMultiEdgeRefTrigCouplings, DAQmxResetAnlgMultiEdgeRefTrigCouplings, DAQmxGetAnlgWinRefTrigSrc, DAQmxSetAnlgWinRefTrigSrc, DAQmxResetAnlgWinRefTrigSrc, DAQmxGetAnlgWinRefTrigWhen
+public DAQmxSetAnlgWinRefTrigWhen, DAQmxResetAnlgWinRefTrigWhen, DAQmxGetAnlgWinRefTrigTop, DAQmxSetAnlgWinRefTrigTop, DAQmxResetAnlgWinRefTrigTop, DAQmxGetAnlgWinRefTrigBtm
+public DAQmxSetAnlgWinRefTrigBtm, DAQmxResetAnlgWinRefTrigBtm, DAQmxGetAnlgWinRefTrigCoupling, DAQmxSetAnlgWinRefTrigCoupling, DAQmxResetAnlgWinRefTrigCoupling, DAQmxGetAnlgWinRefTrigDigFltrEnable
+public DAQmxSetAnlgWinRefTrigDigFltrEnable, DAQmxResetAnlgWinRefTrigDigFltrEnable, DAQmxGetAnlgWinRefTrigDigFltrMinPulseWidth, DAQmxSetAnlgWinRefTrigDigFltrMinPulseWidth, DAQmxResetAnlgWinRefTrigDigFltrMinPulseWidth, DAQmxGetAnlgWinRefTrigDigFltrTimebaseSrc
+public DAQmxSetAnlgWinRefTrigDigFltrTimebaseSrc, DAQmxResetAnlgWinRefTrigDigFltrTimebaseSrc, DAQmxGetAnlgWinRefTrigDigFltrTimebaseRate, DAQmxSetAnlgWinRefTrigDigFltrTimebaseRate, DAQmxResetAnlgWinRefTrigDigFltrTimebaseRate, DAQmxGetAnlgWinRefTrigDigSyncEnable
+public DAQmxSetAnlgWinRefTrigDigSyncEnable, DAQmxResetAnlgWinRefTrigDigSyncEnable, DAQmxGetRefTrigAutoTrigEnable, DAQmxSetRefTrigAutoTrigEnable, DAQmxResetRefTrigAutoTrigEnable, DAQmxGetRefTrigAutoTriggered
+public DAQmxGetRefTrigTimestampEnable, DAQmxSetRefTrigTimestampEnable, DAQmxResetRefTrigTimestampEnable, DAQmxGetRefTrigTimestampTimescale, DAQmxSetRefTrigTimestampTimescale, DAQmxResetRefTrigTimestampTimescale
+public DAQmxGetRefTrigTimestampVal, DAQmxGetRefTrigDelay, DAQmxSetRefTrigDelay, DAQmxResetRefTrigDelay, DAQmxGetRefTrigRetriggerable, DAQmxSetRefTrigRetriggerable
+public DAQmxResetRefTrigRetriggerable, DAQmxGetRefTrigTrigWin, DAQmxSetRefTrigTrigWin, DAQmxResetRefTrigTrigWin, DAQmxGetRefTrigRetriggerWin, DAQmxSetRefTrigRetriggerWin
+public DAQmxResetRefTrigRetriggerWin, DAQmxGetRefTrigMaxNumTrigsToDetect, DAQmxSetRefTrigMaxNumTrigsToDetect, DAQmxResetRefTrigMaxNumTrigsToDetect, DAQmxGetAdvTrigType, DAQmxSetAdvTrigType
+public DAQmxResetAdvTrigType, DAQmxGetDigEdgeAdvTrigSrc, DAQmxSetDigEdgeAdvTrigSrc, DAQmxResetDigEdgeAdvTrigSrc, DAQmxGetDigEdgeAdvTrigEdge, DAQmxSetDigEdgeAdvTrigEdge
+public DAQmxResetDigEdgeAdvTrigEdge, DAQmxGetDigEdgeAdvTrigDigFltrEnable, DAQmxSetDigEdgeAdvTrigDigFltrEnable, DAQmxResetDigEdgeAdvTrigDigFltrEnable, DAQmxGetHshkTrigType, DAQmxSetHshkTrigType
+public DAQmxResetHshkTrigType, DAQmxGetInterlockedHshkTrigSrc, DAQmxSetInterlockedHshkTrigSrc, DAQmxResetInterlockedHshkTrigSrc, DAQmxGetInterlockedHshkTrigAssertedLvl, DAQmxSetInterlockedHshkTrigAssertedLvl
+public DAQmxResetInterlockedHshkTrigAssertedLvl, DAQmxGetPauseTrigType, DAQmxSetPauseTrigType, DAQmxResetPauseTrigType, DAQmxGetPauseTrigTerm, DAQmxGetAnlgLvlPauseTrigSrc
+public DAQmxSetAnlgLvlPauseTrigSrc, DAQmxResetAnlgLvlPauseTrigSrc, DAQmxGetAnlgLvlPauseTrigWhen, DAQmxSetAnlgLvlPauseTrigWhen, DAQmxResetAnlgLvlPauseTrigWhen, DAQmxGetAnlgLvlPauseTrigLvl
+public DAQmxSetAnlgLvlPauseTrigLvl, DAQmxResetAnlgLvlPauseTrigLvl, DAQmxGetAnlgLvlPauseTrigHyst, DAQmxSetAnlgLvlPauseTrigHyst, DAQmxResetAnlgLvlPauseTrigHyst, DAQmxGetAnlgLvlPauseTrigCoupling
+public DAQmxSetAnlgLvlPauseTrigCoupling, DAQmxResetAnlgLvlPauseTrigCoupling, DAQmxGetAnlgLvlPauseTrigDigFltrEnable, DAQmxSetAnlgLvlPauseTrigDigFltrEnable, DAQmxResetAnlgLvlPauseTrigDigFltrEnable, DAQmxGetAnlgLvlPauseTrigDigFltrMinPulseWidth
+public DAQmxSetAnlgLvlPauseTrigDigFltrMinPulseWidth, DAQmxResetAnlgLvlPauseTrigDigFltrMinPulseWidth, DAQmxGetAnlgLvlPauseTrigDigFltrTimebaseSrc, DAQmxSetAnlgLvlPauseTrigDigFltrTimebaseSrc, DAQmxResetAnlgLvlPauseTrigDigFltrTimebaseSrc, DAQmxGetAnlgLvlPauseTrigDigFltrTimebaseRate
+public DAQmxSetAnlgLvlPauseTrigDigFltrTimebaseRate, DAQmxResetAnlgLvlPauseTrigDigFltrTimebaseRate, DAQmxGetAnlgLvlPauseTrigDigSyncEnable, DAQmxSetAnlgLvlPauseTrigDigSyncEnable, DAQmxResetAnlgLvlPauseTrigDigSyncEnable, DAQmxGetAnlgWinPauseTrigSrc
+public DAQmxSetAnlgWinPauseTrigSrc, DAQmxResetAnlgWinPauseTrigSrc, DAQmxGetAnlgWinPauseTrigWhen, DAQmxSetAnlgWinPauseTrigWhen, DAQmxResetAnlgWinPauseTrigWhen, DAQmxGetAnlgWinPauseTrigTop
+public DAQmxSetAnlgWinPauseTrigTop, DAQmxResetAnlgWinPauseTrigTop, DAQmxGetAnlgWinPauseTrigBtm, DAQmxSetAnlgWinPauseTrigBtm, DAQmxResetAnlgWinPauseTrigBtm, DAQmxGetAnlgWinPauseTrigCoupling
+public DAQmxSetAnlgWinPauseTrigCoupling, DAQmxResetAnlgWinPauseTrigCoupling, DAQmxGetAnlgWinPauseTrigDigFltrEnable, DAQmxSetAnlgWinPauseTrigDigFltrEnable, DAQmxResetAnlgWinPauseTrigDigFltrEnable, DAQmxGetAnlgWinPauseTrigDigFltrMinPulseWidth
+public DAQmxSetAnlgWinPauseTrigDigFltrMinPulseWidth, DAQmxResetAnlgWinPauseTrigDigFltrMinPulseWidth, DAQmxGetAnlgWinPauseTrigDigFltrTimebaseSrc, DAQmxSetAnlgWinPauseTrigDigFltrTimebaseSrc, DAQmxResetAnlgWinPauseTrigDigFltrTimebaseSrc, DAQmxGetAnlgWinPauseTrigDigFltrTimebaseRate
+public DAQmxSetAnlgWinPauseTrigDigFltrTimebaseRate, DAQmxResetAnlgWinPauseTrigDigFltrTimebaseRate, DAQmxGetAnlgWinPauseTrigDigSyncEnable, DAQmxSetAnlgWinPauseTrigDigSyncEnable, DAQmxResetAnlgWinPauseTrigDigSyncEnable, DAQmxGetDigLvlPauseTrigSrc
+public DAQmxSetDigLvlPauseTrigSrc, DAQmxResetDigLvlPauseTrigSrc, DAQmxGetDigLvlPauseTrigWhen, DAQmxSetDigLvlPauseTrigWhen, DAQmxResetDigLvlPauseTrigWhen, DAQmxGetDigLvlPauseTrigDigFltrEnable
+public DAQmxSetDigLvlPauseTrigDigFltrEnable, DAQmxResetDigLvlPauseTrigDigFltrEnable, DAQmxGetDigLvlPauseTrigDigFltrMinPulseWidth, DAQmxSetDigLvlPauseTrigDigFltrMinPulseWidth, DAQmxResetDigLvlPauseTrigDigFltrMinPulseWidth, DAQmxGetDigLvlPauseTrigDigFltrTimebaseSrc
+public DAQmxSetDigLvlPauseTrigDigFltrTimebaseSrc, DAQmxResetDigLvlPauseTrigDigFltrTimebaseSrc, DAQmxGetDigLvlPauseTrigDigFltrTimebaseRate, DAQmxSetDigLvlPauseTrigDigFltrTimebaseRate, DAQmxResetDigLvlPauseTrigDigFltrTimebaseRate, DAQmxGetDigLvlPauseTrigDigSyncEnable
+public DAQmxSetDigLvlPauseTrigDigSyncEnable, DAQmxResetDigLvlPauseTrigDigSyncEnable, DAQmxGetDigPatternPauseTrigSrc, DAQmxSetDigPatternPauseTrigSrc, DAQmxResetDigPatternPauseTrigSrc, DAQmxGetDigPatternPauseTrigPattern
+public DAQmxSetDigPatternPauseTrigPattern, DAQmxResetDigPatternPauseTrigPattern, DAQmxGetDigPatternPauseTrigWhen, DAQmxSetDigPatternPauseTrigWhen, DAQmxResetDigPatternPauseTrigWhen, DAQmxGetArmStartTrigType
+public DAQmxSetArmStartTrigType, DAQmxResetArmStartTrigType, DAQmxGetArmStartTerm, DAQmxGetDigEdgeArmStartTrigSrc, DAQmxSetDigEdgeArmStartTrigSrc, DAQmxResetDigEdgeArmStartTrigSrc
+public DAQmxGetDigEdgeArmStartTrigEdge, DAQmxSetDigEdgeArmStartTrigEdge, DAQmxResetDigEdgeArmStartTrigEdge, DAQmxGetDigEdgeArmStartTrigDigFltrEnable, DAQmxSetDigEdgeArmStartTrigDigFltrEnable, DAQmxResetDigEdgeArmStartTrigDigFltrEnable
+public DAQmxGetDigEdgeArmStartTrigDigFltrMinPulseWidth, DAQmxSetDigEdgeArmStartTrigDigFltrMinPulseWidth, DAQmxResetDigEdgeArmStartTrigDigFltrMinPulseWidth, DAQmxGetDigEdgeArmStartTrigDigFltrTimebaseSrc, DAQmxSetDigEdgeArmStartTrigDigFltrTimebaseSrc, DAQmxResetDigEdgeArmStartTrigDigFltrTimebaseSrc
+public DAQmxGetDigEdgeArmStartTrigDigFltrTimebaseRate, DAQmxSetDigEdgeArmStartTrigDigFltrTimebaseRate, DAQmxResetDigEdgeArmStartTrigDigFltrTimebaseRate, DAQmxGetDigEdgeArmStartTrigDigSyncEnable, DAQmxSetDigEdgeArmStartTrigDigSyncEnable, DAQmxResetDigEdgeArmStartTrigDigSyncEnable
+public DAQmxGetArmStartTrigTrigWhen, DAQmxSetArmStartTrigTrigWhen, DAQmxResetArmStartTrigTrigWhen, DAQmxGetArmStartTrigTimescale, DAQmxSetArmStartTrigTimescale, DAQmxResetArmStartTrigTimescale
+public DAQmxGetArmStartTrigTimestampEnable, DAQmxSetArmStartTrigTimestampEnable, DAQmxResetArmStartTrigTimestampEnable, DAQmxGetArmStartTrigTimestampTimescale, DAQmxSetArmStartTrigTimestampTimescale, DAQmxResetArmStartTrigTimestampTimescale
+public DAQmxGetArmStartTrigTimestampVal, DAQmxGetTriggerSyncType, DAQmxSetTriggerSyncType, DAQmxResetTriggerSyncType, DAQmxGetWatchdogTimeout, DAQmxSetWatchdogTimeout
+public DAQmxResetWatchdogTimeout, DAQmxGetWatchdogExpirTrigType, DAQmxSetWatchdogExpirTrigType, DAQmxResetWatchdogExpirTrigType, DAQmxGetWatchdogExpirTrigTrigOnNetworkConnLoss, DAQmxSetWatchdogExpirTrigTrigOnNetworkConnLoss
+public DAQmxResetWatchdogExpirTrigTrigOnNetworkConnLoss, DAQmxGetDigEdgeWatchdogExpirTrigSrc, DAQmxSetDigEdgeWatchdogExpirTrigSrc, DAQmxResetDigEdgeWatchdogExpirTrigSrc, DAQmxGetDigEdgeWatchdogExpirTrigEdge, DAQmxSetDigEdgeWatchdogExpirTrigEdge
+public DAQmxResetDigEdgeWatchdogExpirTrigEdge, DAQmxGetWatchdogDOExpirState, DAQmxSetWatchdogDOExpirState, DAQmxResetWatchdogDOExpirState, DAQmxGetWatchdogAOOutputType, DAQmxSetWatchdogAOOutputType
+public DAQmxResetWatchdogAOOutputType, DAQmxGetWatchdogAOExpirState, DAQmxSetWatchdogAOExpirState, DAQmxResetWatchdogAOExpirState, DAQmxGetWatchdogCOExpirState, DAQmxSetWatchdogCOExpirState
+public DAQmxResetWatchdogCOExpirState, DAQmxGetWatchdogHasExpired, DAQmxGetWriteRelativeTo, DAQmxSetWriteRelativeTo, DAQmxResetWriteRelativeTo, DAQmxGetWriteOffset
+public DAQmxSetWriteOffset, DAQmxResetWriteOffset, DAQmxGetWriteRegenMode, DAQmxSetWriteRegenMode, DAQmxResetWriteRegenMode, DAQmxGetWriteCurrWritePos
+public DAQmxGetWriteOvercurrentChansExist, DAQmxGetWriteOvercurrentChans, DAQmxGetWriteOvertemperatureChansExist, DAQmxGetWriteOvertemperatureChans, DAQmxGetWriteExternalOvervoltageChansExist, DAQmxGetWriteExternalOvervoltageChans
+public DAQmxGetWriteOverloadedChansExist, DAQmxGetWriteOverloadedChans, DAQmxGetWriteOpenCurrentLoopChansExist, DAQmxGetWriteOpenCurrentLoopChans, DAQmxGetWritePowerSupplyFaultChansExist, DAQmxGetWritePowerSupplyFaultChans
+public DAQmxGetWriteSyncUnlockedChansExist, DAQmxGetWriteSyncUnlockedChans, DAQmxGetWriteSpaceAvail, DAQmxGetWriteTotalSampPerChanGenerated, DAQmxGetWriteAccessoryInsertionOrRemovalDetected, DAQmxGetWriteDevsWithInsertedOrRemovedAccessories
+public DAQmxGetWriteRawDataWidth, DAQmxGetWriteNumChans, DAQmxGetWriteWaitMode, DAQmxSetWriteWaitMode, DAQmxResetWriteWaitMode, DAQmxGetWriteSleepTime
+public DAQmxSetWriteSleepTime, DAQmxResetWriteSleepTime, DAQmxGetWriteDigitalLinesBytesPerChan, DAQmxGetSampClkTimingResponseMode, DAQmxSetSampClkTimingResponseMode, DAQmxResetSampClkTimingResponseMode
+public DAQmx_Buf_Input_BufSize, DAQmx_Buf_Input_OnbrdBufSize, DAQmx_Buf_Output_BufSize, DAQmx_Buf_Output_OnbrdBufSize, DAQmx_SelfCal_Supported, DAQmx_SelfCal_LastTemp
+public DAQmx_ExtCal_RecommendedInterval, DAQmx_ExtCal_LastTemp, DAQmx_Cal_UserDefinedInfo, DAQmx_Cal_UserDefinedInfo_MaxSize, DAQmx_Cal_DevTemp, DAQmx_Cal_AccConnectionCount
+public DAQmx_Cal_RecommendedAccConnectionCountLimit, DAQmx_AI_Max, DAQmx_AI_Min, DAQmx_AI_CustomScaleName, DAQmx_AI_MeasType, DAQmx_AI_Voltage_Units
+public DAQmx_AI_Voltage_dBRef, DAQmx_AI_Voltage_ACRMS_Units, DAQmx_AI_Temp_Units, DAQmx_AI_Thrmcpl_Type, DAQmx_AI_Thrmcpl_ScaleType, DAQmx_AI_Thrmcpl_CJCSrc
+public DAQmx_AI_Thrmcpl_CJCVal, DAQmx_AI_Thrmcpl_CJCChan, DAQmx_AI_RTD_Type, DAQmx_AI_RTD_R0, DAQmx_AI_RTD_A, DAQmx_AI_RTD_B
+public DAQmx_AI_RTD_C, DAQmx_AI_Thrmstr_A, DAQmx_AI_Thrmstr_B, DAQmx_AI_Thrmstr_C, DAQmx_AI_Thrmstr_R1, DAQmx_AI_ForceReadFromChan
+public DAQmx_AI_Current_Units, DAQmx_AI_Current_ACRMS_Units, DAQmx_AI_Strain_Units, DAQmx_AI_StrainGage_ForceReadFromChan, DAQmx_AI_StrainGage_GageFactor, DAQmx_AI_StrainGage_PoissonRatio
+public DAQmx_AI_StrainGage_Cfg, DAQmx_AI_RosetteStrainGage_RosetteType, DAQmx_AI_RosetteStrainGage_Orientation, DAQmx_AI_RosetteStrainGage_StrainChans, DAQmx_AI_RosetteStrainGage_RosetteMeasType, DAQmx_AI_Resistance_Units
+public DAQmx_AI_Freq_Units, DAQmx_AI_Freq_ThreshVoltage, DAQmx_AI_Freq_Hyst, DAQmx_AI_LVDT_Units, DAQmx_AI_LVDT_Sensitivity, DAQmx_AI_LVDT_SensitivityUnits
+public DAQmx_AI_RVDT_Units, DAQmx_AI_RVDT_Sensitivity, DAQmx_AI_RVDT_SensitivityUnits, DAQmx_AI_EddyCurrentProxProbe_Units, DAQmx_AI_EddyCurrentProxProbe_Sensitivity, DAQmx_AI_EddyCurrentProxProbe_SensitivityUnits
+public DAQmx_AI_Power_Units, DAQmx_AI_CalculatedPowerVoltage_Max, DAQmx_AI_CalculatedPowerVoltage_Min, DAQmx_AI_CalculatedPowerCurrent_Max, DAQmx_AI_CalculatedPowerCurrent_Min, DAQmx_AI_SoundPressure_MaxSoundPressureLvl
+public DAQmx_AI_SoundPressure_Units, DAQmx_AI_SoundPressure_dBRef, DAQmx_AI_Microphone_Sensitivity, DAQmx_AI_Accel_Units, DAQmx_AI_Accel_dBRef, DAQmx_AI_Accel_4WireDCVoltage_Sensitivity
+public DAQmx_AI_Accel_4WireDCVoltage_SensitivityUnits, DAQmx_AI_Accel_Sensitivity, DAQmx_AI_Accel_SensitivityUnits, DAQmx_AI_Accel_Charge_Sensitivity, DAQmx_AI_Accel_Charge_SensitivityUnits, DAQmx_AI_Velocity_Units
+public DAQmx_AI_Velocity_IEPESensor_dBRef, DAQmx_AI_Velocity_IEPESensor_Sensitivity, DAQmx_AI_Velocity_IEPESensor_SensitivityUnits, DAQmx_AI_Force_Units, DAQmx_AI_Force_IEPESensor_Sensitivity, DAQmx_AI_Force_IEPESensor_SensitivityUnits
+public DAQmx_AI_Pressure_Units, DAQmx_AI_Torque_Units, DAQmx_AI_Bridge_Units, DAQmx_AI_Bridge_ElectricalUnits, DAQmx_AI_Bridge_PhysicalUnits, DAQmx_AI_Bridge_ScaleType
+public DAQmx_AI_Bridge_TwoPointLin_First_ElectricalVal, DAQmx_AI_Bridge_TwoPointLin_First_PhysicalVal, DAQmx_AI_Bridge_TwoPointLin_Second_ElectricalVal, DAQmx_AI_Bridge_TwoPointLin_Second_PhysicalVal, DAQmx_AI_Bridge_Table_ElectricalVals, DAQmx_AI_Bridge_Table_PhysicalVals
+public DAQmx_AI_Bridge_Poly_ForwardCoeff, DAQmx_AI_Bridge_Poly_ReverseCoeff, DAQmx_AI_Charge_Units, DAQmx_AI_Is_TEDS, DAQmx_AI_TEDS_Units, DAQmx_AI_Coupling
+public DAQmx_AI_Impedance, DAQmx_AI_TermCfg, DAQmx_AI_InputSrc, DAQmx_AI_ResistanceCfg, DAQmx_AI_LeadWireResistance, DAQmx_AI_Bridge_Cfg
+public DAQmx_AI_Bridge_NomResistance, DAQmx_AI_Bridge_InitialVoltage, DAQmx_AI_Bridge_InitialRatio, DAQmx_AI_Bridge_ShuntCal_Enable, DAQmx_AI_Bridge_ShuntCal_Select, DAQmx_AI_Bridge_ShuntCal_ShuntCalASrc
+public DAQmx_AI_Bridge_ShuntCal_GainAdjust, DAQmx_AI_Bridge_ShuntCal_ShuntCalAResistance, DAQmx_AI_Bridge_ShuntCal_ShuntCalAActualResistance, DAQmx_AI_Bridge_ShuntCal_ShuntCalBResistance, DAQmx_AI_Bridge_ShuntCal_ShuntCalBActualResistance, DAQmx_AI_Bridge_Balance_CoarsePot
+public DAQmx_AI_Bridge_Balance_FinePot, DAQmx_AI_CurrentShunt_Loc, DAQmx_AI_CurrentShunt_Resistance, DAQmx_AI_Excit_Sense, DAQmx_AI_Excit_Src, DAQmx_AI_Excit_Val
+public DAQmx_AI_Excit_UseForScaling, DAQmx_AI_Excit_UseMultiplexed, DAQmx_AI_Excit_ActualVal, DAQmx_AI_Excit_DCorAC, DAQmx_AI_Excit_VoltageOrCurrent, DAQmx_AI_Excit_IdleOutputBehavior
+public DAQmx_AI_ACExcit_Freq, DAQmx_AI_ACExcit_SyncEnable, DAQmx_AI_ACExcit_WireMode, DAQmx_AI_SensorPower_Voltage, DAQmx_AI_SensorPower_Cfg, DAQmx_AI_SensorPower_Type
+public DAQmx_AI_OpenThrmcplDetectEnable, DAQmx_AI_Thrmcpl_LeadOffsetVoltage, DAQmx_AI_Atten, DAQmx_AI_ProbeAtten, DAQmx_AI_Lowpass_Enable, DAQmx_AI_Lowpass_CutoffFreq
+public DAQmx_AI_Lowpass_SwitchCap_ClkSrc, DAQmx_AI_Lowpass_SwitchCap_ExtClkFreq, DAQmx_AI_Lowpass_SwitchCap_ExtClkDiv, DAQmx_AI_Lowpass_SwitchCap_OutClkDiv, DAQmx_AI_DigFltr_Enable, DAQmx_AI_DigFltr_Type
+public DAQmx_AI_DigFltr_Response, DAQmx_AI_DigFltr_Order, DAQmx_AI_DigFltr_Lowpass_CutoffFreq, DAQmx_AI_DigFltr_Highpass_CutoffFreq, DAQmx_AI_DigFltr_Bandpass_CenterFreq, DAQmx_AI_DigFltr_Bandpass_Width
+public DAQmx_AI_DigFltr_Notch_CenterFreq, DAQmx_AI_DigFltr_Notch_Width, DAQmx_AI_DigFltr_Coeff, DAQmx_AI_Filter_Enable, DAQmx_AI_Filter_Freq, DAQmx_AI_Filter_Response
+public DAQmx_AI_Filter_Order, DAQmx_AI_FilterDelay, DAQmx_AI_FilterDelayUnits, DAQmx_AI_RemoveFilterDelay, DAQmx_AI_FilterDelayAdjustment, DAQmx_AI_AnalogPathDelay
+public DAQmx_AI_AnalogPathDelayUnits, DAQmx_AI_RemoveAnalogPathDelay, DAQmx_AI_AveragingWinSize, DAQmx_AI_ResolutionUnits, DAQmx_AI_Resolution, DAQmx_AI_RawSampSize
+public DAQmx_AI_RawSampJustification, DAQmx_AI_ADCTimingMode, DAQmx_AI_ADCCustomTimingMode, DAQmx_AI_Dither_Enable, DAQmx_AI_ChanCal_HasValidCalInfo, DAQmx_AI_ChanCal_EnableCal
+public DAQmx_AI_ChanCal_ApplyCalIfExp, DAQmx_AI_ChanCal_ScaleType, DAQmx_AI_ChanCal_Table_PreScaledVals, DAQmx_AI_ChanCal_Table_ScaledVals, DAQmx_AI_ChanCal_Poly_ForwardCoeff, DAQmx_AI_ChanCal_Poly_ReverseCoeff
+public DAQmx_AI_ChanCal_OperatorName, DAQmx_AI_ChanCal_Desc, DAQmx_AI_ChanCal_Verif_RefVals, DAQmx_AI_ChanCal_Verif_AcqVals, DAQmx_AI_Rng_High, DAQmx_AI_Rng_Low
+public DAQmx_AI_DCOffset, DAQmx_AI_Gain, DAQmx_AI_SampAndHold_Enable, DAQmx_AI_AutoZeroMode, DAQmx_AI_ChopEnable, DAQmx_AI_DataXferMaxRate
+public DAQmx_AI_DataXferMech, DAQmx_AI_DataXferReqCond, DAQmx_AI_DataXferCustomThreshold, DAQmx_AI_UsbXferReqSize, DAQmx_AI_UsbXferReqCount, DAQmx_AI_MemMapEnable
+public DAQmx_AI_RawDataCompressionType, DAQmx_AI_LossyLSBRemoval_CompressedSampSize, DAQmx_AI_DevScalingCoeff, DAQmx_AI_EnhancedAliasRejectionEnable, DAQmx_AI_OpenChanDetectEnable, DAQmx_AI_InputLimitsFaultDetect_UpperLimit
+public DAQmx_AI_InputLimitsFaultDetect_LowerLimit, DAQmx_AI_InputLimitsFaultDetectEnable, DAQmx_AI_PowerSupplyFaultDetectEnable, DAQmx_AI_OvercurrentDetectEnable, DAQmx_AO_Max, DAQmx_AO_Min
+public DAQmx_AO_CustomScaleName, DAQmx_AO_OutputType, DAQmx_AO_Voltage_Units, DAQmx_AO_Voltage_CurrentLimit, DAQmx_AO_Current_Units, DAQmx_AO_FuncGen_Type
+public DAQmx_AO_FuncGen_Freq, DAQmx_AO_FuncGen_Amplitude, DAQmx_AO_FuncGen_Offset, DAQmx_AO_FuncGen_StartPhase, DAQmx_AO_FuncGen_Square_DutyCycle, DAQmx_AO_FuncGen_ModulationType
+public DAQmx_AO_FuncGen_FMDeviation, DAQmx_AO_OutputImpedance, DAQmx_AO_LoadImpedance, DAQmx_AO_IdleOutputBehavior, DAQmx_AO_TermCfg, DAQmx_AO_Common_Mode_Offset
+public DAQmx_AO_ResolutionUnits, DAQmx_AO_Resolution, DAQmx_AO_DAC_Rng_High, DAQmx_AO_DAC_Rng_Low, DAQmx_AO_DAC_Ref_ConnToGnd, DAQmx_AO_DAC_Ref_AllowConnToGnd
+public DAQmx_AO_DAC_Ref_Src, DAQmx_AO_DAC_Ref_ExtSrc, DAQmx_AO_DAC_Ref_Val, DAQmx_AO_DAC_Offset_Src, DAQmx_AO_DAC_Offset_ExtSrc, DAQmx_AO_DAC_Offset_Val
+public DAQmx_AO_ReglitchEnable, DAQmx_AO_FilterDelay, DAQmx_AO_FilterDelayUnits, DAQmx_AO_FilterDelayAdjustment, DAQmx_AO_Gain, DAQmx_AO_UseOnlyOnBrdMem
+public DAQmx_AO_DataXferMech, DAQmx_AO_DataXferReqCond, DAQmx_AO_UsbXferReqSize, DAQmx_AO_UsbXferReqCount, DAQmx_AO_MemMapEnable, DAQmx_AO_DevScalingCoeff
+public DAQmx_AO_EnhancedImageRejectionEnable, DAQmx_DI_InvertLines, DAQmx_DI_NumLines, DAQmx_DI_DigFltr_Enable, DAQmx_DI_DigFltr_MinPulseWidth, DAQmx_DI_DigFltr_EnableBusMode
+public DAQmx_DI_DigFltr_TimebaseSrc, DAQmx_DI_DigFltr_TimebaseRate, DAQmx_DI_DigSync_Enable, DAQmx_DI_Tristate, DAQmx_DI_LogicFamily, DAQmx_DI_DataXferMech
+public DAQmx_DI_DataXferReqCond, DAQmx_DI_UsbXferReqSize, DAQmx_DI_UsbXferReqCount, DAQmx_DI_MemMapEnable, DAQmx_DI_AcquireOn, DAQmx_DO_OutputDriveType
+public DAQmx_DO_InvertLines, DAQmx_DO_NumLines, DAQmx_DO_Tristate, DAQmx_DO_LineStates_StartState, DAQmx_DO_LineStates_PausedState, DAQmx_DO_LineStates_DoneState
+public DAQmx_DO_LogicFamily, DAQmx_DO_Overcurrent_Limit, DAQmx_DO_Overcurrent_AutoReenable, DAQmx_DO_Overcurrent_ReenablePeriod, DAQmx_DO_UseOnlyOnBrdMem, DAQmx_DO_DataXferMech
+public DAQmx_DO_DataXferReqCond, DAQmx_DO_UsbXferReqSize, DAQmx_DO_UsbXferReqCount, DAQmx_DO_MemMapEnable, DAQmx_DO_GenerateOn, DAQmx_CI_Max
+public DAQmx_CI_Min, DAQmx_CI_CustomScaleName, DAQmx_CI_MeasType, DAQmx_CI_Freq_Units, DAQmx_CI_Freq_Term, DAQmx_CI_Freq_TermCfg
+public DAQmx_CI_Freq_LogicLvlBehavior, DAQmx_CI_Freq_ThreshVoltage, DAQmx_CI_Freq_Hyst, DAQmx_CI_Freq_DigFltr_Enable, DAQmx_CI_Freq_DigFltr_MinPulseWidth, DAQmx_CI_Freq_DigFltr_TimebaseSrc
+public DAQmx_CI_Freq_DigFltr_TimebaseRate, DAQmx_CI_Freq_DigSync_Enable, DAQmx_CI_Freq_StartingEdge, DAQmx_CI_Freq_MeasMeth, DAQmx_CI_Freq_EnableAveraging, DAQmx_CI_Freq_MeasTime
+public DAQmx_CI_Freq_Div, DAQmx_CI_Period_Units, DAQmx_CI_Period_Term, DAQmx_CI_Period_TermCfg, DAQmx_CI_Period_LogicLvlBehavior, DAQmx_CI_Period_ThreshVoltage
+public DAQmx_CI_Period_Hyst, DAQmx_CI_Period_DigFltr_Enable, DAQmx_CI_Period_DigFltr_MinPulseWidth, DAQmx_CI_Period_DigFltr_TimebaseSrc, DAQmx_CI_Period_DigFltr_TimebaseRate, DAQmx_CI_Period_DigSync_Enable
+public DAQmx_CI_Period_StartingEdge, DAQmx_CI_Period_MeasMeth, DAQmx_CI_Period_EnableAveraging, DAQmx_CI_Period_MeasTime, DAQmx_CI_Period_Div, DAQmx_CI_CountEdges_Term
+public DAQmx_CI_CountEdges_TermCfg, DAQmx_CI_CountEdges_LogicLvlBehavior, DAQmx_CI_CountEdges_ThreshVoltage, DAQmx_CI_CountEdges_Hyst, DAQmx_CI_CountEdges_DigFltr_Enable, DAQmx_CI_CountEdges_DigFltr_MinPulseWidth
+public DAQmx_CI_CountEdges_DigFltr_TimebaseSrc, DAQmx_CI_CountEdges_DigFltr_TimebaseRate, DAQmx_CI_CountEdges_DigSync_Enable, DAQmx_CI_CountEdges_Dir, DAQmx_CI_CountEdges_DirTerm, DAQmx_CI_CountEdges_CountDir_TermCfg
+public DAQmx_CI_CountEdges_CountDir_LogicLvlBehavior, DAQmx_CI_CountEdges_CountDir_ThreshVoltage, DAQmx_CI_CountEdges_CountDir_Hyst, DAQmx_CI_CountEdges_CountDir_DigFltr_Enable, DAQmx_CI_CountEdges_CountDir_DigFltr_MinPulseWidth, DAQmx_CI_CountEdges_CountDir_DigFltr_TimebaseSrc
+public DAQmx_CI_CountEdges_CountDir_DigFltr_TimebaseRate, DAQmx_CI_CountEdges_CountDir_DigSync_Enable, DAQmx_CI_CountEdges_InitialCnt, DAQmx_CI_CountEdges_ActiveEdge, DAQmx_CI_CountEdges_CountReset_Enable, DAQmx_CI_CountEdges_CountReset_ResetCount
+public DAQmx_CI_CountEdges_CountReset_Term, DAQmx_CI_CountEdges_CountReset_TermCfg, DAQmx_CI_CountEdges_CountReset_LogicLvlBehavior, DAQmx_CI_CountEdges_CountReset_ThreshVoltage, DAQmx_CI_CountEdges_CountReset_Hyst, DAQmx_CI_CountEdges_CountReset_DigFltr_Enable
+public DAQmx_CI_CountEdges_CountReset_DigFltr_MinPulseWidth, DAQmx_CI_CountEdges_CountReset_DigFltr_TimebaseSrc, DAQmx_CI_CountEdges_CountReset_DigFltr_TimebaseRate, DAQmx_CI_CountEdges_CountReset_DigSync_Enable, DAQmx_CI_CountEdges_CountReset_ActiveEdge, DAQmx_CI_CountEdges_Gate_Enable
+public DAQmx_CI_CountEdges_Gate_Term, DAQmx_CI_CountEdges_Gate_TermCfg, DAQmx_CI_CountEdges_Gate_LogicLvlBehavior, DAQmx_CI_CountEdges_Gate_ThreshVoltage, DAQmx_CI_CountEdges_Gate_Hyst, DAQmx_CI_CountEdges_Gate_DigFltrEnable
+public DAQmx_CI_CountEdges_Gate_DigFltrMinPulseWidth, DAQmx_CI_CountEdges_Gate_DigFltrTimebaseSrc, DAQmx_CI_CountEdges_Gate_DigFltrTimebaseRate, DAQmx_CI_CountEdges_GateWhen, DAQmx_CI_DutyCycle_Term, DAQmx_CI_DutyCycle_TermCfg
+public DAQmx_CI_DutyCycle_LogicLvlBehavior, DAQmx_CI_DutyCycle_DigFltr_Enable, DAQmx_CI_DutyCycle_DigFltr_MinPulseWidth, DAQmx_CI_DutyCycle_DigFltr_TimebaseSrc, DAQmx_CI_DutyCycle_DigFltr_TimebaseRate, DAQmx_CI_DutyCycle_StartingEdge
+public DAQmx_CI_AngEncoder_Units, DAQmx_CI_AngEncoder_PulsesPerRev, DAQmx_CI_AngEncoder_InitialAngle, DAQmx_CI_LinEncoder_Units, DAQmx_CI_LinEncoder_DistPerPulse, DAQmx_CI_LinEncoder_InitialPos
+public DAQmx_CI_Encoder_DecodingType, DAQmx_CI_Encoder_AInputTerm, DAQmx_CI_Encoder_AInputTermCfg, DAQmx_CI_Encoder_AInputLogicLvlBehavior, DAQmx_CI_Encoder_AInput_DigFltr_Enable, DAQmx_CI_Encoder_AInput_DigFltr_MinPulseWidth
+public DAQmx_CI_Encoder_AInput_DigFltr_TimebaseSrc, DAQmx_CI_Encoder_AInput_DigFltr_TimebaseRate, DAQmx_CI_Encoder_AInput_DigSync_Enable, DAQmx_CI_Encoder_BInputTerm, DAQmx_CI_Encoder_BInputTermCfg, DAQmx_CI_Encoder_BInputLogicLvlBehavior
+public DAQmx_CI_Encoder_BInput_DigFltr_Enable, DAQmx_CI_Encoder_BInput_DigFltr_MinPulseWidth, DAQmx_CI_Encoder_BInput_DigFltr_TimebaseSrc, DAQmx_CI_Encoder_BInput_DigFltr_TimebaseRate, DAQmx_CI_Encoder_BInput_DigSync_Enable, DAQmx_CI_Encoder_ZInputTerm
+public DAQmx_CI_Encoder_ZInputTermCfg, DAQmx_CI_Encoder_ZInputLogicLvlBehavior, DAQmx_CI_Encoder_ZInput_DigFltr_Enable, DAQmx_CI_Encoder_ZInput_DigFltr_MinPulseWidth, DAQmx_CI_Encoder_ZInput_DigFltr_TimebaseSrc, DAQmx_CI_Encoder_ZInput_DigFltr_TimebaseRate
+public DAQmx_CI_Encoder_ZInput_DigSync_Enable, DAQmx_CI_Encoder_ZIndexEnable, DAQmx_CI_Encoder_ZIndexVal, DAQmx_CI_Encoder_ZIndexPhase, DAQmx_CI_PulseWidth_Units, DAQmx_CI_PulseWidth_Term
+public DAQmx_CI_PulseWidth_TermCfg, DAQmx_CI_PulseWidth_LogicLvlBehavior, DAQmx_CI_PulseWidth_DigFltr_Enable, DAQmx_CI_PulseWidth_DigFltr_MinPulseWidth, DAQmx_CI_PulseWidth_DigFltr_TimebaseSrc, DAQmx_CI_PulseWidth_DigFltr_TimebaseRate
+public DAQmx_CI_PulseWidth_DigSync_Enable, DAQmx_CI_PulseWidth_StartingEdge, DAQmx_CI_Timestamp_Units, DAQmx_CI_Timestamp_InitialSeconds, DAQmx_CI_GPS_SyncMethod, DAQmx_CI_GPS_SyncSrc
+public DAQmx_CI_Velocity_AngEncoder_Units, DAQmx_CI_Velocity_AngEncoder_PulsesPerRev, DAQmx_CI_Velocity_LinEncoder_Units, DAQmx_CI_Velocity_LinEncoder_DistPerPulse, DAQmx_CI_Velocity_Encoder_DecodingType, DAQmx_CI_Velocity_Encoder_AInputTerm
+public DAQmx_CI_Velocity_Encoder_AInputTermCfg, DAQmx_CI_Velocity_Encoder_AInputLogicLvlBehavior, DAQmx_CI_Velocity_Encoder_AInputDigFltr_Enable, DAQmx_CI_Velocity_Encoder_AInputDigFltr_MinPulseWidth, DAQmx_CI_Velocity_Encoder_AInputDigFltr_TimebaseSrc, DAQmx_CI_Velocity_Encoder_AInputDigFltr_TimebaseRate
+public DAQmx_CI_Velocity_Encoder_BInputTerm, DAQmx_CI_Velocity_Encoder_BInputTermCfg, DAQmx_CI_Velocity_Encoder_BInputLogicLvlBehavior, DAQmx_CI_Velocity_Encoder_BInputDigFltr_Enable, DAQmx_CI_Velocity_Encoder_BInputDigFltr_MinPulseWidth, DAQmx_CI_Velocity_Encoder_BInputDigFltr_TimebaseSrc
+public DAQmx_CI_Velocity_Encoder_BInputDigFltr_TimebaseRate, DAQmx_CI_Velocity_MeasTime, DAQmx_CI_Velocity_Div, DAQmx_CI_TwoEdgeSep_Units, DAQmx_CI_TwoEdgeSep_FirstTerm, DAQmx_CI_TwoEdgeSep_FirstTermCfg
+public DAQmx_CI_TwoEdgeSep_FirstLogicLvlBehavior, DAQmx_CI_TwoEdgeSep_First_DigFltr_Enable, DAQmx_CI_TwoEdgeSep_First_DigFltr_MinPulseWidth, DAQmx_CI_TwoEdgeSep_First_DigFltr_TimebaseSrc, DAQmx_CI_TwoEdgeSep_First_DigFltr_TimebaseRate, DAQmx_CI_TwoEdgeSep_First_DigSync_Enable
+public DAQmx_CI_TwoEdgeSep_FirstEdge, DAQmx_CI_TwoEdgeSep_SecondTerm, DAQmx_CI_TwoEdgeSep_SecondTermCfg, DAQmx_CI_TwoEdgeSep_SecondLogicLvlBehavior, DAQmx_CI_TwoEdgeSep_Second_DigFltr_Enable, DAQmx_CI_TwoEdgeSep_Second_DigFltr_MinPulseWidth
+public DAQmx_CI_TwoEdgeSep_Second_DigFltr_TimebaseSrc, DAQmx_CI_TwoEdgeSep_Second_DigFltr_TimebaseRate, DAQmx_CI_TwoEdgeSep_Second_DigSync_Enable, DAQmx_CI_TwoEdgeSep_SecondEdge, DAQmx_CI_SemiPeriod_Units, DAQmx_CI_SemiPeriod_Term
+public DAQmx_CI_SemiPeriod_TermCfg, DAQmx_CI_SemiPeriod_LogicLvlBehavior, DAQmx_CI_SemiPeriod_DigFltr_Enable, DAQmx_CI_SemiPeriod_DigFltr_MinPulseWidth, DAQmx_CI_SemiPeriod_DigFltr_TimebaseSrc, DAQmx_CI_SemiPeriod_DigFltr_TimebaseRate
+public DAQmx_CI_SemiPeriod_DigSync_Enable, DAQmx_CI_SemiPeriod_StartingEdge, DAQmx_CI_Pulse_Freq_Units, DAQmx_CI_Pulse_Freq_Term, DAQmx_CI_Pulse_Freq_TermCfg, DAQmx_CI_Pulse_Freq_LogicLvlBehavior
+public DAQmx_CI_Pulse_Freq_DigFltr_Enable, DAQmx_CI_Pulse_Freq_DigFltr_MinPulseWidth, DAQmx_CI_Pulse_Freq_DigFltr_TimebaseSrc, DAQmx_CI_Pulse_Freq_DigFltr_TimebaseRate, DAQmx_CI_Pulse_Freq_DigSync_Enable, DAQmx_CI_Pulse_Freq_Start_Edge
+public DAQmx_CI_Pulse_Time_Units, DAQmx_CI_Pulse_Time_Term, DAQmx_CI_Pulse_Time_TermCfg, DAQmx_CI_Pulse_Time_LogicLvlBehavior, DAQmx_CI_Pulse_Time_DigFltr_Enable, DAQmx_CI_Pulse_Time_DigFltr_MinPulseWidth
+public DAQmx_CI_Pulse_Time_DigFltr_TimebaseSrc, DAQmx_CI_Pulse_Time_DigFltr_TimebaseRate, DAQmx_CI_Pulse_Time_DigSync_Enable, DAQmx_CI_Pulse_Time_StartEdge, DAQmx_CI_Pulse_Ticks_Term, DAQmx_CI_Pulse_Ticks_TermCfg
+public DAQmx_CI_Pulse_Ticks_LogicLvlBehavior, DAQmx_CI_Pulse_Ticks_DigFltr_Enable, DAQmx_CI_Pulse_Ticks_DigFltr_MinPulseWidth, DAQmx_CI_Pulse_Ticks_DigFltr_TimebaseSrc, DAQmx_CI_Pulse_Ticks_DigFltr_TimebaseRate, DAQmx_CI_Pulse_Ticks_DigSync_Enable
+public DAQmx_CI_Pulse_Ticks_StartEdge, DAQmx_CI_CtrTimebaseSrc, DAQmx_CI_CtrTimebaseRate, DAQmx_CI_CtrTimebaseActiveEdge, DAQmx_CI_CtrTimebase_DigFltr_Enable, DAQmx_CI_CtrTimebase_DigFltr_MinPulseWidth
+public DAQmx_CI_CtrTimebase_DigFltr_TimebaseSrc, DAQmx_CI_CtrTimebase_DigFltr_TimebaseRate, DAQmx_CI_CtrTimebase_DigSync_Enable, DAQmx_CI_ThreshVoltage, DAQmx_CI_Filter_Enable, DAQmx_CI_Filter_Freq
+public DAQmx_CI_Filter_Response, DAQmx_CI_Filter_Order, DAQmx_CI_FilterDelay, DAQmx_CI_FilterDelayUnits, DAQmx_CI_Count, DAQmx_CI_OutputState
+public DAQmx_CI_TCReached, DAQmx_CI_CtrTimebaseMasterTimebaseDiv, DAQmx_CI_SampClkOverrunBehavior, DAQmx_CI_SampClkOverrunSentinelVal, DAQmx_CI_DataXferMech, DAQmx_CI_DataXferReqCond
+public DAQmx_CI_UsbXferReqSize, DAQmx_CI_UsbXferReqCount, DAQmx_CI_MemMapEnable, DAQmx_CI_NumPossiblyInvalidSamps, DAQmx_CI_DupCountPrevent, DAQmx_CI_Prescaler
+public DAQmx_CI_MaxMeasPeriod, DAQmx_CO_OutputType, DAQmx_CO_Pulse_IdleState, DAQmx_CO_Pulse_Term, DAQmx_CO_Pulse_Time_Units, DAQmx_CO_Pulse_HighTime
+public DAQmx_CO_Pulse_LowTime, DAQmx_CO_Pulse_Time_InitialDelay, DAQmx_CO_Pulse_DutyCyc, DAQmx_CO_Pulse_Freq_Units, DAQmx_CO_Pulse_Freq, DAQmx_CO_Pulse_Freq_InitialDelay
+public DAQmx_CO_Pulse_HighTicks, DAQmx_CO_Pulse_LowTicks, DAQmx_CO_Pulse_Ticks_InitialDelay, DAQmx_CO_CtrTimebaseSrc, DAQmx_CO_CtrTimebaseRate, DAQmx_CO_CtrTimebaseActiveEdge
+public DAQmx_CO_CtrTimebase_DigFltr_Enable, DAQmx_CO_CtrTimebase_DigFltr_MinPulseWidth, DAQmx_CO_CtrTimebase_DigFltr_TimebaseSrc, DAQmx_CO_CtrTimebase_DigFltr_TimebaseRate, DAQmx_CO_CtrTimebase_DigSync_Enable, DAQmx_CO_Count
+public DAQmx_CO_OutputState, DAQmx_CO_AutoIncrCnt, DAQmx_CO_CtrTimebaseMasterTimebaseDiv, DAQmx_CO_PulseDone, DAQmx_CO_EnableInitialDelayOnRetrigger, DAQmx_CO_ConstrainedGenMode
+public DAQmx_CO_UseOnlyOnBrdMem, DAQmx_CO_DataXferMech, DAQmx_CO_DataXferReqCond, DAQmx_CO_UsbXferReqSize, DAQmx_CO_UsbXferReqCount, DAQmx_CO_MemMapEnable
+public DAQmx_CO_Prescaler, DAQmx_CO_RdyForNewVal, DAQmx_Pwr_Voltage_Setpoint, DAQmx_Pwr_Voltage_DevScalingCoeff, DAQmx_Pwr_Current_Setpoint, DAQmx_Pwr_Current_DevScalingCoeff
+public DAQmx_Pwr_OutputEnable, DAQmx_Pwr_OutputState, DAQmx_Pwr_IdleOutputBehavior, DAQmx_Pwr_RemoteSense, DAQmx_ChanType, DAQmx_PhysicalChanName
+public DAQmx_ChanDescr, DAQmx_ChanIsGlobal, DAQmx_Chan_SyncUnlockBehavior, DAQmx_Dev_IsSimulated, DAQmx_Dev_ProductCategory, DAQmx_Dev_ProductType
+public DAQmx_Dev_ProductNum, DAQmx_Dev_SerialNum, DAQmx_Dev_Accessory_ProductTypes, DAQmx_Dev_Accessory_ProductNums, DAQmx_Dev_Accessory_SerialNums, DAQmx_Carrier_SerialNum
+public DAQmx_FieldDAQ_DevName, DAQmx_FieldDAQ_BankDevNames, DAQmx_Dev_IDPin_PinNames, DAQmx_Dev_IDPin_PinStatuses, DAQmx_Dev_IDPin_MemFamilyCodes, DAQmx_Dev_IDPin_MemSerialNums
+public DAQmx_Dev_IDPin_MemSizes, DAQmx_Dev_Chassis_ModuleDevNames, DAQmx_Dev_AnlgTrigSupported, DAQmx_Dev_DigTrigSupported, DAQmx_Dev_TimeTrigSupported, DAQmx_Dev_AI_PhysicalChans
+public DAQmx_Dev_AI_SupportedMeasTypes, DAQmx_Dev_AI_MaxSingleChanRate, DAQmx_Dev_AI_MaxMultiChanRate, DAQmx_Dev_AI_MinRate, DAQmx_Dev_AI_SimultaneousSamplingSupported, DAQmx_Dev_AI_NumSampTimingEngines
+public DAQmx_Dev_AI_SampModes, DAQmx_Dev_AI_NumSyncPulseSrcs, DAQmx_Dev_AI_TrigUsage, DAQmx_Dev_AI_VoltageRngs, DAQmx_Dev_AI_VoltageIntExcitDiscreteVals, DAQmx_Dev_AI_VoltageIntExcitRangeVals
+public DAQmx_Dev_AI_ChargeRngs, DAQmx_Dev_AI_CurrentRngs, DAQmx_Dev_AI_CurrentIntExcitDiscreteVals, DAQmx_Dev_AI_BridgeRngs, DAQmx_Dev_AI_ResistanceRngs, DAQmx_Dev_AI_FreqRngs
+public DAQmx_Dev_AI_Gains, DAQmx_Dev_AI_Couplings, DAQmx_Dev_AI_LowpassCutoffFreqDiscreteVals, DAQmx_Dev_AI_LowpassCutoffFreqRangeVals, DAQmx_AI_DigFltr_Types, DAQmx_Dev_AI_DigFltr_LowpassCutoffFreqDiscreteVals
+public DAQmx_Dev_AI_DigFltr_LowpassCutoffFreqRangeVals, DAQmx_Dev_AO_PhysicalChans, DAQmx_Dev_AO_SupportedOutputTypes, DAQmx_Dev_AO_MaxRate, DAQmx_Dev_AO_MinRate, DAQmx_Dev_AO_SampClkSupported
+public DAQmx_Dev_AO_NumSampTimingEngines, DAQmx_Dev_AO_SampModes, DAQmx_Dev_AO_NumSyncPulseSrcs, DAQmx_Dev_AO_TrigUsage, DAQmx_Dev_AO_VoltageRngs, DAQmx_Dev_AO_CurrentRngs
+public DAQmx_Dev_AO_Gains, DAQmx_Dev_DI_Lines, DAQmx_Dev_DI_Ports, DAQmx_Dev_DI_MaxRate, DAQmx_Dev_DI_NumSampTimingEngines, DAQmx_Dev_DI_TrigUsage
+public DAQmx_Dev_DO_Lines, DAQmx_Dev_DO_Ports, DAQmx_Dev_DO_MaxRate, DAQmx_Dev_DO_NumSampTimingEngines, DAQmx_Dev_DO_TrigUsage, DAQmx_Dev_CI_PhysicalChans
+public DAQmx_Dev_CI_SupportedMeasTypes, DAQmx_Dev_CI_TrigUsage, DAQmx_Dev_CI_SampClkSupported, DAQmx_Dev_CI_SampModes, DAQmx_Dev_CI_MaxSize, DAQmx_Dev_CI_MaxTimebase
+public DAQmx_Dev_CO_PhysicalChans, DAQmx_Dev_CO_SupportedOutputTypes, DAQmx_Dev_CO_SampClkSupported, DAQmx_Dev_CO_SampModes, DAQmx_Dev_CO_TrigUsage, DAQmx_Dev_CO_MaxSize
+public DAQmx_Dev_CO_MaxTimebase, DAQmx_Dev_TEDS_HWTEDSSupported, DAQmx_Dev_NumDMAChans, DAQmx_Dev_BusType, DAQmx_Dev_PCI_BusNum, DAQmx_Dev_PCI_DevNum
+public DAQmx_Dev_PXI_ChassisNum, DAQmx_Dev_PXI_SlotNum, DAQmx_Dev_CompactDAQ_ChassisDevName, DAQmx_Dev_CompactDAQ_SlotNum, DAQmx_Dev_CompactRIO_ChassisDevName, DAQmx_Dev_CompactRIO_SlotNum
+public DAQmx_Dev_TCPIP_Hostname, DAQmx_Dev_TCPIP_EthernetIP, DAQmx_Dev_TCPIP_WirelessIP, DAQmx_Dev_Terminals, DAQmx_Dev_NumTimeTrigs, DAQmx_Dev_NumTimestampEngines
+public DAQmx_Exported_AIConvClk_OutputTerm, DAQmx_Exported_AIConvClk_Pulse_Polarity, DAQmx_Exported_10MHzRefClk_OutputTerm, DAQmx_Exported_20MHzTimebase_OutputTerm, DAQmx_Exported_SampClk_OutputBehavior, DAQmx_Exported_SampClk_OutputTerm
+public DAQmx_Exported_SampClk_DelayOffset, DAQmx_Exported_SampClk_Pulse_Polarity, DAQmx_Exported_SampClkTimebase_OutputTerm, DAQmx_Exported_DividedSampClkTimebase_OutputTerm, DAQmx_Exported_AdvTrig_OutputTerm, DAQmx_Exported_AdvTrig_Pulse_Polarity
+public DAQmx_Exported_AdvTrig_Pulse_WidthUnits, DAQmx_Exported_AdvTrig_Pulse_Width, DAQmx_Exported_PauseTrig_OutputTerm, DAQmx_Exported_PauseTrig_Lvl_ActiveLvl, DAQmx_Exported_RefTrig_OutputTerm, DAQmx_Exported_RefTrig_Pulse_Polarity
+public DAQmx_Exported_StartTrig_OutputTerm, DAQmx_Exported_StartTrig_Pulse_Polarity, DAQmx_Exported_AdvCmpltEvent_OutputTerm, DAQmx_Exported_AdvCmpltEvent_Delay, DAQmx_Exported_AdvCmpltEvent_Pulse_Polarity, DAQmx_Exported_AdvCmpltEvent_Pulse_Width
+public DAQmx_Exported_AIHoldCmpltEvent_OutputTerm, DAQmx_Exported_AIHoldCmpltEvent_PulsePolarity, DAQmx_Exported_ChangeDetectEvent_OutputTerm, DAQmx_Exported_ChangeDetectEvent_Pulse_Polarity, DAQmx_Exported_CtrOutEvent_OutputTerm, DAQmx_Exported_CtrOutEvent_OutputBehavior
+public DAQmx_Exported_CtrOutEvent_Pulse_Polarity, DAQmx_Exported_CtrOutEvent_Toggle_IdleState, DAQmx_Exported_HshkEvent_OutputTerm, DAQmx_Exported_HshkEvent_OutputBehavior, DAQmx_Exported_HshkEvent_Delay, DAQmx_Exported_HshkEvent_Interlocked_AssertedLvl
+public DAQmx_Exported_HshkEvent_Interlocked_AssertOnStart, DAQmx_Exported_HshkEvent_Interlocked_DeassertDelay, DAQmx_Exported_HshkEvent_Pulse_Polarity, DAQmx_Exported_HshkEvent_Pulse_Width, DAQmx_Exported_RdyForXferEvent_OutputTerm, DAQmx_Exported_RdyForXferEvent_Lvl_ActiveLvl
+public DAQmx_Exported_RdyForXferEvent_DeassertCond, DAQmx_Exported_RdyForXferEvent_DeassertCondCustomThreshold, DAQmx_Exported_DataActiveEvent_OutputTerm, DAQmx_Exported_DataActiveEvent_Lvl_ActiveLvl, DAQmx_Exported_RdyForStartEvent_OutputTerm, DAQmx_Exported_RdyForStartEvent_Lvl_ActiveLvl
+public DAQmx_Exported_SyncPulseEvent_OutputTerm, DAQmx_Exported_WatchdogExpiredEvent_OutputTerm, DAQmx_PersistedChan_Author, DAQmx_PersistedChan_AllowInteractiveEditing, DAQmx_PersistedChan_AllowInteractiveDeletion, DAQmx_PersistedScale_Author
+public DAQmx_PersistedScale_AllowInteractiveEditing, DAQmx_PersistedScale_AllowInteractiveDeletion, DAQmx_PersistedTask_Author, DAQmx_PersistedTask_AllowInteractiveEditing, DAQmx_PersistedTask_AllowInteractiveDeletion, DAQmx_PhysicalChan_AI_SupportedMeasTypes
