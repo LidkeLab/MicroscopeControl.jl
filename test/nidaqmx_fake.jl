@@ -105,6 +105,8 @@ const samples = Dict{Symbol,Vector{Any}}()
 const input_buffer = Ref{UInt32}(4096)
 "The extended error information `DAQmxGetExtendedErrorInfo` reports after a failure."
 const extended = Ref{String}("")
+"Whether a failure leaves extended error information (NI's driver does; `false` exercises the short-message fallback)."
+const give_extended = Ref(true)
 
 function reset!()
     empty!(calls)
@@ -117,6 +119,7 @@ function reset!()
     empty!(samples)
     input_buffer[] = 4096
     extended[] = ""
+    give_extended[] = true
     strings[:DAQmxGetSysDevNames] = "Dev1, Dev2"
     return nothing
 end
@@ -143,7 +146,7 @@ snapshot(x) = x isa String ? x : x
 "The status a call returns: a failure set for it once, else 0."
 function status!(name::Symbol)
     code = pop!(fail_once, name, Int32(0))
-    code < 0 && (extended[] = "Fake NI-DAQmx: $name failed with status $code.")
+    code < 0 && (extended[] = give_extended[] ? "Fake NI-DAQmx: $name failed with status $code." : "")
     return Int32(code)
 end
 

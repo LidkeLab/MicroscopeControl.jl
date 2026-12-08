@@ -49,7 +49,7 @@ function MC.createtask(daq::RecordingDAQ, kind::String, channel::String; min_val
     push!(daq.open_tasks, daq.next_id)
     task = RecordedTask(daq.next_id, kind, channel)
     finalizer(task) do t
-        # After explicit clear fails, DAQmx.Task retries clear on GC.
+        # After explicit clear fails, an NIDAQmx.DAQTask retries clear on GC.
         if t.id in daq.open_tasks && !daq.finalizer_fails
             push!(daq.calls, (:finalize, t.kind, t.channel))
             delete!(daq.open_tasks, t.id)

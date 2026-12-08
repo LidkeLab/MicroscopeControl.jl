@@ -1,0 +1,187 @@
+# MicroscopeControl's NI card driver (`NIdaq`) at the C-call level: each operation's NI-DAQmx calls and arguments,
+# through the production driver and MicroscopeControl.NIDAQmx, against the recording stand-in (`nidaqmx_fake.jl`).
+# The return values and shapes a downstream instrument package relies on are pinned here too.
+# Must run before `lightsource_modulation.jl`, which permanently replaces NIdaq's discovery and task seams.
+module NIdaqDriverTests
+
+using Test
+using MicroscopeControl
+const N = MicroscopeControl.NIDAQmx
+const FK = Main.FakeNIDAQmx
+const DAQ = MicroscopeControl.HardwareImplementations.NIDAQcard
+
+task_calls(t) = [(c.name, c.args[2:end]) for c in FK.for_task(t.handle)]
+
+@testset "NIdaq driver on NIDAQmx" begin
+    daq = NIdaq()
+    @test DAQ.NIDAQmx === N
+
+    @testset "devices, channels and ranges" begin
+        FK.reset!()
+        @test showdevices(daq) == ["Dev1", "Dev2"]
+        @test FK.names_called() == [:DAQmxGetSysDevNames, :DAQmxGetSysDevNames]   # size, then the string
+        @test FK.calls[1].args == Any[C_NULL, UInt32(0)]
+        @test length(FK.calls[2].args[1]) == ncodeunits("Dev1, Dev2") + 1 && FK.calls[2].args[2] == UInt32(11)
+        for (kind, raw, list) in (("AI", :DAQmxGetDevAIPhysicalChans, "Dev1/ai0, Dev1/ai1"),
+                                  ("AO", :DAQmxGetDevAOPhysicalChans, "Dev1/ao0, Dev1/ao1"),
+                                  ("DI", :DAQmxGetDevDILines, "Dev1/port1/line0, Dev1/port1/line1"),
+                                  ("DO", :DAQmxGetDevDOLines, "Dev1/port0/line0, Dev1/port0/line1"),
+                                  ("CI", :DAQmxGetDevCIPhysicalChans, "Dev1/ctr0"),
+                                  ("CO", :DAQmxGetDevCOPhysicalChans, "Dev1/ctr0"))
+            FK.strings[(raw, "Dev1")] = list
+            empty!(FK.calls)
+            @test showchannels(daq, kind, "Dev1") == split(list, ", ")
+            @test FK.names_called() == [raw, raw] && FK.calls[1].args[1] == "Dev1"
+        end
+        # A device with no channels of a kind: an empty list (NI answers the size of an empty string, 1).
+        empty!(FK.calls)
+        @test showchannels(daq, "AO", "Dev2") == String[]
+        @test FK.names_called() == [:DAQmxGetDevAOPhysicalChans, :DAQmxGetDevAOPhysicalChans]
+        # A device NI does not know: NI's error, not an empty list.
+        FK.fail_once[:DAQmxGetDevAOPhysicalChans] = -200220
+        err = try showchannels(daq, "AO", "Dev9"); nothing catch e; e end
+        @test err isa N.DAQmxError && err.code == -200220
+    end
+
+    @testset "analog output: ranged task, scalar write, delete" begin
+        FK.reset!()
+        t = createtask(daq, "AO", "Dev1/ao0"; min_val = 0, max_val = 5)
+        @test t isa N.AOTask && t isa N.DAQTask
+        h = t.handle
+        @test task_calls(t) == [(:DAQmxCreateAOVoltageChan,
+                                 Any["Dev1/ao0", "", 0.0, 5.0, Int32(N.DAQmx_Val_Volts), C_NULL])]
+        r = setvoltage(daq, t, 1.5)
+        @test r == 1 && length(r) == 1
+        @test task_calls(t)[end] == (:DAQmxWriteAnalogScalarF64, Any[UInt32(1), 10.0, 1.5, C_NULL])
+        r = setvoltage(daq, t, [0.0, 1.0, 2.0])
+        @test r == 3 && length(r) == 1
+        @test task_calls(t)[end][1] === :DAQmxWriteAnalogF64
+        @test task_calls(t)[end][2][[1, 2, 5]] == Any[Int32(3), UInt32(1), [0.0, 1.0, 2.0]]
+        deletetask(daq, t)
+        @test FK.calls[end].name === :DAQmxClearTask && FK.calls[end].args == Any[h]
+        @test t.handle == C_NULL && isempty(FK.live)
+        # The modulator's write: an explicit timeout.
+        t = createtask(daq, "AO", "Dev1/ao1"; min_val = 0.0, max_val = 5.0)
+        DAQ.ao_write!(t, 2.5, 0.5)
+        @test task_calls(t)[end] == (:DAQmxWriteAnalogScalarF64, Any[UInt32(1), 0.5, 2.5, C_NULL])
+        deletetask(daq, t)
+    end
+
+    @testset "a range the card refuses" begin
+        FK.reset!()
+        FK.fail_once[:DAQmxCreateAOVoltageChan] = -200077
+        err = try createtask(daq, "AO", "Dev1/ao0"; min_val = 0, max_val = 10); nothing catch e; e end
+        @test err isa N.DAQmxError
+        @test err.code == -200077 && err.code == N.DAQmxErrorInvalidAttributeValue
+        @test err.message == "Fake NI-DAQmx: DAQmxCreateAOVoltageChan failed with status -200077."
+        # The task it was to go in is cleared: nothing is left behind.
+        @test FK.names_called()[end] === :DAQmxClearTask
+        @test isempty(FK.live)
+        # Without extended information, NI's short description of the code.
+        FK.give_extended[] = false
+        FK.fail_once[:DAQmxCreateAIVoltageChan] = -200077
+        err = try createtask(daq, "AI", "Dev1/ai0"; min_val = 0, max_val = 10); nothing catch e; e end
+        @test err isa N.DAQmxError && err.message == "Fake NI-DAQmx error -200077."
+        @test isempty(FK.live)
+        # A task NI will not clear either: handed back, still allocated, with the first error.
+        FK.fail_once[:DAQmxCreateAOVoltageChan] = -200077
+        FK.fail_once[:DAQmxClearTask] = -200088
+        err = try createtask(daq, "AO", "Dev1/ao0"; min_val = 0, max_val = 10); nothing catch e; e end
+        @test err isa MicroscopeControl.DAQInterface.UnreleasedTask
+        @test err.task isa N.AOTask && err.task.handle != C_NULL
+        @test err.cause isa N.DAQmxError && err.cause.code == -200077
+        deletetask(daq, err.task)
+        @test isempty(FK.live)
+    end
+
+    @testset "unranged tasks take the device's range, and clean up the same way" begin
+        FK.reset!()
+        FK.ranges[(:DAQmxGetDevAIVoltageRngs, "Dev1")] = [-1.0, 1.0, -10.0, 10.0]
+        FK.ranges[(:DAQmxGetDevAOVoltageRngs, "Dev1")] = [-10.0, 10.0]
+        ai = createtask(daq, "AI", "Dev1/ai0")
+        @test ai isa N.AITask
+        @test task_calls(ai)[1] == (:DAQmxCreateAIVoltageChan, Any["Dev1/ai0", "", Int32(N.DAQmx_Val_Diff), -10.0, 10.0,
+                                                                   Int32(N.DAQmx_Val_Volts), C_NULL])
+        ao = createtask(daq, "AO", "Dev1/ao0")
+        @test task_calls(ao)[1][2][3:4] == Any[-10.0, 10.0]
+        deletetask(daq, ai); deletetask(daq, ao)
+        # DAQmx.jl's driver left the task allocated when an unranged channel was refused.
+        FK.fail_once[:DAQmxCreateAOVoltageChan] = -200170
+        @test_throws N.DAQmxError createtask(daq, "AO", "Dev1/ao7")
+        @test isempty(FK.live)
+        # A device that lists no ranges: NI's default range.
+        t = createtask(daq, "AO", "Dev2/ao0")
+        @test task_calls(t)[1][2][3:4] == Any[-10.0, 10.0]
+        deletetask(daq, t)
+    end
+
+    @testset "analog input: scalar read" begin
+        FK.reset!()
+        t = createtask(daq, "AI", "Dev1/ai3"; min_val = -5, max_val = 5)
+        FK.scalar[:ai] = 0.75
+        v = readvoltage(daq, t)
+        @test v === 0.75 && length(v) == 1
+        @test first.(task_calls(t)) == [:DAQmxCreateAIVoltageChan, :DAQmxStartTask,
+                                        :DAQmxReadAnalogScalarF64, :DAQmxStopTask]
+        @test task_calls(t)[3][2][1] == 10.0 && task_calls(t)[3][2][3] === C_NULL
+        deletetask(daq, t)
+    end
+
+    @testset "digital output: a line's level in port format" begin
+        FK.reset!()
+        t = createtask(daq, "DO", "Dev1/port0/line1")
+        @test t isa N.DOTask
+        @test task_calls(t)[1] == (:DAQmxCreateDOChan, Any["Dev1/port0/line1", "", Int32(N.DAQmx_Val_ChanPerLine)])
+        r = setvoltage(daq, t, 1.0)
+        @test r == 1 && length(r) == 1
+        @test task_calls(t)[end] == (:DAQmxWriteDigitalScalarU32, Any[UInt32(1), 10.0, UInt32(2), C_NULL])
+        setvoltage(daq, t, 0.0)
+        @test task_calls(t)[end][2][3] === UInt32(0)
+        # Array writes pass the values through as UInt8 samples.
+        r = setvoltage(daq, t, [0.0, 1.0])
+        @test length(r) == 1
+        @test task_calls(t)[end][1] === :DAQmxWriteDigitalU8 && task_calls(t)[end][2][5] == UInt8[0, 1]
+        deletetask(daq, t)
+        # A port-wide task: the value is the port word.
+        p = createtask(daq, "DO", "Dev1/port0")
+        setvoltage(daq, p, 9.0)
+        @test task_calls(p)[end][2][3] === UInt32(9)
+        deletetask(daq, p)
+    end
+
+    @testset "digital input: a line's level from the port word" begin
+        FK.reset!()
+        t = createtask(daq, "DI", "Dev1/port1/line3")
+        @test task_calls(t)[1] == (:DAQmxCreateDIChan, Any["Dev1/port1/line3", "", Int32(N.DAQmx_Val_ChanPerLine)])
+        FK.scalar[:di] = UInt32(8)            # line 3 high, in port format
+        v = readvoltage(daq, t)
+        @test v === 1.0 && length(v) == 1     # DAQmx.jl's driver returned 8.0
+        FK.scalar[:di] = UInt32(0)
+        @test readvoltage(daq, t) === 0.0
+        @test first.(task_calls(t))[2:4] == [:DAQmxStartTask, :DAQmxReadDigitalScalarU32, :DAQmxStopTask]
+        deletetask(daq, t)
+        # A port-wide task: the word as read.
+        p = createtask(daq, "DI", "Dev1/port1")
+        FK.scalar[:di] = UInt32(10)
+        @test readvoltage(daq, p) === 10.0
+        deletetask(daq, p)
+        @test DAQ.di_level(["Dev1/port0/line0"], 1) === 1.0
+        @test DAQ.di_level(["Dev1/port0/line7"], 0x80) === 1.0
+        @test DAQ.di_level(["Dev1/port0/line7"], 0x7f) === 0.0
+        @test DAQ.di_level(["sensor"], 4) === 4.0
+    end
+
+    @testset "addchannel! and task types" begin
+        FK.reset!()
+        t = createtask(daq, "AI", "Dev1/ai0"; min_val = -1, max_val = 1)
+        @test addchannel!(daq, t, "AI", "Dev1/ai1") === nothing
+        @test task_calls(t)[end][1] === :DAQmxCreateAIVoltageChan && task_calls(t)[end][2][1] == "Dev1/ai1"
+        deletetask(daq, t)
+        @test_throws ArgumentError createtask(daq, "DO", "Dev1/port0/line0"; min_val = 0, max_val = 1)
+        @test_throws ArgumentError createtask(daq, "AO", "Dev1/ao0"; min_val = 0)
+        @test isempty(FK.calls_to(:DAQmxCreateDOChan)) && isempty(FK.live)
+        @test_throws ErrorException createtask(daq, "XX", "Dev1/ao0")
+    end
+end
+
+end # module NIdaqDriverTests
