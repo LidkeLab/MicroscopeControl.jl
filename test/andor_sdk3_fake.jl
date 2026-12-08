@@ -7,18 +7,26 @@
 #
 # It models: a library that is initialised or not; a list of cameras, each with a serial, a model and a table of
 # features (type, value, range or options, read-only, writable while acquiring); an input queue and an output queue of
-# buffer addresses per camera; and a frame source that writes the bytes a camera would write, row padding included.
-# Frames are delivered when the test says (`deliver!`) or, with `polls_before_frame` polls of `AT_WaitBuffer`
-# since the start, by the poll itself: never on a clock, so no test depends on timing. Two profiles:
-# `zyla_camera`, with the features of Andor's Zyla Feature Reference, origin 1 and a stride larger than the row; and
-# `simcam_camera`, with only the features of the Simcam Feature Reference, which lacks `AOIStride`, `ReadoutTime`,
-# `TemperatureStatus`, `SimplePreAmpGainControl`, `FirmwareVersion`, `InterfaceType`, `AccumulateCount`,
-# `MetadataEnable`, `VerticallyCentreAOI` and the `SoftwareTrigger` command.
-# The Zyla profile answers as a real one did (USB 3 Zyla, SDK3 3.15.30175): `ExposureTime` is not writable while
-# `TriggerMode` is "External Exposure"; `AcquisitionStop` on an idle camera answers 5 (`idle_stop_code = 5`); and after a
-# fixed cycle ends by itself `CameraAcquiring` stays true and `AcquisitionStart` answers 5 until `AcquisitionStop`
-# (`needs_stop = true`). The Simcam profile keeps the old answers: the stop on an idle camera succeeds, `CameraAcquiring`
-# reads false after the cycle, and a second start succeeds. Both are knobs a test can set.
+# buffer addresses per camera; the camera's own memory; and a frame source that writes the bytes a camera would write,
+# row padding included. A frame is exposed when the test says (`deliver!`) or, with `polls_before_frame` polls of
+# `AT_WaitBuffer` since the start, by the poll itself: never on a clock, so no test depends on timing. An exposed frame
+# is written into the oldest queued buffer; when none is queued it waits in the camera's memory, a first-in, first-out
+# store of `memory_frames` frames, and is written into a buffer the moment `AT_QueueBuffer` hands one over. An exposure
+# that finds no buffer queued and the memory full overflows the camera: the acquisition ends, the frames in its memory
+# are lost, frames already written into buffers are still returned, and then `AT_WaitBuffer` answers 100
+# (`AT_ERR_HARDWARE_OVERFLOW`). What an overflow leaves behind is not known for a real Zyla, so it is a knob
+# (`overflow_leaves_armed`): `CameraAcquiring` still true and `AcquisitionStop` accepted (the default), or
+# `CameraAcquiring` false and the stop answered as on an idle camera. In the `"Software"` trigger mode an exposure needs
+# one `SoftwareTrigger` command. A frame's pixels are the sensor's (`pixel_value`) plus the frame's index since the
+# start, so the order of frames shows. Two profiles: `zyla_camera`, with the features of Andor's Zyla Feature Reference,
+# origin 1 and a stride larger than the row; and `simcam_camera`, with only the features of the Simcam Feature
+# Reference, which lacks `AOIStride`, `ReadoutTime`, `TemperatureStatus`, `SimplePreAmpGainControl`, `FirmwareVersion`,
+# `InterfaceType`, `AccumulateCount`, `MetadataEnable`, `VerticallyCentreAOI` and the `SoftwareTrigger` command. The
+# Zyla profile answers as a real one did (USB 3 Zyla, SDK3 3.15.30175): `ExposureTime` is not writable while
+# `TriggerMode` is "External Exposure"; `AcquisitionStop` on an idle camera answers 5 (`idle_stop_code = 5`); and after
+# a fixed cycle ends by itself `CameraAcquiring` stays true and `AcquisitionStart` answers 5 until `AcquisitionStop`
+# (`needs_stop = true`). The Simcam profile keeps the old answers: the stop on an idle camera succeeds,
+# `CameraAcquiring` reads false after the cycle, and a second start succeeds. Both are knobs a test can set.
 #
 # It records every call in order (`calls`), and reports as `violations` the things a correct driver never does: a
 # call before the library is initialised or after it is finalised, an `AT_InitialiseLibrary` after an
@@ -33,15 +41,18 @@
 # always), an exception from inside any call, a hook run before
 # each call and one run after the effect of AT_InitialiseLibrary, AT_FinaliseLibrary, AT_Open and AT_Close (where a test runs
 # another task between a call's effect and its return), a camera that never delivers, an address that was never
-# queued, a buffer returned shorter than it was queued, a row length that does not fit the width, a
+# queued, a known address returned a second time after it came back (`duplicate_after`), a buffer returned shorter
+# than it was queued, a row length that does not fit the width, a feature that is implemented and not readable
+# (`unreadable`: `AT_IsReadable` answers false and a read of its value answers 4, `AT_ERR_NOTREADABLE`), a
 # camera that answers `AcquisitionStop` with an error when it is not acquiring (`idle_stop_code`), a camera that
-# refuses `AcquisitionStart` until the finished acquisition was stopped (`needs_stop`), and another program holding
-# a camera. As a binding it also answers what the driver checks before it uses a library: its word size, its scratch
+# refuses `AcquisitionStart` until the finished acquisition was stopped (`needs_stop`), a camera memory of any size
+# (`memory_frames`) and what an overflow of it leaves behind (`overflow_leaves_armed`), and another program holding a
+# camera. As a binding it also answers what the driver checks before it uses a library: its word size, its scratch
 # folder and the uid that owns the process (`bits`, `scratch`, `uid`), the event of the library being loaded (`events`,
-# whose order against the checks the tests assert), the monotonic clock its waits read (`clock`), and whether it stands
-# for the real library at exit, so the driver registers its exit hook for it (`exit_hook`). It can reuse the number
-# of a closed handle for the next open (`reuse_handles`), as the real library may. A feature is looked up as the library
-# does, with ASCII spaces removed and case ignored.
+# whose order against the checks the tests assert), the monotonic clock its waits read (`clock`, a stand-in: see
+# `stepping_clock` and `still_clock`), and whether it stands for the real library at exit, so the driver registers its
+# exit hook for it (`exit_hook`). It can reuse the number of a closed handle for the next open (`reuse_handles`), as the
+# real library may. A feature is looked up as the library does, with ASCII spaces removed and case ignored.
 module AndorSDK3Fake
 
 using MicroscopeControl
@@ -49,7 +60,7 @@ using MicroscopeControl
 const AS = MicroscopeControl.HardwareImplementations.AndorSDK3
 
 export FakeAtCore, FakeCamera, zyla_camera, simcam_camera, inject!, clear_injections!, violations, calls, callnames,
-       deliver!, pixel_value, queued_count
+       deliver!, pixel_value, queued_count, stepping_clock, still_clock
 
 # --- the model ---------------------------------------------------------------------------------------------------
 mutable struct Feature
@@ -78,7 +89,7 @@ mutable struct FakeCamera
     acquiring::Bool
     input::Vector{Tuple{Ptr{UInt8},Int}}      # queued, not yet filled
     output::Vector{Tuple{Ptr{UInt8},Int}}     # filled, not yet returned by AT_WaitBuffer
-    frames_done::Int                          # delivered since the last AcquisitionStart
+    frames_done::Int                          # exposed since the last AcquisitionStart
     polls::Int                                # AT_WaitBuffer polls since the last AcquisitionStart
     stride_granularity::Int                   # bytes a row is padded up to
     open_code::Int                            # nonzero: AT_Open answers this (another program holds the camera)
@@ -91,7 +102,22 @@ mutable struct FakeCamera
     short_return::Int                         # AT_WaitBuffer reports this many bytes fewer than were queued
     stride_override::Int                      # nonzero: the row length in bytes, whatever the width needs
     size_override::Int                        # nonzero: ImageSizeBytes, whatever the rows and the metadata come to
+    memory::Vector{Int}                       # frames exposed while no buffer was queued (their index), oldest first
+    memory_frames::Int                        # how many frames the camera's memory holds
+    overflow_leaves_armed::Bool               # after an overflow CameraAcquiring reads true and the stop is accepted
+    overflowed::Bool                          # it has: the acquisition ended and AT_WaitBuffer answers 100 when empty
+    triggers::Int                             # software triggers sent and not yet used for a frame
+    duplicate_after::Int                      # nonzero: after this many buffers returned, the last comes back once more
+    returned::Int                             # buffers AT_WaitBuffer has returned since the start
+    last_returned::Tuple{Ptr{UInt8},Int}      # the last of them
+    unreadable::Vector{String}                # features implemented and not readable now
 end
+
+# A camera with the fake's defaults for everything a test sets afterwards.
+new_camera(profile, features; granularity, idle_stop_code, needs_stop) =
+    FakeCamera(profile, features, false, 0, false, [], [], 0, 0, granularity, 0, false, false, UInt8[],
+               idle_stop_code, needs_stop, false, 0, 0, 0, Int[], 32, true, false, 0, 0, 0, (Ptr{UInt8}(0), 0),
+               String[])
 
 struct Call
     n::Int
@@ -128,7 +154,7 @@ mutable struct FakeAtCore <: AS.SDK3Binding
     events::Vector{Symbol}                    # what the driver did around the library: `:load`, the library being loaded
     reuse_handles::Bool                       # AT_Open hands out the number of a handle that was closed, as a library may
     freed::Vector{Int}                        # the handle numbers AT_Close has released, newest last
-    clock::Union{Nothing,Function}            # the monotonic clock the driver's waits read, in ns; nothing: the real one
+    clock::Union{Nothing,Function}            # what the driver's waits read, in ns; nothing: the real clock (no test)
     exit_hook::Bool                           # stands for the real library at exit: the driver registers its exit hook
 end
 
@@ -136,8 +162,39 @@ function FakeAtCore(cameras::FakeCamera...; polls_before_frame = 1)
     system = Dict("DeviceCount" => feature_int(length(cameras); ro = true),
                   "SoftwareVersion" => feature_string("3.15.fake"))
     return FakeAtCore(collect(FakeCamera, cameras), false, Call[], String[], Injection[], nothing, 100,
-                      polls_before_frame, system, nothing, nothing, 1000, 64, Symbol[], false, Int[], nothing, false)
+                      polls_before_frame, system, nothing, nothing, 1000, 64, Symbol[], false, Int[], stepping_clock(),
+                      false)
 end
+
+# The stand-in clocks, in nanoseconds; no test reads the real one, so no test can fail on a slow machine. A wait's
+# deadline is measured from its own first reading, so only the readings within one wait count against it.
+# `stepping_clock`, every fake's default, moves `step_ns` (1 ms) at each reading: a wait whose frame comes after a few
+# polls never nears its deadline, and one whose frame never comes ends at it after a bounded number of polls (two
+# readings each, so a deadline of about a second in a few hundred). It is atomic, as the shared panel's reader reads it
+# from another thread.
+function stepping_clock(step_ns::Integer = 1_000_000)
+    now = Threads.Atomic{UInt64}(0)
+    return () -> Threads.atomic_add!(now, UInt64(step_ns)) + UInt64(step_ns)
+end
+
+# A clock that stands still, for a test that decides when time passes: it reads `now[]`, which the test moves (zero if
+# it never does), or what `read` returns. After `readings` readings in a row at one value it jumps an hour ahead (and
+# stays there), so a wait that a regression leaves without its frame on a clock nobody moves fails at its deadline
+# instead of hanging.
+const HOUR_NS = UInt64(3_600_000_000_000)
+function still_clock(read::Function = () -> UInt64(0); readings::Integer = 5_000)
+    last, count, ahead = Ref{Union{Nothing,UInt64}}(nothing), Ref(0), Ref(UInt64(0))
+    return () -> begin
+        t = UInt64(read())
+        if t === last[]
+            (count[] += 1) >= readings && (ahead[] += HOUR_NS; count[] = 0)
+        else
+            last[], count[] = t, 0
+        end
+        t + ahead[]
+    end
+end
+still_clock(now::Ref; kwargs...) = still_clock(() -> now[]; kwargs...)
 
 violations(f::FakeAtCore) = copy(f.violations)
 calls(f::FakeAtCore) = copy(f.calls)
@@ -201,8 +258,7 @@ function zyla_camera(; serial = "TEST-0001", width = 60, height = 40, granularit
     )
     # as the real camera answers (found with a USB 3 Zyla, SDK3 3.15.30175): AcquisitionStop on an idle camera is
     # refused (5), and a finished fixed cycle leaves CameraAcquiring true and AcquisitionStart refused until the stop
-    return FakeCamera(:zyla, features, false, 0, false, [], [], 0, 0, granularity, 0, false, false, UInt8[],
-                      5, true, false, 0, 0, 0)
+    return new_camera(:zyla, features; granularity, idle_stop_code = 5, needs_stop = true)
 end
 
 # A camera of the Simcam profile: only the features of Andor's Simcam Feature Reference, no row padding.
@@ -235,8 +291,7 @@ function simcam_camera(; serial = "SIM-0001", width = 48, height = 36)
         "AcquisitionStart" => feature_command(),
         "AcquisitionStop" => feature_command(),
     )
-    return FakeCamera(:simcam, features, false, 0, false, [], [], 0, 0, 1, 0, false, false, UInt8[],
-                      0, false, false, 0, 0, 0)
+    return new_camera(:simcam, features; granularity = 1, idle_stop_code = 0, needs_stop = false)
 end
 
 # --- derived values and the frame source -------------------------------------------------------------------------
@@ -273,44 +328,86 @@ end
 pixel_value(y, x) = UInt16(mod(1500 * y + 7 * x + 13, 65536))
 
 # Write the frame the camera would write into `ptr`: rows from the top, leftmost pixel first, each row followed by
-# padding bytes that are not zero, so a driver that does not drop them shows.
-function write_frame!(c::FakeCamera, ptr::Ptr{UInt8}, size::Int)
+# padding bytes that are not zero, so a driver that does not drop them shows. Pixel `(y, x)` is `pixel_value(y, x)` plus
+# the frame's index since the start (`index`), wrapped to 16 bits and, for the 12-bit encodings, cut to 12.
+function write_frame!(c::FakeCamera, ptr::Ptr{UInt8}, size::Int, index::Int)
     bytes = unsafe_wrap(Array, ptr, size)
     fill!(bytes, 0xab)
     width, height = fval(c, "AOIWidth"), fval(c, "AOIHeight")
     left, top = fval(c, "AOILeft"), fval(c, "AOITop")
     stride = row_stride(c)
     encoding = fval(c, "PixelEncoding")
-    for r in 0:height-1, x in 0:width-1
-        encoding in ("Mono16", "Mono12") || break
-        v = pixel_value(top + r, left + x)
-        encoding == "Mono12" && (v &= 0x0fff)
-        offset = r * stride + 2x
-        bytes[offset+1] = UInt8(v & 0xff)
-        bytes[offset+2] = UInt8(v >> 8)
+    stamp = UInt16(index % 65536)
+    value(r, x) = pixel_value(top + r, left + x) + stamp
+    if encoding in ("Mono16", "Mono12")
+        for r in 0:height-1, x in 0:width-1
+            v = value(r, x)
+            encoding == "Mono12" && (v &= 0x0fff)
+            offset = r * stride + 2x
+            bytes[offset+1] = UInt8(v & 0xff)
+            bytes[offset+2] = UInt8(v >> 8)
+        end
+    elseif encoding == "Mono12Packed"
+        # two pixels in three bytes (M3 p.35): A = b0 << 4 + (b1 & 0xF), B = b2 << 4 + (b1 >> 4)
+        for r in 0:height-1, x in 0:2:width-1
+            a = value(r, x) & 0x0fff
+            b = x + 1 < width ? value(r, x + 1) & 0x0fff : 0x0000
+            offset = r * stride + 3 * (x ÷ 2)
+            bytes[offset+1] = UInt8(a >> 4)
+            bytes[offset+2] = UInt8((a & 0x000f) | ((b & 0x000f) << 4))
+            x + 1 < width && (bytes[offset+3] = UInt8(b >> 4))
+        end
+    else
+        fill!(view(bytes, 1:stride*height), 0x00)
     end
-    encoding in ("Mono16", "Mono12") || fill!(view(bytes, 1:stride*height), 0x00)
     return nothing
 end
 
-# Fill the oldest queued buffer with a frame and move it to the output queue. The camera stops by itself when a
-# fixed cycle has delivered its frame count.
-function deliver_one!(c::FakeCamera)
-    isempty(c.input) && return false
+# Move the oldest queued buffer to the output queue with frame `index` written into it.
+function fill_buffer!(c::FakeCamera, index::Int)
     ptr, size = popfirst!(c.input)
-    write_frame!(c, ptr, size)
+    write_frame!(c, ptr, size, index)
     push!(c.output, (ptr, size))
+    return nothing
+end
+
+# The camera's memory is full and a frame has nowhere to go: the acquisition ends and the frames in memory are lost.
+function overflow!(c::FakeCamera)
+    c.overflowed = true
+    c.acquiring = false
+    empty!(c.memory)
+    c.overflow_leaves_armed || (c.armed = false)
+    return nothing
+end
+
+# Expose one frame: into the oldest queued buffer, else into the camera's memory, else an overflow. The camera stops by
+# itself when a fixed cycle has exposed its frame count. In the software trigger mode a frame uses up a trigger. Returns
+# whether a frame was exposed.
+function expose!(c::FakeCamera)
+    (c.acquiring && !c.overflowed) || return false
+    software = fval(c, "TriggerMode") == "Software"
+    software && c.triggers == 0 && return false
+    index = c.frames_done
     c.frames_done += 1
+    software && (c.triggers -= 1)
+    if !isempty(c.input)
+        fill_buffer!(c, index)
+    elseif length(c.memory) < c.memory_frames
+        push!(c.memory, index)
+    else
+        overflow!(c)
+        return true
+    end
     if fval(c, "CycleMode") == "Fixed" && c.frames_done >= fval(c, "FrameCount")
         c.acquiring = false
     end
     return true
 end
 
-"Deliver `n` frames into the buffers queued on `camera`, as the camera would as frames were exposed."
+"Expose `n` frames on `camera`, as the camera would: each goes into a queued buffer, or waits in the camera's memory."
 function deliver!(camera::FakeCamera, n::Integer = 1)
     for _ in 1:n
-        deliver_one!(camera) || break
+        expose!(camera) || break
     end
     return nothing
 end
@@ -363,8 +460,13 @@ function spelled(table, feature)
     return nothing
 end
 
-# Find a feature for a call that reads or writes it. Returns `(code, owner, feature)`.
-function lookup(f::FakeAtCore, name::Symbol, handle, feature, kinds::Tuple; write = false)
+# An external trigger takes the frame rate away from the application: FrameRate is not writable then (M3 p.20-21).
+rate_taken(who, key) = who !== :system && key == "FrameRate" && haskey(who.features, "TriggerMode") &&
+                       fval(who, "TriggerMode") in ("External", "External Exposure")
+
+# Find a feature for a call that reads or writes it (`value`: a read of its value, refused when it is not readable).
+# Returns `(code, owner, feature)`.
+function lookup(f::FakeAtCore, name::Symbol, handle, feature, kinds::Tuple; write = false, value = false)
     code = enter!(f, name, handle, feature)
     code === nothing || return (code, nothing, nothing)
     who = owner(f, name, handle)
@@ -374,8 +476,10 @@ function lookup(f::FakeAtCore, name::Symbol, handle, feature, kinds::Tuple; writ
     key === nothing && return (Cint(2), nothing, nothing)                      # AT_ERR_NOTIMPLEMENTED
     feat = table[key]
     feat.kind in kinds || return (Cint(2), nothing, nothing)
+    value && who !== :system && key in who.unreadable && return (Cint(4), nothing, nothing)   # AT_ERR_NOTREADABLE
     if write
         feat.readonly && return (Cint(3), nothing, nothing)                     # AT_ERR_READONLY
+        rate_taken(who, key) && return (Cint(5), nothing, nothing)              # AT_ERR_NOTWRITABLE
         if who !== :system && who.acquiring && feat.locked
             push!(f.violations, "$name set $feature while acquiring, when it is not writable")
             return (Cint(5), nothing, nothing)                                  # AT_ERR_NOTWRITABLE
@@ -451,6 +555,7 @@ function AS.AT_Open(f::FakeAtCore, index::Integer, handle::Ref{Cint})
     c.armed = false
     empty!(c.input)
     empty!(c.output)
+    empty!(c.memory)
     handle[] = c.handle
     return leave!(f, :AT_Open)
 end
@@ -466,6 +571,7 @@ function AS.AT_Close(f::FakeAtCore, handle::Integer)
     who.armed = false
     empty!(who.input)
     empty!(who.output)
+    empty!(who.memory)
     push!(f.freed, who.handle)
     return leave!(f, :AT_Close)
 end
@@ -480,8 +586,8 @@ function bool_query(f::FakeAtCore, name::Symbol, handle, feature, out::Ref{Cint}
     key === nothing && (out[] = 0; return Cint(0))
     feat = table[key]
     out[] = what === :implemented ? 1 :
-            what === :readable ? Cint(feat.kind != :command) :
-            Cint(!feat.readonly && !(who !== :system && who.acquiring && feat.locked) &&
+            what === :readable ? Cint(feat.kind != :command && !(who !== :system && key in who.unreadable)) :
+            Cint(!feat.readonly && !(who !== :system && who.acquiring && feat.locked) && !rate_taken(who, key) &&
                  !(who !== :system && exposure_from_trigger(who, key)))
     return Cint(0)
 end
@@ -500,7 +606,7 @@ function AS.AT_SetInt(f::FakeAtCore, h::Integer, feature::AbstractString, value:
     return Cint(0)
 end
 function AS.AT_GetInt(f::FakeAtCore, h::Integer, feature::AbstractString, out::Ref{Int64})
-    code, who, feat = lookup(f, :AT_GetInt, h, feature, (:int,))
+    code, who, feat = lookup(f, :AT_GetInt, h, feature, (:int,); value = true)
     code == 0 || return code
     out[] = value_of(who, feat, feature)
     return Cint(0)
@@ -526,7 +632,7 @@ function AS.AT_SetFloat(f::FakeAtCore, h::Integer, feature::AbstractString, valu
     return Cint(0)
 end
 function AS.AT_GetFloat(f::FakeAtCore, h::Integer, feature::AbstractString, out::Ref{Float64})
-    code, who, feat = lookup(f, :AT_GetFloat, h, feature, (:float,))
+    code, who, feat = lookup(f, :AT_GetFloat, h, feature, (:float,); value = true)
     code == 0 || return code
     out[] = feat.value
     return Cint(0)
@@ -551,7 +657,7 @@ function AS.AT_SetBool(f::FakeAtCore, h::Integer, feature::AbstractString, value
     return Cint(0)
 end
 function AS.AT_GetBool(f::FakeAtCore, h::Integer, feature::AbstractString, out::Ref{Cint})
-    code, who, feat = lookup(f, :AT_GetBool, h, feature, (:bool,))
+    code, who, feat = lookup(f, :AT_GetBool, h, feature, (:bool,); value = true)
     code == 0 || return code
     out[] = value_of(who, feat, feature) ? 1 : 0
     return Cint(0)
@@ -565,7 +671,7 @@ function AS.AT_SetEnumString(f::FakeAtCore, h::Integer, feature::AbstractString,
     return Cint(0)
 end
 function AS.AT_GetEnumIndex(f::FakeAtCore, h::Integer, feature::AbstractString, out::Ref{Cint})
-    code, who, feat = lookup(f, :AT_GetEnumIndex, h, feature, (:enum,))
+    code, who, feat = lookup(f, :AT_GetEnumIndex, h, feature, (:enum,); value = true)
     code == 0 || return code
     out[] = findfirst(==(feat.value), feat.options) - 1
     return Cint(0)
@@ -596,7 +702,7 @@ function AS.AT_GetEnumStringByIndex(f::FakeAtCore, h::Integer, feature::Abstract
 end
 
 function AS.AT_GetString(f::FakeAtCore, h::Integer, feature::AbstractString, buffer::Vector{Cwchar_t}, length::Integer)
-    code, who, feat = lookup(f, :AT_GetString, h, feature, (:string,))
+    code, who, feat = lookup(f, :AT_GetString, h, feature, (:string,); value = true)
     code == 0 || return code
     return write_wide!(buffer, length, feat.value)
 end
@@ -623,11 +729,25 @@ function AS.AT_Command(f::FakeAtCore, h::Integer, feature::AbstractString)
         who.armed = true
         who.frames_done = 0
         who.polls = 0
+        who.triggers = 0
+        who.overflowed = false
+        who.returned = 0
+        empty!(who.memory)
+    elseif feature == "SoftwareTrigger"
+        if !who.acquiring || fval(who, "TriggerMode") != "Software"
+            push!(f.violations, "SoftwareTrigger sent when the camera is not acquiring in the Software trigger mode")
+            return Cint(5)
+        end
+        isempty(who.input) &&
+            push!(f.violations, "SoftwareTrigger sent with no buffer queued: the frame has nowhere to go")
+        who.triggers += 1
+        who.polls = 0
     elseif feature == "AcquisitionStop"
         was_acquiring = who.acquiring
         was_armed = who.armed
         who.acquiring = false
         who.armed = false
+        empty!(who.memory)
         was_acquiring || (who.needs_stop && was_armed) || return Cint(who.idle_stop_code)
     end
     return Cint(0)
@@ -651,6 +771,8 @@ function AS.AT_QueueBuffer(f::FakeAtCore, h::Integer, buffer::Ptr{UInt8}, size::
         push!(f.violations, "AT_QueueBuffer queued a buffer that has not come back")
     end
     push!(who.input, (buffer, Int(size)))
+    # a frame waiting in the camera's memory is written into the buffer the moment it is handed over
+    isempty(who.memory) || fill_buffer!(who, popfirst!(who.memory))
     return Cint(0)
 end
 
@@ -660,14 +782,22 @@ function AS.AT_WaitBuffer(f::FakeAtCore, h::Integer, buffer::Ref{Ptr{UInt8}}, si
     who = owner(f, :AT_WaitBuffer, h)
     who isa Cint && return who
     timeout_ms == 0 || push!(f.violations, "AT_WaitBuffer with a timeout of $timeout_ms ms: a blocking wait")
+    if who.duplicate_after > 0 && who.returned == who.duplicate_after
+        who.duplicate_after = 0                                                 # once: the last address returns again
+        buffer[], size[] = who.last_returned[1], who.last_returned[2]
+        return Cint(0)
+    end
     if isempty(who.output) && who.acquiring && !who.never_deliver
         who.polls += 1
-        who.polls > f.polls_before_frame && deliver_one!(who)
+        who.polls > f.polls_before_frame && expose!(who)
     end
     if isempty(who.output)
+        who.overflowed && return Cint(100)                                      # AT_ERR_HARDWARE_OVERFLOW
         return who.acquiring ? Cint(13) : Cint(11)                              # AT_ERR_TIMEDOUT or AT_ERR_NODATA
     end
     ptr, n = popfirst!(who.output)
+    who.returned += 1
+    who.last_returned = (ptr, n)
     n -= who.short_return
     if who.bogus_address
         who.bogus = zeros(UInt8, n)

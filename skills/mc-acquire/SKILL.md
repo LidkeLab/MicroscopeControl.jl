@@ -296,7 +296,9 @@ Two consequences on `DCAM4Camera` (traced):
 | `live(cam)` | `LIVE`, `is_running = 1` | `getlastframe(cam)` `(H, W)` per call; stop as above |
 
 **[guarantee, 0.2.7-DEV]** `getlastframe(cam)` returns an `(H, W)` frame or `nothing` when no frame arrives (on the CSC
-camera since 0.2.7); check before indexing.
+camera since 0.2.7); check before indexing. `AndorSDK3Camera` in a live view is the exception: its `getlastframe`
+throws at its frame deadline or on a library error (and stops the live view), and returns `nothing` only when the live
+view was stopped or another reader took the frame it waited for.
 With `roi = CameraROI(1, 1, 64, 32)`
 (width 64, height 32) the Sim camera returns `(32, 64)` and `(32, 64, N)`.
 
@@ -438,8 +440,9 @@ one way they stop a camera after a failure or at the end of live view, which log
 passes an interrupt on. A camera is in service exactly while it is in neither set (`in_service`): every read, snap,
 start and stop marks it unknown when its postcondition fails, and a live view reserves it for its whole run (above).
 Covered here: `SimCamera` (run by the suite) and `DCAM4Camera` (run against the fake DCAM SDK in `test/`). Not covered:
-`ThorcamDCXCamera`, `ThorCamCSCCamera` (below) and `AndorSDK3Camera`, whose `capture` is run against the fake `atcore` in `test/`
-but whose `sequence`, `getdata` and `getlastframe` throw in this version. `mc-system-design`'s `Bench` uses these functions; write the methods
+`ThorcamDCXCamera`, `ThorCamCSCCamera` (below) and `AndorSDK3Camera`, whose `capture`, `sequence`, `getdata`, `live` and
+`getlastframe` are run against the fake `atcore` in `test/` but for which no `read_sequence`, `stop_camera!`,
+`camera_ok` or `live_started` method is written. `mc-system-design`'s `Bench` uses these functions; write the methods
 for a camera you add.
 
 <!-- mc-test: camera -->
@@ -681,10 +684,13 @@ after the clean one returns true. Per driver:
 | `ThorcamDCXCamera` | its polling `Task` when the capture starts: it stops live video once `sequence_length` frames are counted, has no deadline (after a stop that came first, nothing ends it), and leaves `is_running` set; `nothing`, after an `@error`, when allocation or the start fails (a failed allocation returns without freeing the buffers it allocated) | copies the buffers at once, ignoring each copy's status, then calls `abort` | stops live video and frees each buffer in `pImage_Mem`, ignoring every status, and clears `is_running`; on a camera that never acquired it throws an `UndefRefError` (the list starts with an unset element) | none: the fallback (not covered, below) | traced |
 | `ThorCamCSCCamera` | `nothing`, and no task: it sets frames per trigger to 0 (unlimited), arms, triggers and sets `is_running`; nothing disarms it | reads `N` pending frames one at a time, each waiting up to the poll timeout, and throws on a missing one (since 0.2.7); the camera stays armed and streaming, and `is_running` stays set | is `shutdown`: closes the camera and the SDK and returns their two status codes, throwing on neither; `is_running` stays set | none: the fallback (not covered, below) | traced |
 
-**[limitation, 0.2.7-DEV]** `ThorcamDCXCamera`, `ThorCamCSCCamera` and (until its streaming methods exist) `AndorSDK3Camera` are
+**[limitation, 0.2.7-DEV]** `ThorcamDCXCamera`, `ThorCamCSCCamera` and `AndorSDK3Camera` are
 not covered: they have no methods here, so
 the fallback refuses to read them and never says they stopped. The two Thorlabs drivers do not report what such a
-method would have to check (traced); `AndorSDK3Camera` reports it, but its `getdata` throws in this version.
+method would have to check (traced); `AndorSDK3Camera` reports what its driver last did (`phase` and `is_running` are
+the driver's state, not the camera's: after a stop that failed the driver is `:idle` and the camera may still be
+acquiring; its sequence stops when the driver reads the last frame, and a read or stop that fails throws), so a
+method for it can be written.
 
 - DCx: `abort` ignores the status of the stop and of every free, and clears `is_running` regardless; a failed
   allocation in `sequence` returns without freeing the buffers it had allocated; its poller has no deadline, and
@@ -872,11 +878,14 @@ coordinate origins or exposure units (see above).
   the dataset `dimension_order = "y,x,frame"` (`"y,x"` for a frame) and
   `dimension_order_convention = "column-major (Julia/MATLAB); C-order tools list it reversed"`. Files from
   2026-01-29 until this change carry `"HW"` / `"HWN"`; a reader elsewhere keeps accepting both.
-- **DLL boundary:** C SDKs hand back row-major buffers, with padded rows on some cameras. The driver converts once,
-  with `CameraInterface.rowmajor_to_yx(buffer, W, H; stride)`, which returns `(H, W)` and drops the padding;
-  `stride` is the row length in elements (`rowbytes` over the bytes per pixel). `reshape(buffer, (W, H))` alone is
-  transposed, and with padding it does not even fit. If you read raw buffers in your own code, apply the same rule.
-  These are the only transposes: nothing downstream permutes the frame.
+- **DLL boundary:** C SDKs hand back row-major buffers, with padded rows on some cameras. The driver converts once, with
+  `CameraInterface.rowmajor_to_yx(buffer, W, H; stride)`, which returns `(H, W)` and drops the padding, or with its
+  in-place form `rowmajor_to_yx!(dest, buffer, W, H; stride)`, which writes into an array of the caller's (a buffer that
+  may share memory with it is copied first, so the frame is right either way); `AndorSDK3Camera` uses the in-place form,
+  and its `Mono12Packed` decode writes `[y, x]` itself. `stride` is the row length in elements (`rowbytes` over the
+  bytes per pixel). `reshape(buffer, (W, H))` alone is transposed, and with padding it does not even fit. If you read
+  raw buffers in your own code, apply the same rule. These are the only transposes: nothing downstream permutes the
+  frame.
 - **Display:** Makie `image` and `heatmap` map dim 1 to x and dim 2 to y, so pass
   the transpose and flip y for a top-left origin:
 

@@ -67,14 +67,17 @@ Filter = t -> Main.mc_public(t)
 ## Camera internals
 
 Helpers the interface and the drivers define but do not export: the shared GUI loop, the row-major conversion
-every driver calls, and each driver's SDK bindings.
+the drivers call, and each driver's SDK bindings.
 
 ```@autodocs
 Modules = [HardwareInterfaces.CameraInterface, HardwareImplementations.SimulatedCamera,
            HardwareImplementations.DCAM4, HardwareImplementations.AndorSDK3, HardwareImplementations.ThorCamCSC,
            HardwareImplementations.ThorCamDCx]
-Filter = t -> Main.mc_internal(t) && t !== HardwareInterfaces.CameraInterface.rowmajor_to_yx
+Filter = t -> Main.mc_internal(t) && t !== HardwareInterfaces.CameraInterface.rowmajor_to_yx &&
+             t !== HardwareInterfaces.CameraInterface.rowmajor_to_yx!
 ```
 
-`CameraInterface.rowmajor_to_yx`, the conversion every hardware camera driver calls, is documented on the [Image layout](@ref)
-page.
+`CameraInterface.rowmajor_to_yx`, the conversion a hardware camera driver calls, and its in-place form
+`rowmajor_to_yx!` are documented on the [Image layout](@ref) page: a driver converts each frame with one or the other
+(`AndorSDK3Camera` with `rowmajor_to_yx!`), except `AndorSDK3Camera`'s `Mono12Packed` decode, which writes `[y, x]`
+itself.

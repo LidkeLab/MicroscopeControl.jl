@@ -73,7 +73,8 @@ per device class, and the image layout convention.
 
 ### Cameras
 - Hamamatsu cameras through the DCAM-API (`DCAM4Camera`)
-- Andor cameras through the SDK3 library: the Zyla family (`AndorSDK3Camera`; single-frame `capture` in this version)
+- Andor cameras through the SDK3 library: the Zyla family (`AndorSDK3Camera`; `capture`, `sequence` with `getdata`, and
+  live view)
 - Thorlabs scientific cameras, CS series (`ThorCamCSCCamera`; Windows)
 - Thorlabs DCx cameras through the uc480 SDK (`ThorcamDCXCamera`; Windows)
 - Simulated camera for testing (`SimCamera`)
