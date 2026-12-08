@@ -200,8 +200,19 @@ source, not observed. Hardware checks are owed at each instrument's repin.
   clock reading taken right after the poll that returned it, the one its deadline was decided on (not one after the
   decode, the requeue or the stop at a sequence's last frame), and a waiting `getdata` accepts it only if it was read
   by that frame's deadline (frames held before the wait began are delivered at once). If frames
-  are not read or not transferred fast enough the camera overflows its own memory (`AT_ERR_HARDWARE_OVERFLOW`); the
-  driver stops the acquisition and throws, saying how many frames it had read. Every stop, `abort` or internal, ends the
+  are not read or not transferred fast enough the camera's own memory fills. A camera that reports it
+  (`AT_ERR_HARDWARE_OVERFLOW`, as the manual and the header describe) makes the driver stop the acquisition and throw,
+  saying how many frames it had read. A USB 3 Zyla (SDK3 3.15.30175) reports nothing: it keeps exposing (its FIRE
+  output keeps pulsing), delivers the frames its memory holds, then sends no more, even into buffers queued again, and
+  `AT_WaitBuffer` only times out. While the camera's cycle runs, a `getdata` waiting for a frame then misses its
+  deadline and throws, saying how many of the sequence's frames had come from the camera and that the others were most
+  likely lost there, and `getlastframe` notices nothing; once the cycle has ended, either read finds that the library
+  has no more data (`AT_ERR_NODATA`) and throws the same way. A frame that comes after its deadline throws saying so,
+  and a single frame or a live view that misses its
+  deadline says only that. The stop after such a loss is answered 5 (`AT_ERR_NOTWRITABLE`) and the camera then reads
+  as stopped, which counts as stopped. The default rate, the fastest the camera reports, can exceed what its USB link
+  carries (`MaxInterfaceTransferRate`); a long full-frame sequence at it loses frames however fast it is read. Every
+  stop, `abort` or internal, ends the
   acquisition for every read waiting on it, which then makes no further library call. `live` sets `TriggerMode`
   `"Software"` (sent first) and `CycleMode` `"Continuous"`, and numbers its software triggers: a `getlastframe` that
   finds no trigger outstanding queues the buffer and sends the next one, and one that finds another reader's trigger
@@ -223,8 +234,10 @@ source, not observed. Hardware checks are owed at each instrument's repin.
   bytes) are decoded to `(height, width)`; they need the camera's `AOIStride`, and a start in that
   encoding on a camera without it throws before the acquisition starts. Ran against the recording fake of `atcore` only
   (`test/andor_sdk3_fake.jl`, which now delivers frames per software trigger, packs `Mono12Packed`, and models the
-  camera's own memory: frames exposed with no buffer queued wait there, and the camera overflows when it is full); no
-  Andor library or camera was used. A hardware check is owed at the instrument's repin.
+  camera's own memory: frames exposed with no buffer queued wait there, and when it is full the Zyla profile loses
+  frames without a word, as a USB 3 Zyla did, and the Simcam profile reports an overflow); no Andor library or camera
+  was used for the tests. Sequences and the silent loss were then checked on a USB 3 Zyla; live view and
+  `getlastframe` are not yet checked on a camera.
 - **Instrument-agent layer, part 1: the command machinery**, in the new submodule `MicroscopeControl.Agent`, public
   and not exported (`using MicroscopeControl` gains no name; `using MicroscopeControl.Agent` brings in its exports).
   An instrument declares its commands in a `CommandTable` it owns with `register_command!`, each an immutable

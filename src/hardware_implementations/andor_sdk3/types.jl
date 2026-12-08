@@ -123,12 +123,12 @@ ends the acquisition for every read waiting on it, so a waiting reader makes no 
   (`AcquisitionStop`, `AT_Flush`) and `is_running` becomes false; the frames not yet delivered stay, and `getdata`
   keeps returning them until all `N` are delivered. The next start drops them before its first library call, even a
   start that then fails (one refused for its arguments keeps them), and so do `abort` and a `getdata` that fails. If
-  frames are not read or not
-  transferred fast enough, the camera overflows its own memory (`AT_ERR_HARDWARE_OVERFLOW`): the driver stops and
-  throws, saying how many frames it had read. `getlastframe` during a sequence reads what the camera has finished, at
-  most one ring's worth of frames per call, into `pending` and returns a copy of the newest frame not yet delivered by
-  `getdata`, or `nothing`; it takes nothing from `getdata`. The cost: frames read by `getlastframe` and not yet
-  delivered are held in memory, as the stack `getdata` returns would hold them.
+  frames are not read or not transferred fast enough, the camera's own memory fills; a camera may report it or, as a
+  USB 3 Zyla does, only stop sending frames, which while its cycle runs only a waiting `getdata` notices (see
+  `sequence`). Every such error says how many frames had come. `getlastframe` during a sequence reads what the camera
+  has finished, at most one ring's worth of frames per call, into `pending` and returns a copy of the
+  newest frame not yet delivered by `getdata`, or `nothing`; it takes nothing from `getdata`. The cost: frames read by
+  `getlastframe` and not yet delivered are held in memory, as the stack `getdata` returns would hold them.
 - `live`: continuous view by software trigger. The camera is set to `TriggerMode` `"Software"` and `CycleMode`
   `"Continuous"` (the `trigger_mode` field is not used and not changed). The software triggers are numbered, and each
   `getlastframe` waits for the frame of one trigger: when no trigger is outstanding it queues the buffer and sends the

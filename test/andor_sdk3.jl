@@ -2722,6 +2722,9 @@ end
                 else
                     err = try getdata(camera) catch e e end
                     @test err isa ErrorException && occursin("no frame within 0.25 s", err.msg)
+                    # a frame that came late says so; none at all says how many of the sequence's frames had come
+                    @test period == 3 ? endswith(err.msg, "the frame came after its deadline") :
+                          occursin("after 0 of the sequence's 5 frames had come from the camera", err.msg)
                     @test camera.phase === :idle && !fake.cameras[1].acquiring && queued_count(fake.cameras[1]) == 0
                     @test polls[] == 3 && camera.frames_read == 0          # the poll at 0.3 s throws, a frame or not
                 end
@@ -2754,7 +2757,8 @@ end
                     abort(camera)
                 else
                     err = try getdata(camera, 1) catch e e end
-                    @test err isa ErrorException && occursin("no frame within 0.25 s", err.msg)
+                    @test err isa ErrorException && occursin("no frame within 0.25 s", err.msg) &&
+                          endswith(err.msg, "the frame came after its deadline")
                     @test previewed(fetch(preview[]))
                     @test camera.frames_delivered == 0
                     @test camera.phase === :idle && !cam.acquiring && queued_count(cam) == 0
@@ -2829,7 +2833,8 @@ end
             sequence(camera)
             err = try getdata(camera, 2) catch e e end
             foreach(wait, previews)
-            @test err isa ErrorException && occursin("no frame within 0.25 s", err.msg)
+            @test err isa ErrorException && occursin("no frame within 0.25 s", err.msg) &&
+                  endswith(err.msg, "the frame came after its deadline") && !occursin("lost", err.msg)
             @test camera.phase === :idle && camera.frames_read == 2 && camera.frames_delivered == 1
             @test isempty(camera.pending) && camera.completed_id == 0
             fake.hook = nothing
@@ -3021,7 +3026,7 @@ end
             live(camera)
             cam.never_deliver = true
             err = try getlastframe(camera) catch e e end
-            @test err isa ErrorException && occursin("no frame within 0.05 s", err.msg)
+            @test err isa ErrorException && endswith(err.msg, "no frame within 0.05 s")   # no sequence's count
             @test camera.phase === :idle && running_invariant(camera) && !cam.acquiring && queued_count(cam) == 0
             @test getlastframe(camera) === nothing
             cam.never_deliver = false
@@ -3250,14 +3255,86 @@ end
         end
     end
 
+    @testset "A full camera memory on the USB 3 Zyla is silent: the read misses its deadline and says how many \
+              frames had come" begin
+        # The ring is 8 and the camera's memory 4 frames: of 15 frames exposed with nothing read, 12 are kept and 3
+        # lost, and nothing reports it; the camera exposes on, and no later frame reaches a buffer.
+        function lost(exposed)
+            camera, fake = streaming(frames = 20, rate = 10.0, polls = 10^9, frame_timeout_s = 0.05)
+            cam = fake.cameras[1]
+            cam.memory_frames = 4
+            sequence(camera)
+            deliver!(cam, exposed)
+            return camera, fake, cam
+        end
+        camera, fake, cam = lost(15)
+        @test cam.dropped == 3 && cam.acquiring && !cam.overflowed && length(cam.output) == 8 && length(cam.memory) == 4
+        @test getdata(camera, 5) == full_stack(0:4)
+        deliver!(cam, 2)                                       # buffers are queued again: the frames are lost all the same
+        @test cam.dropped == 5 && length(cam.output) == 7 && length(cam.input) == 1   # 4 took the kept frames; 1 empty
+        camera.sequence_length = 99                             # the field, edited meanwhile, is not the running count
+        n = length(calls(fake))
+        err = try getdata(camera) catch e e end
+        @test err isa ErrorException && occursin("no frame within 0.05 s", err.msg) &&
+              occursin("after 12 of the sequence's 20 frames had come from the camera", err.msg) &&
+              occursin("not read or not transferred fast enough", err.msg) && occursin("most likely lost", err.msg)
+        @test !occursin("AT_ERR_HARDWARE_OVERFLOW", err.msg) && !cam.overflowed
+        # the stop answers 5 and the camera then reads as stopped, which the driver counts as stopped
+        @test since(fake, n)[end-2:end] ==
+              [(:AT_Command, "AcquisitionStop"), (:AT_GetBool, "CameraAcquiring"), (:AT_Flush, "")]
+        @test camera.phase === :idle && running_invariant(camera) && queued_count(cam) == 0 && !cam.armed
+        @test isempty(camera.buffers) && isempty(camera.pending) && violations(fake) == String[]
+        fake.polls_before_frame = 0                                             # the camera can be started again
+        camera.sequence_length = 20
+        sequence(camera)
+        @test getdata(camera) == full_stack(0:19)
+        # while the cycle runs getlastframe notices nothing: it reads the kept frames, then keeps returning the newest
+        camera, fake, cam = lost(15)
+        @test getlastframe(camera) == stamped(7, 1, 1, 40, 60)
+        @test getlastframe(camera) == stamped(11, 1, 1, 40, 60)
+        @test getlastframe(camera) == stamped(11, 1, 1, 40, 60) && camera.is_running && cam.acquiring
+        # abort after the loss: the stop answers 5, the camera then reads as stopped, and abort returns
+        n = length(calls(fake))
+        abort(camera)
+        @test since(fake, n)[end-2:end] ==
+              [(:AT_Command, "AcquisitionStop"), (:AT_GetBool, "CameraAcquiring"), (:AT_Flush, "")]
+        @test camera.phase === :idle && !camera.is_running && !cam.armed && violations(fake) == String[]
+        # the loss runs through the end of the fixed cycle: once the kept frames are read the library has no more data
+        # (the stand-in's answer; the real camera's is not measured), and the read says so, with the count
+        camera, fake, cam = lost(20)
+        @test cam.dropped == 8 && !cam.acquiring && cam.armed
+        n = length(calls(fake))
+        err = try getdata(camera) catch e e end
+        @test err isa ErrorException &&
+              occursin("the camera ended its cycle after 12 of the sequence's 20 frames had come", err.msg) &&
+              occursin("not read or not transferred fast enough", err.msg) && occursin("AT_ERR_NODATA", err.msg)
+        @test since(fake, n)[end-2:end] ==
+              [(:AT_Command, "AcquisitionStop"), (:AT_GetBool, "CameraAcquiring"), (:AT_Flush, "")]
+        @test camera.phase === :idle && !cam.armed && violations(fake) == String[]
+        # so does getlastframe, once the cycle has ended: it reads one ring's worth, then meets the end with frames to come
+        camera, fake, cam = lost(20)
+        @test getlastframe(camera) == stamped(7, 1, 1, 40, 60)
+        err = try getlastframe(camera) catch e e end
+        @test err isa ErrorException &&
+              occursin("the camera ended its cycle after 12 of the sequence's 20 frames had come", err.msg)
+        @test camera.phase === :idle && !camera.is_running && !cam.armed && violations(fake) == String[]
+        # a single frame that misses its deadline says only that
+        camera, fake = opened(frame_timeout_s = 0.05)
+        fake.cameras[1].never_deliver = true
+        err = try capture(camera) catch e e end
+        @test err isa ErrorException && endswith(err.msg, "no frame within 0.05 s")
+    end
+
     @testset "An overflow of the camera's memory stops the acquisition and says how many frames were read" begin
-        # The ring is 8 and the camera's memory 4 frames: the 13th frame exposed with no buffer queued overflows it.
-        # What an overflow leaves behind is not known for a real Zyla, so both are run: CameraAcquiring true and the
-        # stop accepted, or CameraAcquiring false and the stop answering 5 (which then counts as stopped).
+        # The ring is 8 and the camera's memory 4 frames: the 13th frame exposed with no buffer queued overflows it, on
+        # a camera that reports it, as the manual and the header describe (a USB 3 Zyla does not: the testset above).
+        # What a reported overflow leaves behind is not known, so both are run: CameraAcquiring true and the stop
+        # accepted, or CameraAcquiring false and the stop answering 5 (which then counts as stopped).
         function overflowed(armed; polls = 10^9)
             camera, fake = streaming(frames = 20, rate = 10.0, polls = polls)
             cam = fake.cameras[1]
             cam.memory_frames = 4
+            cam.overflow_silent = false
             cam.overflow_leaves_armed = armed
             sequence(camera)
             deliver!(cam, 13)
