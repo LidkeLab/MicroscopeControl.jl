@@ -22,6 +22,12 @@
 # reports when it is full, answer text included (`dropped_text` counts those). A link that does not drain the queue
 # before it sends, or that pauses after reading an idle report, therefore loses answer text, as it would on Linux.
 #
+# The controller sends text at the serial line's rate, about one byte per input report, so the default is `chunk = 1`
+# (a model of 30 bytes per report is 30 times faster than the controller and hides what the link does about slow text;
+# larger `chunk`s are for tests about reports that carry several bytes). Closing a node does not stop its controller:
+# it goes on sending its answer reports (`answer`), one per slot, into nothing; a node opened again finds only the
+# reports whose slot has not yet come, and the kernel's input queue starts empty.
+#
 # A model can also be silent, answer in reports of chosen size with idle reports between, end lines with CR or CR LF,
 # answer a command with `E,n` (`errors`), with a fixed text (`replies`) or with fixed reports (`raw_reports`), refuse to
 # be opened (`open_errno`), read back a feature report that differs (`readback`), turn the idle stream off
@@ -29,6 +35,10 @@
 # leaves text waiting, as a late answer would. `pauses` counts the link's pauses and `pauses_after_idle` those that
 # directly followed a read of an idle report. A budget of reads and of pauses (`MAX_READS`, `MAX_PAUSES`) makes a link
 # that never gives up fail with `BudgetExceeded` instead of hanging the suite; no correct exchange comes near it.
+# `stall_read!` and `stall_write!` make the link's thread lose fake time inside its next read (before the report is
+# taken from the wire) or write (after the report is accepted), and `stall_empty_read!` after its next read that finds
+# nothing, as a garbage collection or another task that does not yield would, so the wire runs on while the link is
+# away. `close_yields` makes closing a node yield to other tasks before it frees the node.
 #
 # A model made with `proscan_stage_node` or `nanoscanz_stage_node` also holds a controller state (`ProScanCtl`,
 # `NanoScanZCtl`) that answers the command sets the stage drivers use and keeps their state: positions, a move in
@@ -42,8 +52,9 @@
 # `violations` the things a correct driver never does: an output report before the feature report was written, a
 # feature report other than 9600 baud 8N1, a malformed output report (wrong length, report number, line control,
 # count, unterminated text or non-zero padding), a call on a node that is not open, a read or write by a handle that
-# does not hold the node's lock, and any `SERIAL`. Every test asserts `violations(fake)` is empty. The texts carry no dates, USB ports or serial numbers
-# of any real controller.
+# does not hold the node's lock, a command written while text waits unread in the node's input queue (the link's settle
+# before a send must have read it), and any `SERIAL`. Every test asserts `violations(fake)` is empty, except one that
+# writes into waiting text on purpose. The texts carry no dates, USB ports or serial numbers of any real controller.
 module PriorFake
 
 using MicroscopeControl
@@ -51,7 +62,8 @@ using MicroscopeControl
 const PS = MicroscopeControl.HardwareImplementations.PriorScientific
 
 export FakeHidraw, FakeNode, Model, proscan_node, nanoscanz_node, silent_node, violations, commands, reports,
-       open_paths, push_input!, advance!, fake_time, lock_externally!, drain!, BudgetExceeded, SLOT_NS, QUEUE_CAP,
+       open_paths, push_input!, advance!, fake_time, lock_externally!, drain!, stall_read!, stall_write!,
+       stall_empty_read!, BudgetExceeded, SLOT_NS, QUEUE_CAP,
        ProScanCtl, NanoScanZCtl, proscan_stage_node, nanoscanz_stage_node, LIMIT_XP, LIMIT_XM, LIMIT_YP, LIMIT_YM
 
 const PROSCAN_INFO = [
@@ -86,7 +98,7 @@ const FEATURE_OK = UInt8[0x00, 0x80, 0x25, 0x00, 0x00, 0x03]
 mutable struct Model
     kind::Symbol                                  # :proscan or :nanoscanz
     silent::Bool                                  # never answers
-    chunk::Int                                    # text bytes per answer report (1 to 30)
+    chunk::Int                                    # text bytes per answer report (1 to 30); 1 is the controller's rate
     idle_between::Int                             # idle reports queued between answer reports
     eol::String                                   # what ends a line: "\r" or "\r\n"
     status::UInt8                                 # the status byte of every report it sends
@@ -99,14 +111,16 @@ mutable struct Model
     latency_ns::Int                               # from the command written to the first answer report
     idle_stream::Bool                             # idle reports every slot once configured
     close_errno::Int                              # nonzero: closing the node (which still closes) fails with this
+    close_yields::Int                             # times closing the node yields to other tasks before it frees it
     ctl::Any                                      # `nothing`, a `ProScanCtl` or a `NanoScanZCtl`: a stateful controller
 end
 
-Model(kind::Symbol; silent = false, chunk = PS.MAX_TEXT, idle_between = 0, eol = "\r", status = 0xf0,
+Model(kind::Symbol; silent = false, chunk = 1, idle_between = 0, eol = "\r", status = 0xf0,
       errors = Dict{String,Int}(), replies = Dict{String,String}(), raw_reports = nothing, readback = nothing,
-      idle_backlog = 0, open_errno = 0, latency_ns = SLOT_NS, idle_stream = true, close_errno = 0, ctl = nothing) =
+      idle_backlog = 0, open_errno = 0, latency_ns = SLOT_NS, idle_stream = true, close_errno = 0, close_yields = 0,
+      ctl = nothing) =
     Model(kind, silent, chunk, idle_between, eol, UInt8(status), errors, replies, raw_reports, readback,
-          idle_backlog, open_errno, latency_ns, idle_stream, close_errno, ctl)
+          idle_backlog, open_errno, latency_ns, idle_stream, close_errno, close_yields, ctl)
 
 mutable struct FakeNode
     path::String
@@ -210,10 +224,17 @@ mutable struct FakeHidraw <: PS.HidSys
     last_read::Symbol                             # :none, :nothing, :idle or :text
     reads::Int
     last_write_end::Int                           # fake time the last output report finished writing
+    read_stall::Int                               # ns the next read loses, once `read_stall_after` texts were read
+    read_stall_after::Int
+    read_stall_writes::Int                        # ... and the number of commands written has reached this
+    texts_read::Int                               # text reports read since `stall_read!`
+    write_stall::Int                              # ns the next write loses
+    empty_read_stall::Int                         # ns lost after the next read that finds nothing
 end
 
 FakeHidraw(nodes::Vector{FakeNode}) =
-    FakeHidraw(nodes, Dict{Int,FakeNode}(), 100, Tuple{String,String}[], LogEntry[], String[], 0, 0, 0, 0, :none, 0, 0)
+    FakeHidraw(nodes, Dict{Int,FakeNode}(), 100, Tuple{String,String}[], LogEntry[], String[], 0, 0, 0, 0, :none, 0, 0,
+               0, 0, 0, 0, 0, 0)
 FakeHidraw(nodes::FakeNode...) = FakeHidraw(collect(nodes))
 
 violations(f::FakeHidraw) = copy(f.violations)
@@ -222,7 +243,10 @@ reports(f::FakeHidraw) = copy(f.log)
 open_paths(f::FakeHidraw) = sort!([n.path for n in f.nodes if !isempty(n.handles)])
 
 "Make the node at `path` look locked by another process."
-lock_externally!(f::FakeHidraw, path::AbstractString) = (only(n for n in f.nodes if n.path == path).external_lock = true; nothing)
+function lock_externally!(f::FakeHidraw, path::AbstractString)
+    only(n for n in f.nodes if n.path == path).external_lock = true
+    return nothing
+end
 
 "Read `handle` until it has nothing, at most `budget` reads; returns how many reports came."
 function drain!(f::FakeHidraw, handle; budget = 1000)
@@ -233,6 +257,31 @@ function drain!(f::FakeHidraw, handle; budget = 1000)
     end
     return n
 end
+
+"""
+    stall_read!(fake, ns; after_text = 0, after_write = false)
+
+The link's thread loses `ns` of fake time inside its next `hid_read`, before the report is taken from the wire, once
+`after_text` text reports have been read since this call and, with `after_write`, a command has been written since it.
+"""
+function stall_read!(f::FakeHidraw, ns::Integer; after_text::Integer = 0, after_write::Bool = false)
+    f.read_stall = ns
+    f.read_stall_after = after_text
+    f.read_stall_writes = length(f.commands) + (after_write ? 1 : 0)
+    f.texts_read = 0
+    return nothing
+end
+
+"The link's thread loses `ns` of fake time inside its next `hid_write`, after the report is accepted."
+stall_write!(f::FakeHidraw, ns::Integer) = (f.write_stall = ns; nothing)
+
+"""
+    stall_empty_read!(fake, ns)
+
+The link's thread loses `ns` of fake time right after its next `hid_read` that found nothing, before the read returns:
+the clock is read only after the pause, though the queue was looked at before it.
+"""
+stall_empty_read!(f::FakeHidraw, ns::Integer) = (f.empty_read_stall = ns; nothing)
 
 "Let `ns` nanoseconds of fake time pass."
 advance!(f::FakeHidraw, ns::Integer) = (f.time += ns; nothing)
@@ -464,6 +513,22 @@ function push_input!(f::FakeHidraw, path::AbstractString, text::AbstractString; 
 end
 
 # --- the seam ----------------------------------------------------------------------------------------------------
+# The controller kept sending while no one held the node: the answer reports whose slot has passed went nowhere.
+function sent_while_closed!(f::FakeHidraw, node::FakeNode)
+    node.epoch < 0 && return nothing
+    while true
+        ts = node.epoch + (node.slots + 1) * SLOT_NS
+        ts > f.time && break
+        if isempty(node.answer)
+            node.model.idle_stream || break
+        elseif ts >= node.answer[1][1]
+            popfirst!(node.answer)
+        end
+        node.slots += 1
+    end
+    return nothing
+end
+
 PS.hid_nodes(f::FakeHidraw) = [PS.HidNode(n.path, n.usb_port) for n in f.nodes]
 
 # The node a handle is open on. Reads, writes and feature reports need the lock (`need_lock`): another process holding
@@ -487,12 +552,12 @@ function PS.hid_open(f::FakeHidraw, path::AbstractString)
     node.model.open_errno == 0 || throw(SystemError("open $path", node.model.open_errno))
     handle = f.next_handle += 1
     if isempty(node.handles)                      # the first open starts a session; a second sees the same wire
+        sent_while_closed!(f, node)
         node.configured = false
         node.feature = UInt8[]
         node.queue = [input_report(node.model.status, UInt8[]) for _ in 1:min(node.model.idle_backlog, QUEUE_CAP)]
         node.epoch = -1
-        node.slots = 0
-        node.answer = Tuple{Int,Vector{UInt8}}[]
+        node.slots = 0                                # `node.answer` stays: the controller is still sending it
     end
     push!(node.handles, handle)
     f.sessions[handle] = node
@@ -551,6 +616,8 @@ function PS.hid_write(f::FakeHidraw, handle, report::Vector{UInt8})
         push!(f.violations, "output report written to $(node.path) before the feature report")
         throw(SystemError("write to hidraw", Libc.ETIMEDOUT))
     end
+    any(r -> r[2] != 0, node.queue) &&
+        push!(f.violations, "command written to $(node.path) while text waits unread in its input queue")
     tick!(f, node)
     command, problem = decode_output(report)
     if command === nothing
@@ -568,6 +635,8 @@ function PS.hid_write(f::FakeHidraw, handle, report::Vector{UInt8})
         ready = f.time + m.latency_ns
         append!(node.answer, [(ready, r) for r in sent])   # queued behind an answer still being sent
     end
+    f.time += f.write_stall                       # the thread was away after the report was accepted
+    f.write_stall = 0
     f.time += WRITE_COST_NS                       # the write takes time, and the node keeps sending meanwhile
     tick!(f, node)
     f.last_write_end = f.time
@@ -577,14 +646,21 @@ end
 function PS.hid_read(f::FakeHidraw, handle)
     node = session(f, handle, "read")
     (f.reads += 1) > MAX_READS && throw(BudgetExceeded("the link read more than $MAX_READS reports"))
+    if f.read_stall > 0 && f.texts_read >= f.read_stall_after && length(f.commands) >= f.read_stall_writes
+        f.time += f.read_stall                    # the thread was away; the wire ran on
+        f.read_stall = 0
+    end
     tick!(f, node)
     f.time += READ_COST_NS
     if isempty(node.queue)
         f.last_read = :nothing
+        f.time += f.empty_read_stall              # the thread was away after it looked
+        f.empty_read_stall = 0
         return nothing
     end
     report = popfirst!(node.queue)
     f.last_read = report[2] == 0 ? :idle : :text
+    report[2] == 0 || (f.texts_read += 1)
     record!(f, :input, node, report)
     return report
 end
@@ -604,7 +680,11 @@ function PS.hid_close(f::FakeHidraw, handle)
         push!(f.violations, "close of a node that is not open (handle $handle)")
         throw(SystemError("close hidraw", Libc.EBADF))
     end
-    node = pop!(f.sessions, handle)
+    node = f.sessions[handle]
+    for _ in 1:node.model.close_yields
+        yield()                                   # another task may run while the node is still held
+    end
+    pop!(f.sessions, handle)
     filter!(!=(handle), node.handles)
     node.lock_owner == handle && (node.lock_owner = 0)
     node.model.close_errno == 0 || throw(SystemError("close hidraw", node.model.close_errno))   # the node is closed

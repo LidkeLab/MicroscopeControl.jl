@@ -81,7 +81,12 @@ Helpers the interface and the drivers define but do not export, including each d
 below, `PriorScientific`, holds the link to Prior Scientific's ProScan II and NanoScanZ controllers over USB (the
 framing of text into HID reports, the exchange `ask`, the search that finds each controller, and the seam a test
 replaces the operating system through), `wait_idle`, which waits for a move and checks where it ended, and the two
-stage types' helpers; only the two stage types are exported.
+stage types' helpers; only the two stage types are exported. Before each command the link settles the wire: it reads what
+is waiting until a read finds nothing that started at least 5 ms after the last text (a minimum: about 5 to 8 ms on an
+exchange that follows another at once), and waits for a quiet controller after an exchange that did not end cleanly. An
+answer still incomplete after 63 reads with no empty read between is an overflow: Linux's input queue holds 63 reports
+and drops new ones while it is full, so the queue may have been full (a reader away less than about 60 ms in the middle
+of an answer loses nothing and is not an error). See `ask`, `link_settle!` and `QUEUE_REPORTS` below.
 
 ```@autodocs
 Modules = [HardwareInterfaces.StageInterface, HardwareImplementations.SimulatedStage,

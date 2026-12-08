@@ -299,10 +299,13 @@ allowed(c) = c in ALLOWED || startswith(c, "V,")
         fake = FakeHidraw(nanoscanz_stage_node("/dev/hidraw0"))
         link = PS.HidLink(; sys = fake)
         PS.open!(link, :nanoscanz)
-        for c in ("PZ,5", "Z", "PIEZORANGE,50", "BAUD,9600", "M", "VALUEDIS")
+        for c in ("PZ,5", "Z", "PIEZORANGE,50", "BAUD,9600", "M")
             caught(() -> PS.ask(link, c))
         end
-        @test length(violations(fake)) == 6
+        @test length(violations(fake)) == 5
+        # the link itself refuses VALUEDIS before it sends anything, so the fake never sees it
+        @test_throws ArgumentError PS.ask(link, "VALUEDIS")
+        @test length(violations(fake)) == 5 && !("VALUEDIS" in last.(commands(fake)))
         fake2 = FakeHidraw(nanoscanz_stage_node("/dev/hidraw0"))
         link2 = PS.HidLink(; sys = fake2)
         PS.open!(link2, :nanoscanz)
