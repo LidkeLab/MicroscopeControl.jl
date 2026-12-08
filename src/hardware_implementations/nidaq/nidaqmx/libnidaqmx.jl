@@ -15,7 +15,9 @@ end
 
 # C's default argument promotions for arguments passed through `...` (the variadic wrappers below): an integer
 # narrower than `int` goes as a 32-bit integer, a float as a double, a Julia Bool as a 32-bit 0 or 1 (NI's `bool32`),
-# and a String as a NUL-terminated C string that `ccall` keeps alive for the call.
+# and a String as a NUL-terminated C string that `ccall` keeps alive for the call. A `Ref` or an `Array` goes as a
+# pointer to its contents, which `ccall` keeps alive for the call: declared as its own Julia type, `ccall` would pass a
+# pointer to the Julia object instead (an array's header, not its data).
 to_c_type(::Type{Bool}) = UInt32
 to_c_type(::Type{Int8}) = Int32
 to_c_type(::Type{Int16}) = Int32
@@ -23,6 +25,8 @@ to_c_type(::Type{UInt8}) = UInt32
 to_c_type(::Type{UInt16}) = UInt32
 to_c_type(::Type{Float32}) = Float64
 to_c_type(::Type{String}) = Cstring
+to_c_type(::Type{<:Ref{T}}) where {T} = Ptr{T}
+to_c_type(::Type{<:Array{T}}) where {T} = Ptr{T}
 
 
 const int8 = Int8

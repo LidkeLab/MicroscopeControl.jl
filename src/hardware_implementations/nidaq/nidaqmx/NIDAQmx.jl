@@ -15,7 +15,9 @@ endorsed by National Instruments.
   `NIDAQmx.DAQmxCreateTask`. Each returns NI's `int32` status unchanged; pass it to [`check_error`](@ref).
   Arguments are untyped: pass a `String` for a `const char[]`, a `Vector` for an array, a `Ref` for an
   out-parameter, and `ccall` keeps it alive for the call. The 41 variadic functions (`DAQmxGetTaskAttribute`,
-  `DAQmxSetChanAttribute`, ...) pass their trailing arguments with C's default promotions.
+  `DAQmxSetChanAttribute`, ...) pass their trailing arguments with C's default promotions, and a `Ref` or `Vector`
+  among them as a pointer to its contents; pass each value as the C type NI documents for it (`Int32(x)` for an
+  `int32`, `UInt64(x)` for a `uInt64`).
 - **The Julia layer**, exported: task types ([`DAQTask`](@ref) and the aliases `AITask`, `AOTask`, `DITask`,
   `DOTask`, `CITask`, `COTask`), channel creation, timing and triggers, reads and writes, device queries, a small
   property table, and errors as [`DAQmxError`](@ref) with NI's code and extended message.
@@ -39,8 +41,9 @@ triggers; start, stop, wait and done; scalar reads (analog, digital, counter) an
 reads (analog `Float64` in both fill modes and `Int16`, digital `UInt32`, counter `UInt32` and `Float64`), finite and
 continuous, and with `samples_per_channel = -1`; array writes (analog in both layouts, digital `UInt8` and `UInt32`);
 available and generated sample counts; device names, channel and line lists, voltage ranges; errors with NI's
-extended message or its short description, and warnings. A child process checks that loading makes no NI call and
-that a function the library lacks fails only when called.
+extended message or its short description, and warnings. A child process, with a stub library under NI's name,
+checks that loading makes no NI call, that a function the library lacks fails only when called, and that a variadic
+wrapper passes its trailing arguments as C reads them.
 
 **Untested:** the other analog channel kinds (current, RTD, resistance, accelerometer, function generator), the other
 counter channels (frequency, two-edge separation, encoders, pulses by ticks), analog and reference triggers, change
