@@ -212,7 +212,8 @@ end
     AITask(channel; kwargs...) -> AITask
 
 A new analog input task with one voltage channel; `kwargs` go to [`add_ai_voltage!`](@ref). If the channel is
-refused, the task is cleared before the error is rethrown.
+refused, the task is cleared before the error is rethrown; if the clear is refused too, a [`TaskNotCleared`](@ref)
+carries the task and both errors.
 """
 AITask(channel::AbstractString; kwargs...) = _with_channel(AITask(), t -> add_ai_voltage!(t, channel; kwargs...))
 
@@ -220,21 +221,7 @@ AITask(channel::AbstractString; kwargs...) = _with_channel(AITask(), t -> add_ai
     AOTask(channel; kwargs...) -> AOTask
 
 A new analog output task with one voltage channel; `kwargs` go to [`add_ao_voltage!`](@ref). If the channel is
-refused, the task is cleared before the error is rethrown.
+refused, the task is cleared before the error is rethrown; if the clear is refused too, a [`TaskNotCleared`](@ref)
+carries the task and both errors.
 """
 AOTask(channel::AbstractString; kwargs...) = _with_channel(AOTask(), t -> add_ao_voltage!(t, channel; kwargs...))
-
-# Add a channel to a new task; on failure clear the task, then rethrow the channel's error. A clear that also fails
-# leaves the handle for the finalizer and does not replace the first error.
-function _with_channel(task::DAQTask, add!)
-    try
-        add!(task)
-    catch
-        try
-            clear!(task)
-        catch
-        end
-        rethrow()
-    end
-    return task
-end

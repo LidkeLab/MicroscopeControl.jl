@@ -263,7 +263,8 @@ end
 
 A new counter input task with one channel: `method` is `:count_edges`, `:freq`, `:period`, `:pulse_width`,
 `:two_edge_sep`, `:ang_encoder` or `:lin_encoder`, and `kwargs` go to its `add_ci_...!` function. If the channel is
-refused, the task is cleared before the error is rethrown.
+refused, the task is cleared before the error is rethrown; if the clear is refused too, a [`TaskNotCleared`](@ref)
+carries the task.
 """
 function CITask(counter::AbstractString; method::Symbol = :count_edges, kwargs...)
     add! = _method(_CI_METHODS, method)
@@ -275,7 +276,7 @@ end
 
 A new counter output task with one channel: `method` is `:pulse_freq`, `:pulse_time` or `:pulse_ticks`, and
 `kwargs` go to its `add_co_...!` function. If the channel is refused, the task is cleared before the error is
-rethrown.
+rethrown; if the clear is refused too, a [`TaskNotCleared`](@ref) carries the task.
 """
 function COTask(counter::AbstractString; method::Symbol = :pulse_freq, kwargs...)
     add! = _method(_CO_METHODS, method)

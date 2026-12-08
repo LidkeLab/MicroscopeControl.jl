@@ -1856,10 +1856,10 @@ lab_summary("Core") do
             ["Dev1/port0/line0", "Dev1/port0/line1"], 1.0)
 
         # A name that is neither a line nor a port is REFUSED, not assumed to
-        # be a port. `channel_names` returns VIRTUAL names, which DAQmx lets
-        # you assign independently of the physical line, so a renamed line task
-        # would otherwise fall through to port semantics and reproduce the
-        # original defect exactly.
+        # be a port. `setvoltage` passes the physical channels NI names for
+        # the task, so a line given a name of its own arrives as its line (see
+        # nidaq_driver.jl); anything else falling through to port semantics
+        # would reproduce the original defect exactly.
         @test_throws ErrorException DAQ.do_port_word(["shutter"], 1.0)
         @test_throws ErrorException DAQ.do_port_word(["Dev1/myLine"], 1.0)
         # A line RANGE needs a grouping policy this driver does not have.

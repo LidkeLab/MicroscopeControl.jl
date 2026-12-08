@@ -137,16 +137,53 @@ task_calls(t) = [(c.name, c.args[2:end]) for c in FK.for_task(t.handle)]
         @test task_calls(t)[end] == (:DAQmxWriteDigitalScalarU32, Any[UInt32(1), 10.0, UInt32(2), C_NULL])
         setvoltage(daq, t, 0.0)
         @test task_calls(t)[end][2][3] === UInt32(0)
-        # Array writes pass the values through as UInt8 samples.
-        r = setvoltage(daq, t, [0.0, 1.0])
-        @test length(r) == 1
-        @test task_calls(t)[end][1] === :DAQmxWriteDigitalU8 && task_calls(t)[end][2][5] == UInt8[0, 1]
+        # An array of levels: each in the line's bit, as UInt32 words (DAQmx.jl's driver wrote 0 and 1 as bytes, which
+        # drove line 0, and a byte has no bit for line 8 and up).
+        r = setvoltage(daq, t, [0.0, 1.0, 1.0])
+        @test r == 3 && length(r) == 1
+        @test task_calls(t)[end][1] === :DAQmxWriteDigitalU32 && task_calls(t)[end][2][5] == UInt32[0, 2, 2]
+        @test_throws ErrorException setvoltage(daq, t, [0.0, 2.0])
         deletetask(daq, t)
-        # A port-wide task: the value is the port word.
+        t = createtask(daq, "DO", "Dev1/port1/line12")
+        setvoltage(daq, t, [1.0, 0.0])
+        @test task_calls(t)[end][2][5] == UInt32[1 << 12, 0]
+        deletetask(daq, t)
+        # A port-wide task: one channel for all the port's lines (NI makes a channel per line otherwise), and the value
+        # is the port word, scalar or array.
         p = createtask(daq, "DO", "Dev1/port0")
+        @test task_calls(p)[1] == (:DAQmxCreateDOChan, Any["Dev1/port0", "", Int32(N.DAQmx_Val_ChanForAllLines)])
         setvoltage(daq, p, 9.0)
         @test task_calls(p)[end][2][3] === UInt32(9)
+        setvoltage(daq, p, [9.0, 255.0])
+        @test task_calls(p)[end][1] === :DAQmxWriteDigitalU32 && task_calls(p)[end][2][5] == UInt32[9, 255]
+        @test addchannel!(daq, p, "DO", "Dev1/port2") === nothing
+        @test task_calls(p)[end] == (:DAQmxCreateDOChan, Any["Dev1/port2", "", Int32(N.DAQmx_Val_ChanForAllLines)])
+        # Two channels, a matrix: each column to its own channel's word.
+        setvoltage(daq, p, [1.0 2.0; 3.0 4.0])
+        @test task_calls(p)[end][2][[1, 4, 5]] ==
+              Any[Int32(2), Int32(N.DAQmx_Val_GroupByChannel), vec(UInt32[1 2; 3 4])]   # each channel's samples together
+        @test_throws ErrorException setvoltage(daq, p, 1.0)
         deletetask(daq, p)
+        l = createtask(daq, "DO", "Dev1/port0/line1")
+        addchannel!(daq, l, "DO", "Dev1/port0/line3")
+        @test task_calls(l)[end][2][3] == Int32(N.DAQmx_Val_ChanPerLine)
+        setvoltage(daq, l, [1.0 0.0; 0.0 1.0])
+        @test task_calls(l)[end][2][5] == vec(UInt32[2 0; 0 8])
+        @test_throws ArgumentError setvoltage(daq, l, [1.0 0.0 1.0])
+        deletetask(daq, l)
+        # A line with a name of its own: its physical line, from NI, decides the bit.
+        n = N.DOTask("Dev1/port0/line5"; name = "shutter")
+        @test N.channel_names(n) == ["shutter"] && N.physical_channel_names(n) == ["Dev1/port0/line5"]
+        setvoltage(daq, n, 1.0)
+        @test task_calls(n)[end][2][3] === UInt32(1 << 5)
+        setvoltage(daq, n, [1.0, 0.0])
+        @test task_calls(n)[end][2][5] == UInt32[1 << 5, 0]
+        deletetask(daq, n)
+        # A line range in one channel: refused, not guessed.
+        r = N.DOTask("Dev1/port0/line0:3"; line_grouping = N.ChannelForAllLines)
+        @test_throws ErrorException setvoltage(daq, r, 1.0)
+        deletetask(daq, r)
+        @test isempty(FK.live)
     end
 
     @testset "digital input: a line's level from the port word" begin
@@ -160,15 +197,81 @@ task_calls(t) = [(c.name, c.args[2:end]) for c in FK.for_task(t.handle)]
         @test readvoltage(daq, t) === 0.0
         @test first.(task_calls(t))[2:4] == [:DAQmxStartTask, :DAQmxReadDigitalScalarU32, :DAQmxStopTask]
         deletetask(daq, t)
-        # A port-wide task: the word as read.
+        # A port-wide task: one channel for all the port's lines, and the word as read.
         p = createtask(daq, "DI", "Dev1/port1")
+        @test task_calls(p)[1] == (:DAQmxCreateDIChan, Any["Dev1/port1", "", Int32(N.DAQmx_Val_ChanForAllLines)])
         FK.scalar[:di] = UInt32(10)
         @test readvoltage(daq, p) === 10.0
+        @test addchannel!(daq, p, "DI", "Dev1/port2") === nothing
+        @test task_calls(p)[end] == (:DAQmxCreateDIChan, Any["Dev1/port2", "", Int32(N.DAQmx_Val_ChanForAllLines)])
         deletetask(daq, p)
+        # A line with a name of its own: the level of its physical line.
+        n = N.DITask("Dev1/port1/line2"; name = "sensor")
+        FK.scalar[:di] = UInt32(4)
+        @test readvoltage(daq, n) === 1.0
+        deletetask(daq, n)
         @test DAQ.di_level(["Dev1/port0/line0"], 1) === 1.0
         @test DAQ.di_level(["Dev1/port0/line7"], 0x80) === 1.0
         @test DAQ.di_level(["Dev1/port0/line7"], 0x7f) === 0.0
-        @test DAQ.di_level(["sensor"], 4) === 4.0
+        @test DAQ.di_level(["Dev1/port0/line0:3"], 4) === 4.0
+    end
+
+    @testset "a failed read stops the task; a refused channel leaves no task" begin
+        FK.reset!()
+        for (kind, channel, read) in (("AI", "Dev1/ai0", :DAQmxReadAnalogScalarF64),
+                                      ("DI", "Dev1/port1/line0", :DAQmxReadDigitalScalarU32))
+            t = createtask(daq, kind, channel)
+            FK.fail_once[read] = -200284
+            err = try readvoltage(daq, t); nothing catch e; e end
+            @test err isa N.DAQmxError && err.code == -200284
+            @test first.(task_calls(t))[end-2:end] == [:DAQmxStartTask, read, :DAQmxStopTask]
+            @test isempty(FK.started)
+            # The stop refused too: the read's error, not the stop's.
+            FK.fail_once[read] = -200284
+            FK.fail_once[:DAQmxStopTask] = -200088
+            err = try readvoltage(daq, t); nothing catch e; e end
+            @test err isa N.DAQmxError && err.code == -200284
+            deletetask(daq, t)
+        end
+        # Every createtask path: the channel refused, the task cleared; the clear refused too, the task handed back.
+        FK.ranges[(:DAQmxGetDevAIVoltageRngs, "Dev1")] = [-10.0, 10.0]
+        for (kind, channel, create, kw) in (("AI", "Dev1/ai0", :DAQmxCreateAIVoltageChan, (;)),
+                                            ("AI", "Dev2/ai0", :DAQmxCreateAIVoltageChan, (;)),
+                                            ("AI", "Dev1/ai0", :DAQmxCreateAIVoltageChan, (min_val = -1, max_val = 1)),
+                                            ("AO", "Dev2/ao0", :DAQmxCreateAOVoltageChan, (;)),
+                                            ("DI", "Dev1/port1/line0", :DAQmxCreateDIChan, (;)),
+                                            ("DI", "Dev1/port1", :DAQmxCreateDIChan, (;)),
+                                            ("DO", "Dev1/port0/line0", :DAQmxCreateDOChan, (;)),
+                                            ("DO", "Dev1/port0", :DAQmxCreateDOChan, (;)))
+            FK.fail_once[create] = -200170
+            err = try createtask(daq, kind, channel; kw...); nothing catch e; e end
+            @test err isa N.DAQmxError && err.code == -200170
+            @test FK.names_called()[end] === :DAQmxClearTask && isempty(FK.live)
+            FK.fail_once[create] = -200170
+            FK.fail_once[:DAQmxClearTask] = -200088
+            err = try createtask(daq, kind, channel; kw...); nothing catch e; e end
+            @test err isa MicroscopeControl.DAQInterface.UnreleasedTask
+            @test err.cause isa N.DAQmxError && err.cause.code == -200170 && err.task.handle in FK.live
+            deletetask(daq, err.task)
+            @test isempty(FK.live)
+        end
+        # The layer's convenience constructors: the clear refused too, the task and both errors in a TaskNotCleared.
+        for (make, create) in ((() -> N.AITask("Dev1/ai0"), :DAQmxCreateAIVoltageChan),
+                               (() -> N.AOTask("Dev1/ao0"), :DAQmxCreateAOVoltageChan),
+                               (() -> N.DITask("Dev1/port1/line0"), :DAQmxCreateDIChan),
+                               (() -> N.DOTask("Dev1/port0/line0"), :DAQmxCreateDOChan),
+                               (() -> N.CITask("Dev1/ctr0"), :DAQmxCreateCICountEdgesChan),
+                               (() -> N.COTask("Dev1/ctr1"), :DAQmxCreateCOPulseChanFreq))
+            FK.fail_once[create] = -200170
+            FK.fail_once[:DAQmxClearTask] = -200088
+            err = try make(); nothing catch e; e end
+            @test err isa N.TaskNotCleared
+            @test err.cause isa N.DAQmxError && err.cause.code == -200170
+            @test err.clear_error isa N.DAQmxError && err.clear_error.code == -200088
+            @test err.task.handle in FK.live && occursin("still allocated", sprint(showerror, err))
+            N.clear!(err.task)
+        end
+        @test isempty(FK.live)
     end
 
     @testset "what an instrument's start-up and scripts call" begin

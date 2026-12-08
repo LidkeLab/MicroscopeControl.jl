@@ -93,6 +93,41 @@ The task's name as NI-DAQmx holds it.
 """
 task_name(task::DAQTask) = _get_string((buf, n) -> DAQmxGetTaskName(task, buf, n))
 
+"""
+    TaskNotCleared <: Exception
+
+Thrown by a convenience constructor (`AITask(channel)`, `DOTask(lines)`, `CITask(counter)`, ...) when NI refused the
+channel and then refused to clear the task made for it. `task` is still allocated in NI-DAQmx: clear it later with
+[`clear!`](@ref) (its finalizer also tries). `cause` is the channel's error, `clear_error` the clear's.
+"""
+struct TaskNotCleared <: Exception
+    task::DAQTask
+    cause::Any
+    clear_error::Any
+end
+
+function Base.showerror(io::IO, e::TaskNotCleared)
+    print(io, "TaskNotCleared: the channel was refused (", sprint(showerror, e.cause),
+          "), and the task made for it could not be cleared (", sprint(showerror, e.clear_error),
+          "); the task is still allocated and is in the error's `task` field")
+end
+
+# Add a channel to a new task; on failure clear the task, then rethrow the channel's error. A clear that fails too
+# throws TaskNotCleared with the task, so the caller can clear it later.
+function _with_channel(task::DAQTask, add!)
+    try
+        add!(task)
+    catch e
+        try
+            clear!(task)
+        catch clear_error
+            throw(TaskNotCleared(task, e, clear_error))
+        end
+        rethrow()
+    end
+    return task
+end
+
 _split_list(s::AbstractString) = String[strip(x) for x in split(s, ",") if !isempty(strip(x))]
 
 """
@@ -102,6 +137,15 @@ The task's virtual channel names: each the name assigned when the channel was ma
 was.
 """
 channel_names(task::DAQTask) = _split_list(_get_string((buf, n) -> DAQmxGetTaskChannels(task, buf, n)))
+
+"""
+    physical_channel_names(task::DAQTask) -> Vector{String}
+
+The physical channel behind each of the task's virtual channels, in the order of [`channel_names`](@ref)
+(`DAQmxGetPhysicalChanName`): `"Dev1/port0/line1"` for a line channel named `"shutter"`.
+"""
+physical_channel_names(task::DAQTask) =
+    [_get_string((buf, n) -> DAQmxGetPhysicalChanName(task, String(ch), buf, n)) for ch in channel_names(task)]
 
 """
     device_names(task::DAQTask) -> Vector{String}

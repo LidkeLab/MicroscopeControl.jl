@@ -405,12 +405,23 @@ source, not observed. Hardware checks are owed at each instrument's repin.
   - Writes take samples x channels in either layout. A vector written to a multi-channel task is refused instead of
     letting NI read past its end.
   - `add_ai_thermocouple!` sends NI's values for `cjc_source = :ConstVal` and `:Chan`.
-  - The convenience constructors (`AITask(channel)`, ...) clear the task they made when NI refuses the channel.
+  - The convenience constructors (`AITask(channel)`, ...) clear the task they made when NI refuses the channel. When
+    NI refuses the clear too, they throw `TaskNotCleared`, which carries the task and both errors, instead of losing
+    the task.
 - `NIdaq`: `readvoltage` on a single-line digital input task returns the line's level, 0 or 1, as documented.
   Digital scalar reads are port format, like writes, so a high line 3 read as 8. Port-wide tasks still return the port
   word. Not yet checked on hardware.
-- `NIdaq`: `createtask` without a range clears the task it made when NI refuses the channel, as the ranged form
-  already did.
+- `NIdaq`: an array written with `setvoltage` to a single-line digital output task puts each level in that line's bit,
+  as the scalar write does, in `UInt32` words; DAQmx.jl's driver wrote 0 and 1 as bytes, which drove line 0 whatever
+  the task's line, and a byte has no bit for line 8 and up. Port-wide tasks still take port words. A matrix gives each
+  column to its channel the same way.
+- `NIdaq`: a digital task on a line given a name of its own reads and writes that line: the driver asks NI for the
+  physical channel (`physical_channel_names`) instead of refusing the name.
+- `NIdaq`: `createtask` and `addchannel!` on a whole digital port (`Dev1/port0`) make one channel for all its lines, as
+  NI requires for a port; DAQmx.jl's driver asked for a channel per line, which NI expands into several channels.
+- `NIdaq`: every `createtask` path clears the task it made when NI refuses the channel, the unranged and digital ones
+  included, and throws `DAQInterface.UnreleasedTask` with the task when NI refuses the clear too.
+- `NIdaq`: `readvoltage` stops the task when the read throws, and keeps the read's error if the stop fails too.
 - `DCAM4Camera` checks exposure and ROI read-back failures and throws before accepting failed-read zeros.
 - CSC `getlastframe` returns `nothing` on timeout; capture/sequences throw. Default timeouts follow exposure;
   explicit timeouts are kept, and refused timeout writes preserve the cache.

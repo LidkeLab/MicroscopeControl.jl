@@ -129,6 +129,8 @@ function reset!()
     empty!(calls)
     empty!(live)
     empty!(channels)
+    empty!(physical)
+    empty!(grouping)
     empty!(terminals)
     empty!(collect_during)
     empty!(fail_after)
@@ -204,8 +206,16 @@ function answer_array(values::Vector{Float64}, buf, bufsize)
     return Int32(0)
 end
 
-new_channel!(handle, physical::String, assigned::String) =
-    push!(get!(channels, handle, String[]), isempty(assigned) ? physical : assigned)
+"The physical channel string behind each virtual channel, per (task handle, virtual name)."
+const physical = Dict{Tuple{Ptr{Cvoid},String},String}()
+"The line grouping each digital channel was made with, per (task handle, virtual name)."
+const grouping = Dict{Tuple{Ptr{Cvoid},String},Int32}()
+function new_channel!(handle, phys::String, assigned::String)
+    name = isempty(assigned) ? phys : assigned
+    push!(get!(channels, handle, String[]), name)
+    physical[(handle, name)] = phys
+    return name
+end
 
 # ---- answers per wrapper (anything not here records and returns its status) ----
 
@@ -238,7 +248,13 @@ answer(::Val{:DAQmxSetReadChannelsToRead}, h, list) = (read_channels[h] = String
 answer(::Val{:DAQmxGetReadNumChans}, h, ref) = (ref[] = read_channel_count(h); nothing)
 answer(::Val{:DAQmxGetTaskChannels}, h, buf, size) = answer_string(join(get(channels, h, String[]), ", "), buf, size)
 
-for f in (:DAQmxCreateAIVoltageChan, :DAQmxCreateAOVoltageChan, :DAQmxCreateDIChan, :DAQmxCreateDOChan,
+for f in (:DAQmxCreateDIChan, :DAQmxCreateDOChan)
+    @eval answer(::Val{$(QuoteNode(f))}, h, phys, assigned, lines) =
+        (grouping[(h, new_channel!(h, phys, assigned))] = Int32(lines); nothing)
+end
+answer(::Val{:DAQmxGetPhysicalChanName}, h, channel, buf, size) =
+    haskey(physical, (h, channel)) ? answer_string(physical[(h, channel)], buf, size) : Int32(-200486)  # NI: no such channel
+for f in (:DAQmxCreateAIVoltageChan, :DAQmxCreateAOVoltageChan,
           :DAQmxCreateCICountEdgesChan, :DAQmxCreateCIPulseWidthChan, :DAQmxCreateCOPulseChanFreq,
           :DAQmxCreateCOPulseChanTime, :DAQmxCreateCOPulseChanTicks, :DAQmxCreateAIThrmcplChan,
           :DAQmxCreateCIPeriodChan)
@@ -362,7 +378,7 @@ const WRAPPED = [
     :DAQmxGetReadAvailSampPerChan, :DAQmxGetWriteTotalSampPerChanGenerated,
     :DAQmxCfgSampClkTiming, :DAQmxCfgImplicitTiming, :DAQmxCfgDigEdgeStartTrig,
     :DAQmxGetSampTimingType, :DAQmxGetSampQuantSampMode, :DAQmxGetSampQuantSampPerChan,
-    :DAQmxSetReadChannelsToRead, :DAQmxGetReadNumChans,
+    :DAQmxSetReadChannelsToRead, :DAQmxGetReadNumChans, :DAQmxGetPhysicalChanName,
     :DAQmxGetBufInputBufSize,
     :DAQmxReadAnalogScalarF64, :DAQmxReadDigitalScalarU32, :DAQmxReadCounterScalarU32,
     :DAQmxReadAnalogF64, :DAQmxReadDigitalU32, :DAQmxReadBinaryI16, :DAQmxReadCounterU32, :DAQmxReadCounterF64,

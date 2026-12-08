@@ -98,7 +98,7 @@ export CounterInputKind, CounterOutputKind
 export start!, stop!, clear!
 export wait_until_done, is_done
 export control!, num_channels
-export task_name, channel_names, device_names
+export task_name, channel_names, physical_channel_names, device_names, TaskNotCleared
 
 # Channel types
 export DAQChannel, AnalogChannel, DigitalChannel, CounterChannel
