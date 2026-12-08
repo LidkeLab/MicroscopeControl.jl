@@ -26,6 +26,8 @@ doc = makedocs(;
         edit_link="main",
         assets=String[],
         size_threshold_warn=400 * 1024,
+        # the search index grew past Documenter's default warning size (500 KiB) with the Prior stage drivers' docstrings
+        search_size_threshold_warn=700 * 1024,
         size_threshold=800 * 1024,
     ),
     pages=[

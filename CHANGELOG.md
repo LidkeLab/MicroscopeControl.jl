@@ -26,6 +26,35 @@ source, not observed. Hardware checks are owed at each instrument's repin.
 
 ### Added
 
+- **`ProScanStage` and `NanoScanZStage`**: two `Stage` drivers on the `PriorScientific` link, for Prior Scientific's
+  ProScan II x-y stage controller (an H107 stage; two axes, um) and NanoScanZ NZ100 piezo focus controller (one axis,
+  `x`, um). Constructors are pure and take keywords (`ProScanStage(; range_x, range_y, ...)`, `NanoScanZStage(;
+  range_x = nothing, ...)`); the controller is found and opened by `initialize`. The package enforces no safety: no
+  limits, no lowered speed, no refusals beyond a wrong argument.
+  - `move(stage, x, y; wait = true)` (ProScan; targets rounded to whole um, sent as `G,x,y`) and `move(stage, z; wait =
+    true)` (NanoScanZ; `V,z` to three decimals) require the controller's `R`, set `targ_*`, then wait until the moving
+    status reads zero, polling the position every 20 ms, and throw if any axis ended more than `tolerance` um from its
+    target (the message gives target, position and, for the ProScan, the `LMT` answer, so a move refused by an active
+    limit says so) or if the move had not ended after `move_timeout_s`. This is because the ProScan answers `R` when a
+    move is accepted, accepts and silently skips a move toward an active limit, and once ended a move far from its
+    target at full speed. `wait = false` returns after `R`; the unexported `PriorScientific.wait_idle(stage)` does the
+    waiting and checking later. The link's lock is held per exchange, so `stopmotion` from another task runs between
+    polls and the waiting move then throws. `[limitation]` The shared panel calls `move` without a keyword, so it does
+    not respond while a move runs.
+  - `ProScanStage.initialize` reads `DATE`, `VERSION`, `?` and `STAGE` into `info`, reads `COMP` and records the value
+    found, sends `COMP,0` (standard mode) and `ERROR,0` (numeric errors) and reads `COMP` back, reads `SMS`, `SAS` and
+    `BLSH`, and sends `SMS,<speed>` and `SAS,<acceleration>` only when the stage was given `speed` or `acceleration`
+    (1 to 100, else `ArgumentError` before anything is sent). It logs each setting it changes and `shutdown` restores
+    nothing. Never sent: `SS`, `RES`, `BAUD`, `K`, `M`, `Z`, `SIS`, `RIS`, `GR`, `P,x,y,z`, `PS,x,y`, `BLSH,...`,
+    `SERIAL`. `stopmotion` sends `I` and requires `R`. `home`, `servo` and `driftcorrection` throw.
+  - `NanoScanZStage.initialize` reads `DATE`, `?`, `FOCUS`, `VER` and `PIEZORANGE` (which must be a number; it is
+    `range_x` unless one was given) and `PZ`. **`PZ` is the position the controller was told, not a measurement**, so
+    `getposition` and `real_x` report the commanded position and the move check confirms only that the controller took
+    the target. Never sent: `PZ,n`, `Z`, `PIEZORANGE,n`, `BAUD`, `SERIAL`, `M`, `VALUEDIS`. The controller has no stop
+    command, so `stopmotion` throws `ArgumentError` saying so.
+  - Both run against a recording fake of the operating system with a stateful model of each controller (`test/prior_fake.jl`).
+    Both controllers have been exercised by hand through the link, and the ProScan was moved with its stage attached;
+    the drivers themselves have not run on the real controllers.
 - **`PriorScientific` link** (not exported; reached as `MicroscopeControl.PriorScientific.<name>`): the first part of
   support for Prior Scientific's ProScan II x-y stage controller and NanoScanZ piezo focus controller. It frames the text
   protocol into the controllers' 32-byte HID reports over Linux `hidraw` (`HidLink`, `ask`), finds each controller by the
@@ -47,7 +76,7 @@ source, not observed. Hardware checks are owed at each instrument's repin.
     `list_controllers`, skips it and writes nothing to it; the lock goes when the descriptor closes. `ask` refuses
     `SERIAL`.
 
-  No stage type is added yet. The link has run once on both real controllers, with no stage moving (`list_controllers`,
+  The link has run once on both real controllers, with no stage moving (`list_controllers`,
   `open!`, and `ask` of `VERSION`, `?` and `PZ`); the rest, including the wait after an unclean exchange and the lock,
   has run only against the recording fake and, for the libc calls, on files and pipes.
 - **`AndorSDK3Camera`**: a driver for Andor cameras through the SDK3 library (the Zyla 4.2 PLUS and its family), opened

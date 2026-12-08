@@ -46,7 +46,7 @@ driver's docstring says whether its constructor or `initialize` opens the device
 | Device class | Abstract type | Interface functions | Drivers | Simulated |
 |:-------------|:--------------|:--------------------|:--------|:----------|
 | [Cameras](@ref) | `Camera` | `capture`, `live`, `sequence`, `abort`, `getlastframe`, `getdata` | `DCAM4Camera`, `AndorSDK3Camera`, `ThorCamCSCCamera`, `ThorcamDCXCamera` | `SimCamera` |
-| [Stages](@ref) | `Stage` | `move`, `getposition`, `getrange`, `stopmotion` | `MCLStage`, `PIStage`, `N472`, `MCS2Stage` | `SimStage1d`, `SimStage2d`, `SimStage3d` |
+| [Stages](@ref) | `Stage` | `move`, `getposition`, `getrange`, `stopmotion` | `MCLStage`, `PIStage`, `N472`, `MCS2Stage`, `ProScanStage`, `NanoScanZStage` | `SimStage1d`, `SimStage2d`, `SimStage3d` |
 | [Light sources](@ref) | `LightSource` | `setpower`, `light_on`, `light_off` | `CrystaLaser`, `VortranLaser`, `DaqTrLight` | `SimLight` |
 | [Light sources](@ref) | `DiodeLaser <: LightSource` | `setcurrent!`, `setoutputpower!`, `setlevel!`, and readbacks | `TCubeLaser` | `SimDiodeLaser` |
 | [DAQ and FPGA boards](@ref) | `DAQ` | `createtask`, `setvoltage`, `readvoltage`, `deletetask` | `NIdaq` | |
