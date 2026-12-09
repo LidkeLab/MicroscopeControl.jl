@@ -14,6 +14,10 @@ include("pi_n472_fake_sdk.jl")
 # Same seam for the PI stage's GCS2 wrappers; see the file.
 include("pi_stage_fake_sdk.jl")
 
+# Replaces MicroscopeControl.NIDAQmx's raw NI-DAQmx wrappers with a recorder that converts each argument to the C
+# type the header declares, as `ccall` would. Top level, before the testsets; see the file.
+include("nidaqmx_fake.jl")
+
 # The recording fake of Andor's `atcore` library. Unlike the fakes above it replaces no method: `AndorSDK3Camera`
 # holds it as a value (`sdk = fake`), so it can be included anywhere and several can exist at once.
 include("andor_sdk3_fake.jl")
@@ -1851,17 +1855,33 @@ lab_summary("Core") do
         @test_throws ErrorException DAQ.do_port_word(
             ["Dev1/port0/line0", "Dev1/port0/line1"], 1.0)
 
-        # A name that is neither a line nor a port is REFUSED, not assumed to
-        # be a port. `channel_names` returns VIRTUAL names, which DAQmx lets
-        # you assign independently of the physical line, so a renamed line task
-        # would otherwise fall through to port semantics and reproduce the
-        # original defect exactly.
-        @test_throws ErrorException DAQ.do_port_word(["shutter"], 1.0)
-        @test_throws ErrorException DAQ.do_port_word(["Dev1/myLine"], 1.0)
-        # A line RANGE needs a grouping policy this driver does not have.
-        @test_throws ErrorException DAQ.do_port_word(["Dev1/port0/line0:3"], 1.0)
+        # `setvoltage` passes the physical channels NI names for the task, so a
+        # line given a name of its own arrives as its line (see
+        # nidaq_driver.jl). Exactly one line, in any case, is a level:
+        @test DAQ.do_port_word(["Dev1/Port0/Line3"], 1.0) === UInt32(8)
+        @test DAQ.do_port_word(["DEV1/PORT1/LINE2"], 1.0) === UInt32(4)
         # A line with no port still reads as a line.
         @test DAQ.do_port_word(["Dev1/line5"], 1.0) === UInt32(32)
+        # Several lines grouped into ONE channel, as a range or a list, take
+        # port format, as NI's data for such a channel is: the value is the
+        # word. Only the trailing line of a list used to be read, so a list
+        # ending in line3 turned 1 into 8.
+        @test DAQ.do_port_word(["Dev1/port0/line0:3"], 5.0) === UInt32(5)
+        @test DAQ.do_port_word(["Dev1/port0/line0,Dev1/port0/line3"], 9.0) === UInt32(9)
+        @test DAQ.do_port_word(["Dev1/port0/line0,Dev1/port0/line3"], 1.0) === UInt32(1)
+        # A port word must be one: not negative, fractional or wider than 32 bits.
+        @test_throws InexactError DAQ.do_port_word(["Dev1/port0/line0:3"], -1.0)
+        @test_throws InexactError DAQ.do_port_word(["Dev1/port0"], 1.5)
+
+        # The single-line test itself: exactly one line, case-insensitive, no
+        # `,` or `:` anywhere.
+        @test DAQ.single_line("Dev1/port0/line7") == 7
+        @test DAQ.single_line("cDAQ1Mod1/Port0/LINE12") == 12
+        @test DAQ.single_line("Dev1/port0") === nothing
+        @test DAQ.single_line("Dev1/port0/line0:3") === nothing
+        @test DAQ.single_line("Dev1/port0/line3:3") === nothing
+        @test DAQ.single_line("Dev1/port0/line0,Dev1/port0/line3") === nothing
+        @test DAQ.single_line("shutter") === nothing
     end
 
     @testset "Export State" begin
@@ -1891,6 +1911,11 @@ lab_summary("Core") do
             end
         end
     end
+
+    # Before lightsource_modulation.jl, which permanently replaces NIdaq's discovery and task seams.
+    include("nidaqmx.jl")
+    include("nidaq_driver.jl")
+    include("nidaqmx_load.jl")
 
     include("pi_n472.jl")
     include("pi_stage.jl")
@@ -1923,5 +1948,10 @@ lab_summary("Core") do
     # Likewise for the MCL stage's Madlib wrappers (see the file).
     include("mcl_stage.jl")
     include("stage_exports.jl")
+
+    # No test called an NI-DAQmx wrapper the stand-in does not answer, even one whose error a layer caught.
+    @testset "no call reached NI-DAQmx's library" begin
+        @test FakeNIDAQmx.unexpected == Symbol[]
+    end
 end
 end  # lab_summary

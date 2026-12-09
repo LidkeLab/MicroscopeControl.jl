@@ -96,7 +96,7 @@ per device class, and the image layout convention.
 - Simulated light source for testing (`SimLight`)
 
 ### DAQ, Timing and Modulation
-- National Instruments DAQ cards through DAQmx (`NIdaq`), and a DAQ output as a light's modulator (`NIDAQModulator`)
+- National Instruments DAQ cards (`NIdaq`), on the whole NI-DAQmx C API in `MicroscopeControl.NIDAQmx`, and a DAQ output as a light's modulator (`NIDAQModulator`)
 - Advanced Research Consulting Triggerscope 4 DAC and TTL controller (`Triggerscope4`)
 - Opal Kelly XEM FPGA boards (`XEM`, `XEM_dac`)
 
@@ -112,40 +112,20 @@ Since this package is under active development and not yet registered, install i
 
 ```julia
 using Pkg
+Pkg.add(url="https://github.com/LidkeLab/DAQmx.jl.git")   # tags before v0.3.0 only, and first
 Pkg.add(url="https://github.com/LidkeLab/MicroscopeControl.jl.git", rev="v0.2.6")
 ```
 
-**You must also declare this package's unregistered dependency in your own
-`Project.toml`.** A `[sources]` entry in a *dependency* is not reliably used
-when resolving your project, so the one MicroscopeControl declares for `DAQmx`
-may do nothing for you, and a clean `Pkg.instantiate` then fails with
-`DAQmx has no known versions`.
+Tags before `v0.3.0` depend on the unregistered `DAQmx.jl`, which must be added by URL first, as above; the README at
+the tag you pin has the details. From `v0.3.0` the NI-DAQmx API is part of this package (`MicroscopeControl.NIDAQmx`)
+and there is no unregistered dependency: drop the first line.
 
-The simplest fix is to add `DAQmx` by URL **before** MicroscopeControl, which
-writes both entries for you:
-
-```julia
-using Pkg
-Pkg.add(url="https://github.com/LidkeLab/DAQmx.jl.git")
-Pkg.add(url="https://github.com/LidkeLab/MicroscopeControl.jl.git", rev="v0.2.6")
-```
-
-If you write the TOML by hand, `[sources]` alone is **not** enough — Julia
-rejects a project whose `[sources]` names something absent from `[deps]` with
-`Sources for DAQmx not listed in deps or extras section`. You need both:
-
-```toml
-[deps]
-DAQmx = "bc903ccc-f951-4f60-9748-ff64248ad6aa"
-
-[sources]
-DAQmx = {url = "https://github.com/LidkeLab/DAQmx.jl.git"}
-```
-
-This surfaces on an environment that has not already resolved `DAQmx`, which
-is why it tends to appear first on a fresh instrument PC rather than on a
-development box. Registering `DAQmx.jl`, or publishing a lab registry, would
-remove the requirement entirely.
+The NI card driver needs NI-DAQmx itself installed on the instrument computer; MicroscopeControl loads without it and
+opens it at the first NI call. On Windows that is NI's `nicaiu.dll`, and 64-bit Julia is required (NI's functions are
+`__stdcall`, which the wrappers match only on 64-bit Windows). On Linux it is `libnidaqmx.so`, which NI's developer
+package (`libnidaqmx-devel`) installs; a computer with only `libnidaqmx.so.1` needs that package, or a link named
+`libnidaqmx.so` beside `libnidaqmx.so.1` (in the directory `ldconfig -p | grep libnidaqmx` shows) followed by
+`sudo ldconfig`.
 
 Advance the pinned tag deliberately when you want a newer release. `Pkg.develop` (tracking `main` directly, no tag) is for contributors working on the package itself, not for rig code that depends on it.
 
