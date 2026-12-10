@@ -13,6 +13,8 @@ methods in `interface_functions.jl` operate on:
 - `ylimits::Tuple{Float64,Float64}` — allowed Y voltage range, volts
 - `voltages::Vector{Float64}`       — last commanded `[vx, vy]`, volts; `NaN` when unknown
 - `isopen::Bool`                    — whether `initialize` has run
+- `lock::ReentrantLock`             — held across the limit check, both axis writes and the
+                                      update of `voltages`, so two callers cannot interleave
 
 A device that provides those fields gets `setvoltage`, `setangle`, `gridscan`, the
 lifecycle methods and a `gui` panel for free; it only has to supply its own constructor.
@@ -53,9 +55,7 @@ produces zero deflection, so that
 
 The off-diagonal entries carry X/Y cross-coupling: a device whose axes are perfectly
 independent has a diagonal `M`, and one whose mount is rotated relative to the camera
-does not. This is the same algebra as the pixel-space `calibration_matrix` produced by
-`calibrate_galvo` in `dev/MINFLUX Project/galvo_calibration.jl`, with milliradians in
-place of pixels.
+does not.
 
 `M` must be invertible — `setangle` cannot be solved otherwise.
 

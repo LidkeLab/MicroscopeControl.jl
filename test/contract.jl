@@ -246,7 +246,7 @@ end
         @test :Galvo in nameof.(steerers)
         @test :EOD in nameof.(steerers)
         # The shared methods read these fields, so a device without one fails at run time.
-        fields = (:unique_id, :backend, :calibration, :xlimits, :ylimits, :voltages, :isopen)
+        fields = (:unique_id, :backend, :calibration, :xlimits, :ylimits, :voltages, :isopen, :lock)
         for T in steerers, f in fields
             @test hasfield(T, f)
         end

@@ -46,8 +46,8 @@ getvoltage(eod)                  # unchanged
 
 # ── Angle, once a calibration is measured ───────────────────────────────────
 # calibration_basis says which voltage the mrad/V matrix was measured against:
-#   :crystal  mrad per volt ACROSS THE CRYSTAL -- what compute_angle_calibration in
-#             "MINFLUX Project/angle_defle.jl" produces, since it works from the monitor
+#   :crystal  mrad per volt ACROSS THE CRYSTAL -- what a calibration made from the
+#             amplifier monitor gives
 #   :daq      mrad per volt OUT OF THE CARD
 # Getting this wrong is a silent factor-of-20 error on every angle. Default is :crystal.
 eod.calibration = AngleCalibration(mrad_per_volt_x = 0.003, mrad_per_volt_y = 0.003)

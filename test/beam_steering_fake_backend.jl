@@ -58,3 +58,66 @@ BeamSteeringInterface.write_voltages!(::QuantizedBackend, ::Float64, ::Float64) 
 # A backend with none of the three contract methods, used to check that the interface
 # stubs throw rather than silently returning nothing (CLAUDE.md, "Interface Contract").
 struct _BareBackend <: SteeringBackend end
+
+# A recorder whose writes yield between the two axes, the way a serial or NI write that waits on its
+# transport does, so two tasks calling `setvoltage` can interleave unless the device serializes them.
+mutable struct SlowBackend <: SteeringBackend
+    writes::Vector{Tuple{Symbol,Float64}}
+end
+SlowBackend() = SlowBackend(Tuple{Symbol,Float64}[])
+
+BeamSteeringInterface.backend_limits(::SlowBackend) = ((-10.0, 10.0), (-10.0, 10.0))
+BeamSteeringInterface.openbackend!(::SlowBackend) = nothing
+BeamSteeringInterface.closebackend!(::SlowBackend) = nothing
+function BeamSteeringInterface.write_voltages!(b::SlowBackend, vx::Float64, vy::Float64)
+    push!(b.writes, (:x, vx))
+    sleep(0.002)
+    push!(b.writes, (:y, vy))
+    return nothing
+end
+
+# A Triggerscope4 that never touches a serial port: its `SerialPort` is the never-opened one on a NULL port, and
+# the two driver calls the Triggerscope backend makes (`triggerscope_setrange`, `triggerscope_setdac`) are answered
+# by `FakeBoard`, which echoes a command with a leading "!" as the board does, or answers what a test tells it to.
+# The replacement is global and permanent for the process, like the other fakes.
+const BeamSteeringBackends = MicroscopeControl.HardwareImplementations.BeamSteeringBackends
+const TriggerscopeDriver = MicroscopeControl.HardwareImplementations.Triggerscope
+
+function fake_triggerscope()
+    LSP = TriggerscopeDriver.LibSerialPort
+    sp = LSP.SerialPort(Ptr{LSP.Lib.SPPort}(C_NULL), false, false)
+    dacvalues = zeros(Int, 16)
+    dacranges = fill(PLUSMINUS10, 16)
+    ttlvalues = zeros(Bool, 16)
+    ttlreadings = zeros(Bool, 4)
+    outputs = [TriggerscopeDriver.Output("DAC", Float64, 16, dacranges, dacvalues, true),
+        TriggerscopeDriver.Output("TTL", Bool, 16, [false, true], ttlvalues, false)]
+    inputs = [TriggerscopeDriver.Input("TTL", Bool, 4, [false, true], ttlreadings, false)]
+    return TriggerscopeDriver.Triggerscope4("FakeScope", "FAKE", 115200, 1.0, 0.0, sp, 16, 16, dacvalues,
+        dacranges, 16, ttlvalues, fill((false, true), 16), 4, ttlreadings, fill((false, true), 4),
+        TriggerscopeDriver.RISING, outputs, inputs)
+end
+
+module FakeBoard
+"Every command the backend sent, in order, as the driver would write it (without the newline)."
+const commands = String[]
+"A command starting with one of these is answered `?` instead of being echoed."
+const refuse = String[]
+"When set, the reply to every command, whatever it was."
+const reply = Ref{Any}(nothing)
+reset!() = (empty!(commands); empty!(refuse); reply[] = nothing; nothing)
+function answer(command::String)
+    push!(commands, command)
+    reply[] === nothing || return reply[]
+    return any(p -> startswith(command, p), refuse) ? "?" : "!" * command
+end
+end
+
+function BeamSteeringBackends.triggerscope_setrange(scope::Triggerscope4, channel::Int, range::Range)
+    scope.dacranges[channel] = range
+    return FakeBoard.answer("RANGE$channel,$(Int(range))")
+end
+function BeamSteeringBackends.triggerscope_setdac(scope::Triggerscope4, channel::Int, volts::Float64)
+    code = TriggerscopeDriver.volttooutput(scope, channel, volts)
+    return FakeBoard.answer("DAC$channel,$code")
+end

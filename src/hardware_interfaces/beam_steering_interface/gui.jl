@@ -36,10 +36,10 @@ function gui(dev::BeamSteerer)
 
     # Moving the sliders back after Zero must not write their (grid-rounded) values.
     syncing = Ref(false)
-    for slider in sliders
+    for (i, slider) in enumerate(sliders)
         on(slider.value) do _
             syncing[] && return
-            command(() -> setvoltage(dev, sliders[1].value[], sliders[2].value[]))
+            command(() -> setvoltage(dev, panel_command(dev, sliders, i)...))
         end
     end
     on(zero_button.clicks) do _
@@ -55,6 +55,19 @@ function gui(dev::BeamSteerer)
     GLMakie.activate!(title = dev.unique_id)
     display(GLMakie.Screen(), fig)
     return fig
+end
+
+"""
+    panel_command(dev::BeamSteerer, sliders, i)
+
+The voltage pair a panel sends when slider `i` moves: that slider's value for its axis and
+the device's current commanded value for the other axis, so dragging one axis never moves the
+other back to where its slider was last left. An axis whose commanded value is unknown (`NaN`)
+takes its own slider's value.
+"""
+function panel_command(dev::BeamSteerer, sliders, i::Int)
+    commanded = getvoltage(dev)
+    return Tuple(j == i || !isfinite(commanded[j]) ? sliders[j].value[] : commanded[j] for j in 1:2)
 end
 
 """

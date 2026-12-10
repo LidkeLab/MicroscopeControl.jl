@@ -90,10 +90,19 @@ Open the backend, park both axes at 0 V, and mark the device ready. Throws when 
 device is already initialized; call `shutdown` first.
 """
 function MicroscopeControl.initialize(dev::BeamSteerer)
-    dev.isopen && throw(ArgumentError("$(dev.unique_id) is already initialized; call shutdown first"))
-    openbackend!(dev.backend)
-    dev.voltages .= 0.0
-    dev.isopen = true
+    lock(dev.lock) do
+        dev.isopen && throw(ArgumentError("$(dev.unique_id) is already initialized; call shutdown first"))
+        try
+            openbackend!(dev.backend)
+        catch
+            # A backend that could not release what it had claimed still holds it: the device
+            # stays open, so `shutdown` can try again.
+            dev.isopen = backend_claimed(dev.backend)
+            rethrow()
+        end
+        dev.voltages .= 0.0
+        dev.isopen = true
+    end
     @info "$(dev.unique_id) initialized" xlimits = dev.xlimits ylimits = dev.ylimits
     return nothing
 end
@@ -105,21 +114,25 @@ Park both axes at 0 V and release the backend. Does nothing on a device that is 
 initialized.
 
 The backend is released even when the park fails. The failure is then thrown and the
-recorded voltages become `NaN`, since the outputs may still hold their last voltage.
+recorded voltages become `NaN`, since the outputs may still hold their last voltage. When
+the backend could not release some of what it holds, that is thrown too, the device stays
+open, and calling `shutdown` again releases the rest.
 """
 function MicroscopeControl.shutdown(dev::BeamSteerer)
-    dev.isopen || return nothing
-    try
-        closebackend!(dev.backend)
-        dev.voltages .= 0.0
-    catch
-        dev.voltages .= NaN
-        rethrow()
-    finally
-        dev.isopen = false
+    lock(dev.lock) do
+        dev.isopen || return nothing
+        try
+            closebackend!(dev.backend)
+            dev.voltages .= 0.0
+        catch
+            dev.voltages .= NaN
+            rethrow()
+        finally
+            dev.isopen = backend_claimed(dev.backend)
+        end
+        @info "$(dev.unique_id) shut down"
+        return nothing
     end
-    @info "$(dev.unique_id) shut down"
-    return nothing
 end
 
 """
@@ -143,7 +156,7 @@ function MicroscopeControl.export_state(dev::BeamSteerer)
         "calibration_matrix" => dev.calibration.M,
         "calibration_offset" => dev.calibration.v_offset,
     )
-    return attributes, Dict{String,Any}(), Dict{String,Any}()
+    return attributes, nothing, Dict{String,Any}()
 end
 
 # ── Voltage ──────────────────────────────────────────────────────────────────
@@ -155,7 +168,9 @@ Drive the two axes to `vx` and `vy` volts.
 
 Throws an `ArgumentError` without touching the hardware if either value is outside the
 device's limits. If the backend throws partway (X written, Y not), the recorded voltages
-become `NaN`, because where the axes are is no longer known.
+become `NaN`, because where the axes are is no longer known. One lock covers the limit
+check, both axis writes and the update of the recorded voltages, so two callers (a script
+and a panel) cannot leave the outputs at a pair neither asked for.
 
 # Arguments
 - `dev::BeamSteerer`: The steering device.
@@ -163,27 +178,30 @@ become `NaN`, because where the axes are is no longer known.
 - `vy::Real`: Y-axis voltage, volts.
 """
 function DAQInterface.setvoltage(dev::BeamSteerer, vx::Real, vy::Real)
-    dev.isopen || throw(ArgumentError("$(dev.unique_id) is not initialized; call initialize first"))
-    checklimits(dev, vx, vy)
-    try
-        write_voltages!(dev.backend, Float64(vx), Float64(vy))
-    catch
-        dev.voltages .= NaN
-        rethrow()
+    lock(dev.lock) do
+        dev.isopen || throw(ArgumentError("$(dev.unique_id) is not initialized; call initialize first"))
+        checklimits(dev, vx, vy)
+        try
+            write_voltages!(dev.backend, Float64(vx), Float64(vy))
+        catch
+            dev.voltages .= NaN
+            rethrow()
+        end
+        dev.voltages[1] = Float64(vx)
+        dev.voltages[2] = Float64(vy)
+        return nothing
     end
-    dev.voltages[1] = Float64(vx)
-    dev.voltages[2] = Float64(vy)
-    return nothing
 end
 
 """
     getvoltage(dev::BeamSteerer)
 
 The last commanded `(vx, vy)` in volts. This is the commanded value, not a hardware
-readback — neither backend reads its output back. `NaN` after a write or a park that
-failed partway, until the next successful `setvoltage`.
+readback — neither backend reads its output back. `NaN` before the first successful write
+(`initialize` parks both axes at 0 V), and after a write or a park that failed partway,
+until the next successful `setvoltage`.
 """
-getvoltage(dev::BeamSteerer) = (dev.voltages[1], dev.voltages[2])
+getvoltage(dev::BeamSteerer) = lock(() -> (dev.voltages[1], dev.voltages[2]), dev.lock)
 
 """
     zeroaxes(dev::BeamSteerer)
@@ -299,8 +317,7 @@ end
 Walk a square `points` × `points` grid of spacing `step`, pausing `settle` seconds at
 each position, then return the device to where the scan started.
 
-This generalizes `example_grid_scan` from `dev/MINFLUX Project/galvo_control.jl`: it
-works for any `BeamSteerer` over any backend, and it can scan in angle as well as in
+It works for any `BeamSteerer` over any backend, and it can scan in angle as well as in
 voltage.
 
 The whole grid is range-checked before the first move, so a scan that would run off the

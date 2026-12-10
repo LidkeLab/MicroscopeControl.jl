@@ -155,28 +155,18 @@ const MC = MicroscopeControl
         @test_throws ArgumentError DAQmxBackend("Dev2/ao0", "Dev2/ao0")
         @test_throws ArgumentError DAQmxBackend("Dev2/ao0", "Dev2/ao1"; vmin=5.0, vmax=-5.0)
 
-        # Triggerscope4's constructor builds a LibSerialPort.SerialPort eagerly, which
-        # throws SP_ERR_ARG where the named port does not exist -- so a machine with no
-        # serial port (CI) cannot construct one at all, while Windows happens to accept a
-        # name for a port that is not there. Everything above this point is therefore
-        # unconditional and the rest is skipped where no port can be opened.
-        scope = try
-            Triggerscope4()
-        catch e
-            @info "No serial port available; skipping the Triggerscope backend checks" exception = e
-            nothing
-        end
+        # `Triggerscope4()` needs a serial port the host lists, so these use `fake_triggerscope()`, a
+        # Triggerscope4 on a never-opened port (see beam_steering_fake_backend.jl).
+        scope = fake_triggerscope()
 
-        if scope !== nothing
-            # 16-bit DAC: the finest addressable step is the range span / 65535.
-            @test isapprox(MC.min_voltage_step(TriggerscopeBackend(scope; range=PLUSMINUS10)), 20.0 / 65535)
-            @test isapprox(MC.min_voltage_step(TriggerscopeBackend(scope; range=PLUSMINUS2_5)), 5.0 / 65535)
+        # 16-bit DAC: the finest addressable step is the range span / 65535.
+        @test isapprox(MC.min_voltage_step(TriggerscopeBackend(scope; range=PLUSMINUS10)), 20.0 / 65535)
+        @test isapprox(MC.min_voltage_step(TriggerscopeBackend(scope; range=PLUSMINUS2_5)), 5.0 / 65535)
 
-            @test BeamSteeringInterface.backend_limits(
-                TriggerscopeBackend(scope; range=PLUSMINUS5)) == ((-5.0, 5.0), (-5.0, 5.0))
-            @test_throws ArgumentError TriggerscopeBackend(scope; x_channel=3, y_channel=3)
-            @test_throws ArgumentError TriggerscopeBackend(scope; x_channel=99)
-        end
+        @test BeamSteeringInterface.backend_limits(
+            TriggerscopeBackend(scope; range=PLUSMINUS5)) == ((-5.0, 5.0), (-5.0, 5.0))
+        @test_throws ArgumentError TriggerscopeBackend(scope; x_channel=3, y_channel=3)
+        @test_throws ArgumentError TriggerscopeBackend(scope; x_channel=99)
     end
 end
 
@@ -224,8 +214,8 @@ end
 end
 
 @testset "EOD crystal ceiling" begin
-    # Required: the backend's ±10 V would otherwise be ±200 V on the crystal at gain 20.
-    @test_throws ArgumentError EOD(RecordingBackend())
+    # Optional: the package imposes no ceiling, so without one the limits are the backend's range.
+    # A ceiling that is given must make sense.
     @test_throws ArgumentError EOD(RecordingBackend(), max_crystal_volts=0.0)
     @test_throws ArgumentError EOD(RecordingBackend(), max_crystal_volts=-150.0)
 
@@ -301,14 +291,8 @@ end
 end
 
 @testset "Triggerscope backend limits" begin
-    # Needs a Triggerscope4 object, which needs a serial port name LibSerialPort accepts
-    # (see "Backends" above); skipped where there is none.
-    scope = try
-        Triggerscope4()
-    catch
-        nothing
-    end
-    if scope !== nothing
+    scope = fake_triggerscope()
+    begin
         # Snapped limits sit on whole DAC codes, so every voltage inside them rounds to a
         # code inside them.
         tb = TriggerscopeBackend(scope; range=PLUSMINUS10)
@@ -325,4 +309,183 @@ end
         @test_throws ArgumentError Galvo(TriggerscopeBackend(scope; range=PLUSMINUS2_5),
             xlimits=(-10.0, 10.0), ylimits=(-2.0, 2.0))
     end
+end
+
+@testset "Beam steering state before the first write" begin
+    # A new device has written nothing, so where its axes are is unknown, not (0, 0).
+    galvo = Galvo(RecordingBackend())
+    eod = EOD(RecordingBackend())
+    for dev in (galvo, eod)
+        @test all(isnan, getvoltage(dev))
+        @test all(isnan, getangle(dev))
+        initialize(dev)                      # parks both axes at 0 V
+        @test getvoltage(dev) == (0.0, 0.0)
+    end
+end
+
+@testset "Beam steering export_state saves" begin
+    # `save_h5` cannot write a Dict in the data slot (an empty one threw "does not have a definite size"),
+    # alone or as a child of a system's state.
+    galvo = Galvo(RecordingBackend(); unique_id="G")
+    eod = EOD(RecordingBackend(); unique_id="E", max_crystal_volts=150.0)
+    for dev in (galvo, eod)
+        initialize(dev)
+        setvoltage(dev, 0.5, -0.25)
+    end
+    @test export_state(galvo)[2] === nothing
+    mktempdir() do dir
+        for dev in (galvo, eod)
+            path = joinpath(dir, "$(dev.unique_id).h5")
+            wait(save_h5(path, export_state(dev)))
+            MC.HDF5.h5open(path, "r") do f
+                @test read(MC.HDF5.attributes(f["Main"]), "voltage_x") == 0.5
+            end
+        end
+        path = joinpath(dir, "system.h5")
+        wait(save_h5(path, (Dict{String,Any}("name" => "system"), nothing,
+            Dict{String,Any}("galvo" => export_state(galvo), "eod" => export_state(eod)))))
+        MC.HDF5.h5open(path, "r") do f
+            @test read(MC.HDF5.attributes(f["Main/eod"]), "voltage_y") == -0.25
+            @test read(MC.HDF5.attributes(f["Main/galvo"]), "unique_id") == "G"
+        end
+    end
+end
+
+@testset "EOD ceiling is optional" begin
+    eod = EOD(RecordingBackend(), amplifier_gain=20.0, invert=true)
+    @test eod.max_crystal_volts === nothing
+    # No ceiling: the limits are the backend's range, which is ±200 V on the crystal at gain 20.
+    @test eod.xlimits == (-10.0, 10.0) && eod.ylimits == (-10.0, 10.0)
+    @test MC.crystal_limits(eod) == ((-200.0, 200.0), (-200.0, 200.0))
+    initialize(eod)
+    setcrystalvoltage(eod, 180.0, -180.0)
+    @test getvoltage(eod) == (-9.0, 9.0)
+    @test !haskey(export_state(eod)[1], "max_crystal_volts")
+
+    # What the backend cannot produce stays refused, ceiling or not, and so do limits the caller passes.
+    @test_throws ArgumentError setcrystalvoltage(eod, 220.0, 0.0)
+    @test_throws ArgumentError EOD(RecordingBackend(), xlimits=(-11.0, 5.0))
+    capped = EOD(RecordingBackend(), xlimits=(-2.0, 2.0))
+    initialize(capped)
+    @test_throws ArgumentError setvoltage(capped, 3.0, 0.0)
+
+    # A ceiling that is passed is still enforced and saved.
+    held = EOD(RecordingBackend(), max_crystal_volts=100.0)
+    @test held.xlimits == (-5.0, 5.0)
+    @test export_state(held)[1]["max_crystal_volts"] == 100.0
+end
+
+@testset "Beam steering serializes the two axis writes" begin
+    # Each backend write yields between X and Y. Without one lock over both writes and the cache update, two
+    # callers interleave: the outputs end at a pair neither asked for while `getvoltage` reports the other's.
+    b = SlowBackend()
+    galvo = Galvo(b, xlimits=(-5.0, 5.0), ylimits=(-5.0, 5.0))
+    initialize(galvo)
+    @sync begin
+        for k in 1:4
+            @async for i in 1:5
+                setvoltage(galvo, Float64(k), Float64(-k))
+            end
+        end
+    end
+    xs = [v for (axis, v) in b.writes if axis === :x]
+    ys = [v for (axis, v) in b.writes if axis === :y]
+    @test length(xs) == length(ys) == 20
+    @test all(((axis, _),) -> axis === :x, b.writes[1:2:end]) &&
+          all(((axis, _),) -> axis === :y, b.writes[2:2:end])   # the pairs never interleave
+    @test all(i -> xs[i] == -ys[i], eachindex(xs))
+    @test getvoltage(galvo) == (xs[end], ys[end])
+end
+
+@testset "Triggerscope reply check" begin
+    check = BeamSteeringBackends.check_reply
+    @test check("!DAC1,65535", "DAC1,65535") === nothing
+    @test check("!DAC1, 65535\r", "DAC1,65535") === nothing        # whitespace is not significant
+    for bad in ("", "?", "DAC1,65535", "!DAC2,65535", "!DAC1,6553", "!RANGE1,4", nothing, 3)
+        @test_throws ErrorException check(bad, "DAC1,65535")
+    end
+    @test_throws "did not accept DAC1,65535" check("?", "DAC1,65535")
+end
+
+@testset "Triggerscope backend checks the board's reply" begin
+    scope = fake_triggerscope()
+    function newgalvo()
+        FakeBoard.reset!()
+        g = Galvo(TriggerscopeBackend(scope; range=PLUSMINUS5, owns_device=false), xlimits=(-4.0, 4.0), ylimits=(-4.0, 4.0))
+        initialize(g)
+        return g
+    end
+
+    # The board echoes everything: open sets both ranges and parks both axes, a move writes X then Y.
+    galvo = newgalvo()
+    @test FakeBoard.commands == ["RANGE1,3", "RANGE2,3", "DAC1,32768", "DAC2,32768"]
+    setvoltage(galvo, 1.0, -1.0)
+    @test FakeBoard.commands[end-1:end] == ["DAC1,39321", "DAC2,26214"]
+    @test getvoltage(galvo) == (1.0, -1.0)
+
+    # A refused Y write throws, and the pair is recorded as unknown rather than as set.
+    push!(FakeBoard.refuse, "DAC2,")
+    @test_throws ErrorException setvoltage(galvo, 2.0, 2.0)
+    @test all(isnan, getvoltage(galvo))
+    empty!(FakeBoard.refuse)
+
+    # A refused park throws from shutdown, after the device is closed.
+    push!(FakeBoard.refuse, "DAC1,")
+    @test_throws "did not accept DAC1,32768" shutdown(galvo)
+    @test !galvo.isopen
+    @test all(isnan, getvoltage(galvo))
+
+    # A refused RANGE fails initialize before anything is written, and the device stays closed.
+    FakeBoard.reset!()
+    push!(FakeBoard.refuse, "RANGE2,")
+    g2 = Galvo(TriggerscopeBackend(scope; range=PLUSMINUS5, owns_device=false))
+    @test_throws ErrorException initialize(g2)
+    @test !g2.isopen && FakeBoard.commands == ["RANGE1,3", "RANGE2,3"]
+
+    # An empty reply is refused the same way.
+    FakeBoard.reset!()
+    FakeBoard.reply[] = ""
+    @test_throws ErrorException initialize(Galvo(TriggerscopeBackend(scope; owns_device=false)))
+    FakeBoard.reset!()
+end
+
+@testset "NI backend through a Galvo: writes, a failed clear, a retry" begin
+    FK = Main.FakeNIDAQmx
+    FK.reset!()
+    galvo = Galvo(DAQmxBackend("Dev1/ao0", "Dev1/ao1"; vmin=-5.0, vmax=5.0); xlimits=(-4.0, 4.0), ylimits=(-4.0, 4.0))
+    initialize(galvo)
+    setvoltage(galvo, 1.5, -2.5)
+
+    # Two tasks, one channel each, started once; every write is one scalar on the task of its axis.
+    @test FK.names_called()[1:7] == [:DAQmxCreateTask, :DAQmxCreateAOVoltageChan, :DAQmxCreateTask,
+        :DAQmxCreateAOVoltageChan, :DAQmxStartTask, :DAQmxStartTask, :DAQmxWriteAnalogScalarF64]
+    writes = [(c.args[1], c.args[4]) for c in FK.calls_to(:DAQmxWriteAnalogScalarF64)]
+    xh, yh = writes[1][1], writes[2][1]
+    @test xh != yh
+    @test [w[2] for w in writes] == [0.0, 0.0, 1.5, -2.5]          # park on open, then the move
+    @test [w[1] for w in writes] == [xh, yh, xh, yh]
+    @test getvoltage(galvo) == (1.5, -2.5)
+
+    # NI refuses to clear one task. Both clears are attempted, shutdown throws, and the task that was not
+    # cleared is kept, so the device stays open.
+    FK.fail_once[:DAQmxClearTask] = Int32(-200088)
+    @test_throws ErrorException shutdown(galvo)
+    @test length(FK.calls_to(:DAQmxClearTask)) == 2
+    @test galvo.isopen
+    @test length(FK.live) == 1
+    @test all(isnan, getvoltage(galvo))
+    @test [c.args[4] for c in FK.calls_to(:DAQmxWriteAnalogScalarF64)][5:6] == [0.0, 0.0]   # both axes parked
+
+    # The retry releases the one left, and the device closes.
+    @test shutdown(galvo) === nothing
+    @test isempty(FK.live)
+    @test !galvo.isopen
+    @test length(FK.calls_to(:DAQmxClearTask)) == 3
+    # and it can be opened again
+    initialize(galvo)
+    @test length(FK.live) == 2
+    shutdown(galvo)
+    @test isempty(FK.live)
+
+    FK.reset!()
 end

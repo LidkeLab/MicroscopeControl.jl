@@ -81,9 +81,9 @@ end
 
 # ── Angle ────────────────────────────────────────────────────────────────────
 # The generic setangle/getangle assume the calibration is in mrad per DAQ volt. When it
-# was measured against the amplifier monitor instead — which is how the sweeps in
-# dev/MINFLUX Project/ were analysed — the same matrix is in mrad per crystal volt, and
-# using it unchanged would be wrong by the gain. `calibration_basis` picks which.
+# was measured against the amplifier monitor instead, the same matrix is in mrad per
+# crystal volt, and using it unchanged would be wrong by the gain. `calibration_basis`
+# picks which.
 
 """
     calibration_voltage(eod::EOD, vx::Real, vy::Real)
@@ -125,7 +125,7 @@ function MicroscopeControl.export_state(eod::EOD)
     cx, cy = getcrystalvoltage(eod)
     attributes["amplifier_gain"] = eod.amplifier_gain
     attributes["amplifier_inverting"] = eod.invert
-    attributes["max_crystal_volts"] = eod.max_crystal_volts
+    eod.max_crystal_volts === nothing || (attributes["max_crystal_volts"] = eod.max_crystal_volts)
     attributes["calibration_basis"] = string(eod.calibration_basis)
     attributes["crystal_voltage_x"] = cx
     attributes["crystal_voltage_y"] = cy

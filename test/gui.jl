@@ -286,6 +286,12 @@ end
         set_close_to!(sliders[1], 1.0)
         @test length(b.writes) == n + 1
         @test b.writes[end][1] ≈ 1.0 atol = 0.01
+        # The axis that was not dragged keeps the device's commanded value, not its slider's grid-rounded one.
+        @test b.writes[end][2] == 0.25
+        # A move made behind the panel's back (a script) is not undone by the next drag of the other axis.
+        setvoltage(galvo, 1.0, -0.5)
+        set_close_to!(sliders[1], 0.5)
+        @test b.writes[end][2] == -0.5
         buttons = [c for c in fig.content if c isa Button]
         buttons[1].clicks[] += 1
         @test b.writes[end] == (0.0, 0.0)

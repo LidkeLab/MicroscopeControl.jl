@@ -48,6 +48,7 @@ mutable struct Galvo <: BeamSteerer
     ylimits::Tuple{Float64,Float64}
     voltages::Vector{Float64}
     isopen::Bool
+    lock::ReentrantLock
 end
 
 function Galvo(backend::SteeringBackend;
@@ -57,5 +58,5 @@ function Galvo(backend::SteeringBackend;
     unique_id::String="Galvo")
 
     xlim, ylim = resolve_limits(backend, xlimits, ylimits, unique_id)
-    return Galvo(unique_id, backend, calibration, xlim, ylim, [0.0, 0.0], false)
+    return Galvo(unique_id, backend, calibration, xlim, ylim, fill(NaN, 2), false, ReentrantLock())
 end
