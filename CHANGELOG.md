@@ -67,6 +67,14 @@ source, not observed. Hardware checks are owed at each instrument's repin.
   - Loading makes no NI call. The library (`nicaiu.dll` on Windows, `libnidaqmx.so` on Linux) is opened by the first
     NI call, so the package loads on a computer without NI-DAQmx, and a function newer than the installed driver
     fails only when it is called. `library_version()` asks the driver when a caller wants it.
+- **`ShutterTTL`**: a TTL-triggered shutter driven by one digital output line of an NI card, through `NIdaq`: high
+  opens it, low closes it. `ShutterTTL(channel; unique_id, daq)` takes one line (`"Dev1/port0/line3"`; a port, a range
+  or a list is an `ArgumentError`) and writes nothing; `initialize` closes it, and `open_shutter`, `close_shutter` and
+  `shutdown` command the line. The shutter has no readback: `is_open_requested` is the last commanded state, `nothing`
+  before the first command, set once the write returned (a task that then fails to clear throws, with the state
+  recorded; a failed write throws its own error and leaves the state). `unique_id` defaults to a name that includes the
+  channel. `gui(shutter)` opens a panel with Open and Close buttons and the requested state. It belongs to no
+  interface yet, so `test/contract.jl` checks it from a short explicit list of such devices.
 - **`ProScanStage` and `NanoScanZStage`**: two `Stage` drivers on the `PriorScientific` link, for Prior Scientific's
   ProScan II x-y stage controller (an H107 stage; two axes, um) and NanoScanZ NZ100 piezo focus controller (one axis,
   `x`, um). Constructors are pure and take keywords (`ProScanStage(; range_x, range_y, ...)`, `NanoScanZStage(;

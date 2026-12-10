@@ -30,6 +30,17 @@ Order = [:module, :type, :function, :constant, :macro]
 Filter = t -> Main.mc_public(t)
 ```
 
+## TTL shutter on an NI line
+
+`ShutterTTL` is a shutter switched by one digital output line of an NI card, high to open and low to close. It
+belongs to no interface; it has no readback, so what it reports is the state last commanded (`is_open_requested`).
+
+```@autodocs
+Modules = [HardwareImplementations.ShutterTTLControl]
+Order = [:module, :type, :function, :constant, :macro]
+Filter = t -> Main.mc_public(t)
+```
+
 ## Opal Kelly XEM FPGA
 
 ```@autodocs
@@ -49,7 +60,7 @@ Filter = t -> Main.mc_public(t)
 ## DAQ internals
 
 ```@autodocs
-Modules = [HardwareInterfaces.DAQInterface, HardwareImplementations.NIDAQcard, HardwareImplementations.OK_XEM,
-           HardwareImplementations.XEM_DAC]
+Modules = [HardwareInterfaces.DAQInterface, HardwareImplementations.NIDAQcard, HardwareImplementations.ShutterTTLControl,
+           HardwareImplementations.OK_XEM, HardwareImplementations.XEM_DAC]
 Filter = t -> Main.mc_internal(t)
 ```

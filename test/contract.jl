@@ -130,6 +130,11 @@ end
 
     interfaces = (MC.Stage, MC.Camera, MC.LightSource, MC.DAQ, MC.Attenuator, MC.SLM, MC.TRIG)
 
+    # Devices that belong to no interface (they subtype `AbstractInstrument` directly), so the walk over `interfaces`
+    # never reaches them: named here, and held to the same contract below. A device joins this list or an interface;
+    # there is no third place where it goes unchecked. `ShutterTTL` waits for the Shutter interface design.
+    standalone_devices = (MC.ShutterTTL,)
+
     @testset "Core AbstractInstrument contract" begin
         for iface in interfaces
             for T in device_types(iface)
@@ -142,6 +147,13 @@ end
                 nameof(T) in no_shutdown || @test has_specific_method(MC.shutdown, T)
                 @test has_working_gui(T)
             end
+        end
+        for T in standalone_devices
+            @test has_specific_method(MC.export_state, T)
+            @test has_specific_method(MC.initialize, T)
+            @test has_specific_method(MC.shutdown, T)
+            @test has_working_gui(T)
+            @test has_specific_method(MC.gui, T)   # its own panel: no interface supplies one
         end
     end
 
