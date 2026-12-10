@@ -23,7 +23,7 @@ implemented. It was removed in 0.2.5 rather than implemented: "on at a power"
 has no definable unit across lights. Level setting and enabling remain
 separate operations with driver-specific units.
 
-On `CrystaLaser` and `DaqTrLight`, `setpower` without a successful enable
+On `CrystaLaser` and a one-line `DaqTrLight`, `setpower` without a successful enable
 stages a voltage for
 the next successful `light_on`, which then clears `level_staged`. Without a
 staged request, `light_on` writes 1.0 V clamped to the voltage range, recording
@@ -32,8 +32,8 @@ that default in `level_requested` and in `properties.power` when its unit is
 the requested level and staging flag; `shutdown` and `initialize` preserve
 the level but cancel the stage: after a live
 2.5 V command and switch-off, the export still reports 2.5 V, while the next
-unstaged enable writes 1.0 V. `VortranLaser` only enables DO and leaves AO
-unchanged.
+unstaged enable writes 1.0 V. `VortranLaser`, and a `DaqTrLight` built with a `do_channel`,
+only enable DO and leave AO unchanged.
 
 # Arguments
 - `lightsource::LightSource`: A LightSource type.
@@ -49,9 +49,9 @@ end
 Turn off the light source.
 
 The DAQ voltage lights write before recording off; a failed switch-off throws
-and records `is_on = true` because emission cannot be ruled out. `CrystaLaser` and `DaqTrLight` keep the
+and records `is_on = true` because emission cannot be ruled out. `CrystaLaser` and a one-line `DaqTrLight` keep the
 requested level for metadata and any staged request for a later enable.
-On a failed Vortran DO switch-off,
+On a failed DO switch-off (`VortranLaser`, or a `DaqTrLight` with a `do_channel`),
 AO 0 is also attempted, but the DO failure still throws and `is_on` stays true.
 AO 0 lowers the output rather than extinguishing it: measured output was
 0.964 mW with DO on at 0 V, versus 13.53 nW with DO off

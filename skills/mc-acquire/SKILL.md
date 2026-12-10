@@ -820,8 +820,9 @@ tolerance before exposing.
 ## DAQ voltage lights and teardown
 
 **[guarantee, 0.2.7-DEV]** (since 0.2.7) `CrystaLaser`, `VortranLaser` and `DaqTrLight` take
-volts in `setpower`, keep the request in `level_requested` and export it in V; the two single-line lights stage a
-level set while off for the next `light_on`. What each command writes and records, and what a failed one leaves in
+volts in `setpower`, keep the request in `level_requested` and export it in V; the single-line lights (`CrystaLaser`, and `DaqTrLight` without
+`do_channel`) stage a level set while off for the next `light_on`, while `VortranLaser` and a `DaqTrLight`
+with `do_channel` write it at once and enable emission with the DO line. What each command writes and records, and what a failed one leaves in
 `is_on`, is in `mc-system-design`'s `references/driver-caveats.md`, "DAQ voltage-light state", and only there.
 
 **[policy]** acquisition teardown calls `lights_off(lights)` in `finally`.
