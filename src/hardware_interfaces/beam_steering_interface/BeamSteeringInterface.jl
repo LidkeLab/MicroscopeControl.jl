@@ -17,7 +17,8 @@ Voltages are in volts, angles in milliradians.
 Only the device API is exported. The calibration arithmetic (`voltage_to_angle`,
 `angle_to_voltage`, `angle_setpoint_voltage`), the limit helpers (`checklimits`,
 `resolve_limits`), the grid generator (`gridpoints`) and the backend contract
-(`write_voltages!`, `openbackend!`, `closebackend!`, `backend_limits`, `snap_limits`) are
+(`write_voltages!`, `openbackend!`, `closebackend!`, `backend_claimed`, `backend_limits`,
+`snap_limits`) are
 reached qualified, as `MicroscopeControl.<name>`.
 """
 module BeamSteeringInterface

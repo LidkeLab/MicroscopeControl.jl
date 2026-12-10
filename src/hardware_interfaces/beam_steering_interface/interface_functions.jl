@@ -27,11 +27,23 @@ end
 
 Park both axes at 0 V and release the hardware. Called by `shutdown`. The hardware is
 released even when the park fails, and the park failure is then thrown, since the outputs
-may still hold their last voltage.
+may still hold their last voltage. A release that fails is thrown too, and the backend
+keeps what it could not release (see
+[`backend_claimed`](@ref MicroscopeControl.backend_claimed)) so a second call retries.
 """
 function closebackend!(backend::SteeringBackend)
     error("closebackend! not implemented for $(typeof(backend))")
 end
+
+"""
+    backend_claimed(backend::SteeringBackend)
+
+Whether the backend still holds hardware it claimed, after `openbackend!` or `closebackend!`
+threw. Default `false`: a backend whose release cannot fail partway holds nothing once it
+has thrown. A backend that can fail to release part of what it holds (the NI tasks) answers
+`true` while it does, which keeps the device open so `shutdown` can be called again.
+"""
+backend_claimed(backend::SteeringBackend) = false
 
 """
     backend_limits(backend::SteeringBackend)

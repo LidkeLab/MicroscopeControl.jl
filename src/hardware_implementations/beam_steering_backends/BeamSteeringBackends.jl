@@ -16,8 +16,7 @@ using ...MicroscopeControl.HardwareInterfaces.BeamSteeringInterface
 using ...MicroscopeControl.HardwareInterfaces.BeamSteeringInterface: write_voltages!
 using ..Triggerscope
 
-using DAQmx
-using DAQmx: AOTask, start!, stop!, clear!, write_scalar
+using ...MicroscopeControl.NIDAQmx: AOTask, start!, stop!, clear!, write_scalar
 
 import ...MicroscopeControl: initialize, shutdown
 

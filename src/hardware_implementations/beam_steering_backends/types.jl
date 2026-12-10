@@ -56,8 +56,7 @@ Drives a two-axis steerer from a pair of National Instruments analog outputs, th
 NI-DAQmx.
 
 One `AOTask` per axis is created and started by `initialize` and held open until
-`shutdown`, so each move is a single `write_scalar` with no task setup cost. This is the
-same arrangement the HVA200 scripts in `dev/MINFLUX Project/` use.
+`shutdown`, so each move is a single `write_scalar` with no task setup cost.
 
 # Arguments
 - `x_channel::String`: NI channel for the X axis, e.g. `"Dev2/ao0"`.
@@ -72,8 +71,8 @@ mutable struct DAQmxBackend <: SteeringBackend
     y_channel::String
     vmin::Float64
     vmax::Float64
-    x_task::Union{Nothing,DAQmx.AOTask}
-    y_task::Union{Nothing,DAQmx.AOTask}
+    x_task::Union{Nothing,AOTask}
+    y_task::Union{Nothing,AOTask}
 end
 
 function DAQmxBackend(x_channel::String, y_channel::String; vmin::Real=-10.0, vmax::Real=10.0)
