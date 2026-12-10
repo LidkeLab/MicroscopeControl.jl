@@ -49,6 +49,7 @@ doc = makedocs(;
             "Attenuators" => "api/attenuators.md",
             "Spatial light modulators" => "api/slm.md",
             "Triggerscope" => "api/triggerscope.md",
+            "Beam steering" => "api/beam_steering.md",
             "Instrument agent: commands" => "api/agent.md",
             "Index" => "api/index.md",
         ],
