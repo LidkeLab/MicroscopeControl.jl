@@ -105,6 +105,12 @@ panel_figure(result) = result isa PanelScreen ? result.figure : result
 make_light(T, daq=RecordingDAQ(); kwargs...) = T === VortranLaser ?
     T(; daq, ao_channel=AO, do_channel=DO, kwargs...) : T(; daq, channel=AO, kwargs...)
 enable_channel(T) = T === VortranLaser ? DO : AO
+# The lights whose emission is a separate DO line: the Vortran, and a DaqTrLight given a `do_channel`
+# (a lamp whose controller needs a TTL to switch fully off). They share one implementation.
+const ENABLE_LINE_MAKERS = (
+    "VortranLaser" => (daq -> make_light(VortranLaser, daq)),
+    "DaqTrLight with do_channel" => (daq -> DaqTrLight(; daq, channel=AO, do_channel=DO)),
+)
 writes(daq) = filter(c -> first(c) == :write, daq.calls)
 function caught(f)
     try
@@ -206,9 +212,9 @@ end
         end
     end
 
-    @testset "Vortran level and enable are separate" begin
+    @testset "Level and enable are separate: $name" for (name, make) in ENABLE_LINE_MAKERS
         daq = RecordingDAQ()
-        light = make_light(VortranLaser, daq)
+        light = make(daq)
         initialize(light)
         @test writes(daq) == [(:write, "DO", DO, 0.0)]
         @test isnan(light.level_requested) && !haskey(daq.lines, AO)
@@ -219,8 +225,25 @@ end
         light_on(light)
         @test daq.lines[DO] == 1.0 && daq.lines[AO] == 2.5
         @test light.level_requested == 2.5
+        light_off(light)
+        @test !light.properties.is_on && daq.lines[DO] == 0.0 && daq.lines[AO] == 2.5   # off is the line
         initialize(light)
         @test !light.properties.is_on && daq.lines[DO] == 0.0 && daq.lines[AO] == 2.5
+        @test isempty(daq.open_tasks)
+    end
+
+    @testset "DaqTrLight with a do_channel: construction and export" begin
+        daq = RecordingDAQ()
+        lamp = DaqTrLight(; daq, unique_id="IX71 lamp", channel=AO, do_channel=DO)
+        @test lamp.channel == AO && lamp.do_channel == DO && lamp.channelsDO == [DO]
+        @test isempty(daq.calls)                                   # named channels: no discovery
+        @test MC.HardwareImplementations.TransmissionDaqControl.has_enable_line(lamp)
+        attributes = export_state(lamp)[1]
+        @test attributes["channel"] == AO && attributes["do_channel"] == DO
+        one_line = DaqTrLight(; daq, channel=AO)
+        @test one_line.do_channel == "" && !haskey(export_state(one_line)[1], "do_channel")
+        @test !MC.HardwareImplementations.TransmissionDaqControl.has_enable_line(one_line)
+        @test_throws ArgumentError DaqTrLight(; daq, channel=AO, do_channel=" ")
     end
 
     @testset "Validation and truthful voltage metadata" begin
@@ -316,10 +339,10 @@ end
         end
     end
 
-    @testset "Vortran off fallback and independent shutdown attempts" begin
+    @testset "Off fallback and independent shutdown attempts: $name" for (name, make) in ENABLE_LINE_MAKERS
         for ao_fails in (false, true)
             daq = RecordingDAQ()
-            light = make_light(VortranLaser, daq)
+            light = make(daq)
             setpower(light, 2.5)
             light_on(light)
             empty!(daq.calls)
@@ -332,7 +355,7 @@ end
         end
         for stage in (:create, :write, :delete), do_fails in (false, true), ao_fails in (false, true)
             daq = RecordingDAQ()
-            light = make_light(VortranLaser, daq)
+            light = make(daq)
             setpower(light, 2.5)
             light_on(light)
             empty!(daq.calls)

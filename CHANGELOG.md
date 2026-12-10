@@ -49,6 +49,14 @@ source, not observed. Hardware checks are owed at each instrument's repin.
 
 ### Added
 
+- **`DaqTrLight(; do_channel)`: a transmitted light with a separate TTL enable line.** For a lamp whose controller
+  needs a digital line to switch fully off (an Olympus IX71 halogen lamp still glows at 0 V): `channel` holds the
+  level (AO, volts) and `do_channel` the emission (DO). It behaves as `VortranLaser` does, sharing its
+  implementation, now in NIDAQcard's `voltage_lights.jl` (`_enable_line_*`): `setpower` writes the level whether on
+  or off, `light_on`/`light_off` drive the line, `initialize` drives it low, `shutdown` attempts the line low and
+  0 V and reports every failure, and a failed write to the line records possible emission. `export_state` adds
+  `do_channel`. Without the keyword (`nothing`, the default) nothing changes: one AO line, as before. The field is
+  appended to the struct. Tested against the recording DAQ only; not yet run on a lamp.
 - **`MicroscopeControl.NIDAQmx`**: all of National Instruments' NI-DAQmx C API. A public submodule, not exported:
   `using MicroscopeControl.NIDAQmx`, or `import MicroscopeControl.NIDAQmx as DAQmx`; `using MicroscopeControl` adds
   none of its names.
