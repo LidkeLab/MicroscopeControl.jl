@@ -49,6 +49,14 @@ source, not observed. Hardware checks are owed at each instrument's repin.
 
 ### Added
 
+- **`CoherentSapphire`**: a `LightSource` driver for the Coherent Sapphire 561 nm laser over its serial port
+  (`initialize` opens it, 19200 baud). It does not trust an acknowledgement: `light_on`/`light_off` read `?L` back
+  before recording `is_on`, `setpower` reads `?SP` back, and a query's reply must be one complete line that parses
+  as a number, so a silent or refusing laser throws, naming the command. `initialize` reads `?STA`, `?L` and `?SP`,
+  throws if any is missing, and closes a port it opened. Each command and its reply hold a lock. `query`, `status`
+  and `getpower` are not exported; call them through `CoherentSapphireControl` (in `HardwareImplementations`).
+  `min_power` and `max_power` default to `nothing`: `setpower` checks no bound the caller did not pass, and a
+  setpoint the laser refuses throws when `?SP` does not read it back.
 - **`MicroscopeControl.NIDAQmx`**: all of National Instruments' NI-DAQmx C API. A public submodule, not exported:
   `using MicroscopeControl.NIDAQmx`, or `import MicroscopeControl.NIDAQmx as DAQmx`; `using MicroscopeControl` adds
   none of its names.

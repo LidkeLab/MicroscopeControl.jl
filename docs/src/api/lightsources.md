@@ -61,6 +61,14 @@ Order = [:module, :type, :function, :constant, :macro]
 Filter = t -> Main.mc_public(t)
 ```
 
+## Coherent Sapphire 561 nm
+
+```@autodocs
+Modules = [HardwareImplementations.CoherentSapphireControl]
+Order = [:module, :type, :function, :constant, :macro]
+Filter = t -> Main.mc_public(t)
+```
+
 ## Vortran 488 nm
 
 ```@autodocs
@@ -81,12 +89,13 @@ Filter = t -> Main.mc_public(t)
 
 Helpers the interface and the drivers define but do not make public: the diode-loop checks, the modulator helpers
 other than the public lifecycle functions (`open_modulator!`, `close_modulator!` and the rest are in the interface
-section above), and the Kinesis SDK bindings of the TCube driver.
+section above), the Kinesis SDK bindings of the TCube driver, and the Coherent Sapphire driver's `query`, `status` and `getpower`, which are called qualified.
 
 ```@autodocs
 Modules = [HardwareInterfaces.LightSourceInterface, HardwareImplementations.SimulatedLight,
            HardwareImplementations.SimulatedDiodeLaser, HardwareImplementations.TCubeLaserControl,
-           HardwareImplementations.CrystaLaserControl, HardwareImplementations.VortranLaserControl,
+           HardwareImplementations.CrystaLaserControl, HardwareImplementations.CoherentSapphireControl,
+           HardwareImplementations.VortranLaserControl,
            HardwareImplementations.TransmissionDaqControl]
 Filter = t -> Main.mc_internal(t)
 ```
