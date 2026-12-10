@@ -35,8 +35,8 @@ end
 
 # LibSerialPort timeouts are a CUMULATIVE budget: every read call uses at least 1 ms of it, and once it is spent the
 # next read throws `Timeout` (and the budget then reads 0 = wait forever). Set once at `openport`, the 10 s budget ran
-# out after a few thousand commands, so one command in a few thousand failed and reset the port (rig, 2026-10-15,
-# 1 in 2500-5000 at 400 Hz). It is re-armed here for every command, so `rwtimeout` is the limit of ONE command.
+# out after a few thousand commands, so a command at that point failed and reset the port, and a DAC write was lost.
+# It is re-armed here for every command, so `rwtimeout` is the limit of ONE command.
 #
 # The serial calls go through the five one-line wrappers below, so the tests can replace them with a recorder
 # (`test/triggerscope.jl`) and run the constructor, `writecommand`, `readresponse` and the command functions

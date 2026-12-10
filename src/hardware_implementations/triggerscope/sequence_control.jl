@@ -56,9 +56,8 @@ end
     progttl(scope::Triggerscope4, programline::Int, ttlnum::Int, ttlval::Bool)
 
 Program TTL output `ttlnum` to go high or low at program line `programline` by sending
-`PROG_TTL,<line>,<ttl>,<0 or 1>`. `[limitation]` After the command is written the function assigns into
-`scope.ttloutputs`, which is an `Int` (the output count) rather than a vector, so the call throws a
-`MethodError` and never returns the response line; the command itself has already been sent.
+`PROG_TTL,<line>,<ttl>,<0 or 1>`, and return the response line. `scope.ttlvalues[ttlnum]` is set to `ttlval`
+after the reply is read, so a failed command leaves it as it was.
 """
 function progttl(scope::Triggerscope4, programline::Int, ttlnum::Int, ttlval::Bool)
     #Build string
@@ -77,8 +76,8 @@ end
 
 Program DAC channel `dacnum` to `voltage` volts at program line `programline` by sending
 `PROG_DAC,<line>,<dac>,<code>`, and return the response line. The 16-bit code comes from the range in
-`scope.dacranges[dacnum]` (see [`setdac`](@ref)); `scope.dacvalues[dacnum]` is set to that code. The
-voltage is not range-checked.
+`scope.dacranges[dacnum]` (see [`setdac`](@ref)); `scope.dacvalues[dacnum]` is set to that code. A voltage
+the range cannot encode throws an `ArgumentError` before anything is sent (see [`volttooutput`](@ref)).
 """
 function progdac(scope::Triggerscope4, programline::Int, dacnum::Int, voltage::Float64)
     # the range lookup, the encoding, the write and its reply in one transaction (see `setdac`)
