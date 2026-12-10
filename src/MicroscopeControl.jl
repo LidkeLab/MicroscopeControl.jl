@@ -22,6 +22,14 @@ export export_state, initialize, shutdown, get_state, set_state, gui
 # Hardware interfaces (abstract types + method signatures)
 include("hardware_interfaces/HardwareInterfaces.jl")
 @reexport using .HardwareInterfaces
+using .HardwareInterfaces.LightSourceInterface: LightsOffError
+public LightsOffError
+
+# NI's NI-DAQmx C API, all of it (generated from NI's header), and a Julia layer over it. A public submodule, not
+# exported, and none of its names are brought into this module: `using MicroscopeControl.NIDAQmx`. Defined before
+# the hardware implementations because the NI card driver (`NIdaq`) runs on it.
+include("hardware_implementations/nidaq/nidaqmx/NIDAQmx.jl")
+public NIDAQmx
 
 # Hardware implementations (concrete device drivers)
 include("hardware_implementations/HardwareImplementations.jl")
@@ -49,5 +57,10 @@ export save_h5, save_attributes_and_data
 # Claude Code skill installer for downstream repos
 include("skills.jl")
 export install_skills, uninstall_skills, list_skills
+
+# The instrument-agent layer's command machinery: a public submodule, not exported, so `using MicroscopeControl`
+# gains no name from it (`using MicroscopeControl.Agent` brings in its exports).
+include("agent/Agent.jl")
+public Agent
 
 end

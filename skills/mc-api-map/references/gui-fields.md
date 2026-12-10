@@ -1,12 +1,13 @@
-# Fields the shared GUI panels read (MicroscopeControl.jl v0.2.0)
+# Fields the shared GUI panels read (MicroscopeControl.jl, checked at 0.2.7-DEV)
 
 The generated `api-map.md` beside this file lists methods only. The interface
 `gui` panels are real shared implementations that also read **fields by name**,
-so a device can satisfy every method and still throw `FieldError` when its panel
-opens. Enumerated from `stage_interface/gui.jl` and `camera_interface/gui.jl`,
+so a device can satisfy every method and still throw a missing-field error when
+its panel opens (a `FieldError` on Julia 1.12 and later, an `ErrorException` on
+1.11). Enumerated from `stage_interface/gui.jl` and `camera_interface/gui.jl`,
 then checked with `hasfield` against every device type and by opening the
-panels under `xvfb-run -a` (executed). `[guarantee]`/`[limitation]` as in
-`mc-system-design`.
+panels under `xvfb-run -a` (the field and panel statements are asserted by the
+suite's `testing` group where they say so). Labels as in `mc-system-design`.
 
 ## `gui(::Stage)`
 
@@ -30,20 +31,33 @@ Methods called (arity follows `dimensions`): `initialize`, `shutdown`,
 follow `StageFormat` in `stage_interface/interface_types.jl`: positions
 `Float64`, ranges `Tuple{Float64,Float64}`.
 
+`ProScanStage` and `NanoScanZStage` carry every field the panel reads (`stagelabel`, `dimensions`, `connectionstatus`,
+`targ_*`, `real_*`, `range_*`) and none of the optional ones. **[limitation, 0.2.7-DEV]** The panel calls
+`move(stage, ...)` without a keyword, and both drivers' `move` waits for the move to end by default (`wait = true`),
+so the panel does not respond while a move runs. The panel's Home button fails on both (`home` is not implemented): the
+2-D panel (`ProScanStage`) logs `Stage move refused`, and the 1-D panel's callback throws. The shared panels' steps start at
+`StageInterface.panel_step(stage)`: 0.1 for every stage except `ProScanStage`, whose controller moves in whole um, so it
+starts at 1.0 (the step boxes show it as their placeholder). The Stop button throws on `NanoScanZStage`, whose controller has no stop command.
+
+**[guarantee, 0.2.7-DEV]** (since 0.2.7) Step boxes accept only finite, positive numbers. The 2D panel
+catches and logs refused moves and restores its previous target display.
+
 | Device | Missing GUI fields | Panel opens (no hardware)? |
 |---|---|---|
-| `SimStage1d/2d/3d` | `stagelabel` (they have `label`) | **no: `FieldError` [limitation]** |
+| `SimStage1d/2d/3d` | `stagelabel` (they have `label`) | **no: a missing-field error [limitation, suite: testing]** |
 | `PIStage` (2d) | `driftcorrectionstatus` (guarded); z fields unused | yes |
 | `MCLStage` | `servostatus`, `driftcorrectionstatus` (both guarded) | yes |
 | `MCS2Stage` | `driftcorrectionstatus` (guarded) | yes |
 | `N472` | `targ_*`, `real_*`, `range_*`, `driftcorrectionstatus` | has its own `gui(::N472)` override |
+| `ProScanStage` (2d) | `servostatus`, `driftcorrectionstatus` (both guarded) | yes |
+| `NanoScanZStage` (1d) | `servostatus`, `driftcorrectionstatus` (both guarded) | yes |
 
 ## `gui(::Camera)`
 
 | Field | Read by | Notes |
 |---|---|---|
 | `unique_id` | `"Unique ID: " * camera.unique_id` and the window title | must be a `String`: `ThorCamCSCCamera` has `unique_id::Vector{UInt8}`, so the concatenation throws |
-| `exposure_time` | textbox, `parse(Float64, text)` assigned back | `Float64` on Sim, DCAM4, DCX; `Clonglong` on `ThorCamCSCCamera`, where assigning a non-integer parsed value is an `InexactError` |
+| `exposure_time` | textbox, `parse(Float64, text)` assigned back | `Float64` on Sim, DCAM4, DCX, Andor SDK3; `Clonglong` on `ThorCamCSCCamera`, where assigning a non-integer parsed value is an `InexactError` |
 | `roi::CameraROI` | textbox reads and assigns `roi.x_start, roi.y_start, roi.width, roi.height`; display sized from `roi.height`, `roi.width` | MC's `CameraROI`, or a type with those four `Int` fields |
 | `capture_mode` | dropdown built from `instances(typeof(camera.capture_mode))` | must be an `Enum` |
 | `trigger_mode` | same | must be an `Enum` |
@@ -53,31 +67,42 @@ follow `StageFormat` in `stage_interface/interface_types.jl`: positions
 Methods called: `capture` (**its return value is used as the frame**),
 `getlastframe` (live loop), `abort`, `live`/`sequence` via
 `start_live`/`start_sequence`. `DCAM4Camera`, `SimCamera`, `ThorCamCSCCamera`,
-`ThorcamDCXCamera` all carry every field (executed), but **presence is
+`ThorcamDCXCamera`, `AndorSDK3Camera` all carry every field (suite: testing), but **presence is
 necessary, not sufficient**: the CSC types above break the panel even though
-`hasfield` passes for all seven. Check types, not just names. `[limitation]` the
-mode-dropdown callback assigns to a `camera` name outside its scope
-(`create_menu`), so the dropdowns are not a reliable way to change mode; and
-because `capture(::SimCamera)` returns an enum, "Start Capture" only works for
-cameras whose `capture` returns the frame.
+`hasfield` passes for all seven. Check types, not just names. **[guarantee, 0.2.7-DEV]**
+(since 0.2.7) the capture dropdown changes `capture_mode` and the trigger dropdown changes
+`trigger_mode`; each callback receives the camera and updates only its selected field.
+**[limitation, 0.2.7-DEV]** because `capture(::SimCamera)` returns an enum, "Start Capture"
+only works for cameras whose `capture` returns the frame.
 
 ## `gui(::LightSource)` and `gui(::Attenuator)`
 
-Read `unique_id` and `properties` (`LightSourceProperties.min_power`,
-`max_power`, `power`; `AttenuatorProperties`). Every current light and the
-`LCC1620` carry both (executed). **Fixed in 0.2.1:** the light panel's slider
-and toggle used to be wired with `lift`, which fires on creation, so opening
-the panel called `setpower(light, 0.5)` immediately, then `light_on`/
-`light_off` on the toggle's initial value: opening a GUI was a hardware
-write. Both are now wired with `on` (fires only on a later change) and
-initialised from `properties.power`/`properties.is_on`, so opening **this**
-panel is observably read-only. The fix is scoped to the shared light panel;
-it is not a guarantee about the others, and `gui(::DAQ)` still calls
-`showdevices`/`showchannels` at construction.
+**[guarantee, 0.2.7-DEV]** (since 0.2.7) The light panel reads `unique_id` and
+`properties.is_on`; plain lights use `properties.min_power`, `max_power`,
+`power` and `power_unit`. `CrystaLaser`, `VortranLaser` and `DaqTrLight` use
+`min_voltage`, `max_voltage`, `level_requested` and unit `V`, independent of
+`properties.power`. The attenuator panel continues to read `unique_id` and
+`AttenuatorProperties`.
 
-From 0.2.5 this panel serves only the lights that are not a `DiodeLaser`
+**[guarantee, 0.2.7-DEV]** Opening the light panel issues no command (since 0.2.1). Since 0.2.7 the slider spans
+the full native range; a NaN or out-of-range start falls back to the bottom.
+The textbox accepts only numbers within those bounds. Each submission issues
+one guarded command, including repeats of the displayed value and retries after
+failure; slider synchronization does not issue a second command. The textbox
+follows slider changes. A refusal or transport failure appears in the panel,
+with the output toggle corrected to the driver's state after level and output
+commands and polls `properties.is_on` twice a second without issuing commands;
+window close stops the poll. The requested line refreshes after toggle
+commands, including when an unstaged single-line light enables at the
+clamped 1.0 V default.
+**[guarantee, 0.2.7-DEV]** Generic `gui(::LightSource)` returns the displayed
+`GLMakie.Screen`; the diode panels return their figure. **[limitation, 0.2.7-DEV]** closing a panel leaves its light as it was;
+teardown is `lights_off` (`mc-system-design`'s `references/driver-caveats.md`, "DAQ voltage-light state").
+
+**[guarantee, 0.2.7-DEV]** This panel serves the lights that are not a `DiodeLaser`
 (`CrystaLaser`, `VortranLaser`, `DaqTrLight`, `SimLight`); a `DiodeLaser` has its
-own, below.
+own panel below. `gui(::DAQ)` still queries `showdevices`/`showchannels` at
+construction **[limitation, 0.2.7-DEV]**.
 
 ## `gui(::DiodeLaser)` (0.2.5)
 
@@ -108,13 +133,14 @@ Methods called, each only on a user action: `setcurrent!`/`setoutputpower!` (sli
 or textbox), `light_on`/`light_off` (toggle), `loop_status` (the Read button, or
 the Poll toggle at 2 Hz, which stops when turned off or the window closes).
 
-`[guarantee]` Opening either panel issues **no command and no read**: the readout
+**[guarantee, 0.2.7-DEV]** Opening either panel issues **no command and no read**: the readout
 shows "not read yet" until Read is pressed or Poll (off at construction) is
 turned on. On a `SimDiodeLaser` this is checkable: `laser.log` gains nothing when
-the panel opens. `[guarantee]` The textbox accepts only a number within the
+the panel opens. **[guarantee, 0.2.7-DEV]** The textbox accepts only a number within the
 slider's range, the same bounds the driver enforces; anything else is not
-applied and the border turns red. An entry moves the slider, so it issues exactly
-one command. The "commanded" line is refreshed from the device's fields only after
+applied and the border turns red. Each submission issues exactly one guarded
+command, including when the slider position stays the same; the textbox follows
+slider changes. The "commanded" line is refreshed from the device's fields only after
 the command returns, and a refusal is shown in the panel as `refused: <message>`,
 not thrown out of the callback.
 

@@ -36,6 +36,16 @@ module _ShadowFixture
     gui(::S) = :shadow
 end
 
+# A system with no methods of its own, for the agent layer's contract stubs (MicroscopeControl.Agent).
+struct _ContractDummySystem <: MicroscopeControl.AbstractSystem end
+
+# A module that loads both MicroscopeControl and MicroscopeControl.Agent, as an instrument package does: an exported
+# name of either that the other also exports, as another object, would be ambiguous (undefined) here.
+module _AgentUsingBoth
+    using MicroscopeControl
+    using MicroscopeControl.Agent
+end
+
 # true iff the most specific method for these argument types is defined on T itself
 function has_specific_method(f, T, argtypes...)
     sig = Tuple{T, argtypes...}
@@ -98,7 +108,7 @@ end
     # fallbacks by construction -- any method they do have had to be written
     # directly against the concrete device. Hierarchy fix (making SLM/TRIG
     # `<: AbstractInstrument`) is a follow-up, not addressed here.
-    # MLSLM has no initialize/shutdown/export_state/gui methods of its own at all.
+    # MLSLM has no initialize/shutdown/gui methods of its own.
     # Triggerscope4 defines initialize/shutdown itself, gets gui from the shared
     # `gui(::TRIG)`, but has no export_state.
     # ThorCamCSCCamera lacks a lifecycle method (pre-existing, not touched by
@@ -112,10 +122,11 @@ end
     # and the exclusion is gone with it, which is what makes the generic
     # assertion below cover this type. The 2-arg form was a deprecated
     # forwarder, kept until the next breaking release.
+    # Export is checked before lifecycle/GUI exclusions, including MLSLM.
     no_core_methods = Set([:MLSLM])
     no_initialize = Set([:ThorCamCSCCamera])
     no_shutdown = Set{Symbol}()
-    no_export_state = Set([:MLSLM, :Triggerscope4, :ThorCamCSCCamera])
+    no_export_state = Set([:Triggerscope4])
 
     interfaces = (MC.Stage, MC.Camera, MC.LightSource, MC.DAQ, MC.Attenuator, MC.SLM, MC.TRIG, MC.BeamSteerer)
 
@@ -136,12 +147,11 @@ end
                 nameof(T) === :StageFormat && continue # not a device, a config format
                 nameof(T) === :_ContractDummyStage && continue # test fixture, not a device
                 T === _ShadowFixture.S && continue # shadow-guard fixture, not a device
+                nameof(T) in no_export_state || @test has_lifecycle_method(MC.export_state, T, iface)
                 nameof(T) in no_core_methods && continue
                 nameof(T) in no_initialize || @test has_lifecycle_method(MC.initialize, T, iface)
                 nameof(T) in no_shutdown || @test has_lifecycle_method(MC.shutdown, T, iface)
                 @test has_working_gui(T)
-                nameof(T) in no_export_state && continue
-                @test has_lifecycle_method(MC.export_state, T, iface)
             end
         end
     end
@@ -350,6 +360,32 @@ end
         end
         # Not an instrument: no panel, no shared lifecycle stubs.
         @test !(MC.AbstractModulationControl <: MC.AbstractInstrument)
+    end
+
+    # The instrument-agent layer is a public submodule, not exported: `using MicroscopeControl` gains no name from
+    # it, its exports resolve beside MicroscopeControl's, the system contract's required functions throw, its hooks
+    # have defaults, and run_command is one path: the layer's one method, which no instrument extends.
+    @testset "Agent layer" begin
+        AG = MC.Agent
+        @test Base.ispublic(MC, :Agent) && !Base.isexported(MC, :Agent)
+        @test all(n -> isdefined(AG, n), names(AG))                      # every public name is defined
+        exported(m) = [n for n in names(m) if Base.isexported(m, n) && n !== nameof(m)]
+        @test isempty(intersect(exported(AG), exported(MC)))
+        @test isempty([n for n in union(exported(AG), exported(MC)) if !isdefined(_AgentUsingBoth, n)])
+        @test isempty(Test.detect_ambiguities(AG))
+        sys = _ContractDummySystem()
+        @test_throws "not implemented" AG.command_core(sys)
+        @test_throws "not implemented" AG.make_safe!(sys)
+        @test_throws "not implemented" AG.run_command(sys, :x)     # every system holds a CommandCore
+        @test AG.system_status(sys) == Dict{String,Any}() && isempty(AG.heartbeat_fields(sys))
+        @test AG.heartbeat_tick!(sys) === nothing
+        @test AG.is_aborted(sys, AG.Aborted()) && !AG.is_aborted(sys, :done)
+        c = AG.Command(; name=:x, doc="", confirm=false, plan=(s, a) -> AG.CommandPlan(; command=:x), execute=(s, a) -> 1)
+        @test AG.after_execute(sys, c, Dict{Symbol,Any}(), :result) === :result
+        # MC's own methods only: this process loads no instrument. An instrument defines no method of run_command, and
+        # the instrument's body, a later part of the layer, checks that per system when it attaches one.
+        @test length(methods(AG.run_command)) == 1
+        @test !any(n -> Base.ispublic(AG, n), (:_check_stopped, :StopLatch, :_Flag, :_Run, :_End, :_arm_abort!))   # internal
     end
 
     @testset "Stub throws" begin

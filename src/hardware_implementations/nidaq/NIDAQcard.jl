@@ -1,9 +1,10 @@
 """
-    Module for the NI USB DAQs.
+    Module for the NI USB DAQs. The driver runs on [`MicroscopeControl.NIDAQmx`](@ref), bound here as
+    `NIDAQcard.NIDAQmx`.
 """
 module NIDAQcard
 
-using DAQmx
+import ...MicroscopeControl: NIDAQmx
 using ...MicroscopeControl.HardwareInterfaces.DAQInterface
 
 import ...MicroscopeControl: export_state, initialize, shutdown
@@ -15,6 +16,7 @@ export NIDAQModulator
 
 include("types.jl")
 include("interface_methods.jl")
+include("voltage_lights.jl")
 include("modulator.jl")
 
 end

@@ -5,25 +5,12 @@ A dictionary defines functions of corresponding channel types.
 `channeltype`: "AI","AO","DI","DO","CI","CO"
 """
 channelfunctions = Dict{String,Function}(
-    "AI" => DAQmx.ai_channels,
-    "AO" => DAQmx.ao_channels,
-    "DI" => DAQmx.di_lines,
-    "DO" => DAQmx.do_lines,
-    "CI" => DAQmx.ci_channels,
-    "CO" => DAQmx.co_channels,
-)
-
-"""
-    taskfunctions
-
-A dictionary defines types of corresponding task types.
-`tasktype`: "AI","AO","DI","DO"
-"""
-taskfunctions = Dict{String,Type}(
-    "AI" => DAQmx.AITask,
-    "AO" => DAQmx.AOTask,
-    "DI" => DAQmx.DITask,
-    "DO" => DAQmx.DOTask,
+    "AI" => NIDAQmx.ai_channels,
+    "AO" => NIDAQmx.ao_channels,
+    "DI" => NIDAQmx.di_lines,
+    "DO" => NIDAQmx.do_lines,
+    "CI" => NIDAQmx.ci_channels,
+    "CO" => NIDAQmx.co_channels,
 )
 
 """
@@ -35,7 +22,7 @@ List available devices.
 - `daq::NIdaq`: A NIdaq type.
 """
 function DAQInterface.showdevices(daq::NIdaq)
-    DAQmx.device_names()
+    NIDAQmx.device_names()
 end
 
 """
@@ -52,16 +39,59 @@ function DAQInterface.showchannels(daq::NIdaq,channeltype::String,device::String
     channelfunctions[channeltype](device)
 end
 
-# The vendor (DAQmx) boundary of the ranged `createtask`: allocate a task, add a voltage channel with a range, clear a task.
-# Plain functions so a test can replace them (same seam practice as the Kinesis wrappers) and run the production
-# `createtask` body, its failed-setup cleanup included, without DAQmx.
-ai_alloc() = DAQmx.AITask()
-ao_alloc() = DAQmx.AOTask()
-ai_add!(task, channel, lo, hi) = DAQmx.add_ai_voltage!(task, channel; min_val=lo, max_val=hi)
-ao_add!(task, channel, lo, hi) = DAQmx.add_ao_voltage!(task, channel; min_val=lo, max_val=hi)
-task_clear!(task) = DAQmx.clear!(task)
-# One scalar analogue write with an explicit DAQmx timeout (seconds); `setvoltage` keeps DAQmx's 10 s default.
-ao_write!(task, v, timeout) = DAQmx.write_scalar(task, v; auto_start=true, timeout=timeout)
+# The vendor (NI-DAQmx) boundary of `createtask` for analog tasks: allocate a task, add a voltage channel with a range,
+# clear a task. Plain functions so a test can replace them (same seam practice as the Kinesis wrappers) and run the
+# production `createtask` body, its failed-setup cleanup included, without NI-DAQmx.
+ai_alloc() = NIDAQmx.AITask()
+ao_alloc() = NIDAQmx.AOTask()
+ai_add!(task, channel, lo, hi) = NIDAQmx.add_ai_voltage!(task, channel; min_val=lo, max_val=hi)
+ao_add!(task, channel, lo, hi) = NIDAQmx.add_ao_voltage!(task, channel; min_val=lo, max_val=hi)
+task_clear!(task) = NIDAQmx.clear!(task)
+# One scalar analogue write with an explicit NI-DAQmx timeout (seconds); `setvoltage` keeps NI-DAQmx's 10 s default.
+ao_write!(task, v, timeout) = NIDAQmx.write_scalar(task, v; auto_start=true, timeout=timeout)
+
+# Allocate a task with `alloc` and add its channel with `add!(task)`. A refused channel clears the task it was to go
+# in before the error is rethrown; a task that cannot be cleared either is handed back in `UnreleasedTask`. Every
+# `createtask` path goes through here.
+function setup_task(alloc, add!)
+    task = alloc()
+    try
+        add!(task)
+    catch e
+        try
+            task_clear!(task)   # the task exists even when the channel was refused
+        catch
+            throw(DAQInterface.UnreleasedTask(task, e))   # still allocated: the caller keeps the handle
+        end
+        rethrow()
+    end
+    return task
+end
+
+# An analog task with one voltage channel with the range [lo, hi].
+ranged_task(alloc, add!, channel::String, lo::Float64, hi::Float64) =
+    setup_task(alloc, task -> add!(task, channel, lo, hi))
+
+"""
+    single_line(channel::AbstractString) -> Union{Int,Nothing}
+
+`K` when the physical channel name `channel` is exactly one digital line, `.../portN/lineK` with no `,` and no `:`
+anywhere in it; `nothing` for anything else (a whole port, a range such as `.../line0:3`, a list). NI's channel names
+are case-insensitive, and so is this. A name ending `/lineK` with no port before it (`Dev1/line5`) counts as line `K`,
+as the driver has always read it. The one test of "one line" that `do_port_word` and `di_level` share; the line
+grouping `createtask` and `addchannel!` choose follows the same case-insensitive reading of `/line`.
+"""
+function single_line(channel::AbstractString)
+    (occursin(',', channel) || occursin(':', channel)) && return nothing
+    m = match(r"/(?:port\d+/)?line(\d+)$"i, channel)
+    return m === nothing ? nothing : parse(Int, m.captures[1])
+end
+
+# How digital lines are grouped, by `createtask` and `addchannel!` alike: a channel string naming lines (`/line`, in any
+# case: `.../port0/line1`, `.../Port0/Line0:7`, a list of lines) gets a channel per line; one naming whole ports
+# (`.../port0`) one channel for all the port's lines, which is what NI requires for a port.
+line_grouping(channel::AbstractString) =
+    occursin(r"/line"i, channel) ? NIDAQmx.ChannelPerLine : NIDAQmx.ChannelForAllLines
 
 """
     createtask(daq::NIdaq,tasktype::String,channel::String; min_val=nothing, max_val=nothing)
@@ -73,12 +103,20 @@ Create a task of a given task type and channel.
 - `tasktype::String`: A task type. Options are "AI","AO","DI","DO".
 - `channel::String`: A channel name, obtained from `showchannels`.
 - `min_val`, `max_val`: for "AI" and "AO", the voltage range to create the channel with, both or neither
-  (`ArgumentError` otherwise, and for "DI"/"DO"). They go to DAQmx as given, so DAQmx refuses a range the
-  device lacks (error -200077 for 0-10 V on a USB-6008) rather than the driver choosing another. With neither,
-  the driver queries the device: the widest range for "AI", the first for "AO".
+  (`ArgumentError` otherwise, and for "DI"/"DO"). They go to NI-DAQmx as given, so NI-DAQmx refuses a range the
+  device lacks (error -200077 for 0-10 V on a USB-6008, recorded in the archive's
+  `NationalInstruments/SDK/nidaqmx/BINDING.md`) rather than the driver choosing another. With neither,
+  the driver queries the device: the last range it lists for "AI", the first for "AO".
+
+A "DI" or "DO" channel naming lines (`Dev1/port0/line1`, `Dev1/port0/line0:3`, in any case) is made with a channel per
+line; one naming a whole port (`Dev1/port0`) with one channel for all its lines, as NI requires for a port.
 
 # Returns
-- `t::DAQmx.Task`: A DAQmx Task type.
+- `t::NIDAQmx.DAQTask`: the task, an `NIDAQmx.AITask`, `AOTask`, `DITask` or `DOTask`.
+
+NI-DAQmx failures throw `NIDAQmx.DAQmxError`, with NI's code and message. A channel NI-DAQmx refuses leaves no task
+behind: the task made for it is cleared before the error is rethrown, and if NI refuses that too, the error is a
+`DAQInterface.UnreleasedTask` holding the task, which `deletetask` can clear later.
 """
 function DAQInterface.createtask(daq::NIdaq, tasktype::String, channel::String; min_val=nothing, max_val=nothing)
     (min_val === nothing) == (max_val === nothing) || throw(ArgumentError(
@@ -90,86 +128,52 @@ function DAQInterface.createtask(daq::NIdaq, tasktype::String, channel::String; 
     device = String(split(channel, "/")[1])
 
     if tasktype == "AI"
-        if ranged
-            task = ai_alloc()
-            try
-                ai_add!(task, channel, Float64(min_val), Float64(max_val))
-            catch e
-                try
-                    task_clear!(task)   # the task exists even when the channel was refused
-                catch
-                    throw(DAQInterface.UnreleasedTask(task, e))   # still allocated: the caller keeps the handle
-                end
-                rethrow()
-            end
-            return task
+        if !ranged
+            # Query the device's AI voltage ranges and use the last row; a device that lists none gets NI's default.
+            ranges = NIDAQmx.ai_voltage_ranges(device)
+            isempty(ranges) && return setup_task(ai_alloc, task -> NIDAQmx.add_ai_voltage!(task, channel))
+            min_val, max_val = ranges[end, :]
         end
-        # Query device's AI voltage range
-        ranges = DAQmx.ai_voltage_ranges(device)
-        if isempty(ranges)
-            # Use default range if none available
-            return DAQmx.AITask(channel)
-        end
-        # Use the widest range (last row)
-        min_val, max_val = ranges[end, :]
-        task = DAQmx.AITask()
-        DAQmx.add_ai_voltage!(task, channel; min_val=min_val, max_val=max_val)
-        return task
+        return ranged_task(ai_alloc, ai_add!, channel, Float64(min_val), Float64(max_val))
     elseif tasktype == "AO"
-        if ranged
-            task = ao_alloc()
-            try
-                ao_add!(task, channel, Float64(min_val), Float64(max_val))
-            catch e
-                try
-                    task_clear!(task)   # the task exists even when the channel was refused
-                catch
-                    throw(DAQInterface.UnreleasedTask(task, e))   # still allocated: the caller keeps the handle
-                end
-                rethrow()
-            end
-            return task
+        if !ranged
+            # Query the device's AO voltage ranges and use the first (typically only) one.
+            ranges = NIDAQmx.ao_voltage_ranges(device)
+            isempty(ranges) && return setup_task(ao_alloc, task -> NIDAQmx.add_ao_voltage!(task, channel))
+            min_val, max_val = ranges[1, :]
         end
-        # Query device's AO voltage range
-        ranges = DAQmx.ao_voltage_ranges(device)
-        if isempty(ranges)
-            # Use default range if none available
-            return DAQmx.AOTask(channel)
-        end
-        # Use the first (typically only) range
-        min_val, max_val = ranges[1, :]
-        task = DAQmx.AOTask()
-        DAQmx.add_ao_voltage!(task, channel; min_val=min_val, max_val=max_val)
-        return task
+        return ranged_task(ao_alloc, ao_add!, channel, Float64(min_val), Float64(max_val))
     elseif tasktype == "DI"
-        return DAQmx.DITask(channel)
+        return setup_task(NIDAQmx.DITask,
+                          task -> NIDAQmx.add_di_chan!(task, channel; line_grouping=line_grouping(channel)))
     elseif tasktype == "DO"
-        return DAQmx.DOTask(channel)
+        return setup_task(NIDAQmx.DOTask,
+                          task -> NIDAQmx.add_do_chan!(task, channel; line_grouping=line_grouping(channel)))
     else
         error("Unknown task type: $tasktype")
     end
 end
 
 """
-    addchannel!(daq::NIdaq, t::DAQmx.Task, tasktype::String, channel::String)
+    addchannel!(daq::NIdaq, t::NIDAQmx.DAQTask, tasktype::String, channel::String)
 
 Add a channel to an existing task.
 
 # Arguments
 - `daq::NIdaq`: A NIdaq type.
-- `t::DAQmx.Task`: A DAQmx Task.
+- `t::NIDAQmx.DAQTask`: An NIDAQmx task.
 - `tasktype::String`: A task type. Options are "AI","AO","DI","DO".
-- `channel::String`: A channel name, obtained from `showchannels`.
+- `channel::String`: A channel name, obtained from `showchannels`. Digital lines are grouped as in `createtask`.
 """
-function DAQInterface.addchannel!(daq::NIdaq, t::DAQmx.Task, tasktype::String, channel::String)
+function DAQInterface.addchannel!(daq::NIdaq, t::NIDAQmx.DAQTask, tasktype::String, channel::String)
     if tasktype == "AI"
-        DAQmx.add_ai_voltage!(t, channel)
+        NIDAQmx.add_ai_voltage!(t, channel)
     elseif tasktype == "AO"
-        DAQmx.add_ao_voltage!(t, channel)
+        NIDAQmx.add_ao_voltage!(t, channel)
     elseif tasktype == "DI"
-        DAQmx.add_di_chan!(t, channel)
+        NIDAQmx.add_di_chan!(t, channel; line_grouping=line_grouping(channel))
     elseif tasktype == "DO"
-        DAQmx.add_do_chan!(t, channel)
+        NIDAQmx.add_do_chan!(t, channel; line_grouping=line_grouping(channel))
     else
         error("Unknown task type: $tasktype")
     end
@@ -178,188 +182,213 @@ end
 
 
 """
-    setvoltage(daq::NIdaq,t::DAQmx.AOTask,voltage::Float64)
+    setvoltage(daq::NIdaq,t::NIDAQmx.AOTask,voltage::Float64)
 
 Set the voltage of an analog output task.
 
 # Arguments
 - `daq::NIdaq`: A NIdaq type.
-- `t::DAQmx.AOTask`: A DAQmx AOTask type.
+- `t::NIDAQmx.AOTask`: An `NIDAQmx.AOTask`.
 - `voltage::Float64`: The voltage to set the task to, unit: volt.
 
 # Returns
 - `ret::Int`: The number of samples written to the task.
 """
-function DAQInterface.setvoltage(daq::NIdaq, t::DAQmx.AOTask, voltage::Float64)
-    DAQmx.write_scalar(t, voltage; auto_start=true)
+function DAQInterface.setvoltage(daq::NIdaq, t::NIDAQmx.AOTask, voltage::Float64)
+    NIDAQmx.write_scalar(t, voltage; auto_start=true)
     return 1
 end
 
 """
     do_port_word(channels::Vector{String}, value::Float64) -> UInt32
 
-The `UInt32` to hand `DAQmxWriteDigitalScalarU32` for a digital output task
-holding `channels`, given a requested `value`.
+The `UInt32` to hand NI for a digital output task whose channels are on the physical lines or ports `channels`
+(`NIDAQmx.physical_channel_names`, so a line named "shutter" is its line), given a requested `value`.
 
-Digital scalar writes are **port format**: bit `n` is line `n` of the port,
-even when the task holds a single line. So a task on `Dev1/port0/line1`
-written with `1` drives nothing — bit 0 is line 0, which is not in the task.
-Only line 0 ever worked. Confirmed on hardware (NI-DAQmx 23.5, USB-6008): a
-TTL shutter on `port0/line1` did not respond to `1`, and did respond to `2`.
+Digital writes are **port format**: bit `n` is line `n` of the port, even when the task holds a single line. So a
+task on `Dev1/port0/line1` written with `1` drives nothing: bit 0 is line 0, which is not in the task. Only line 0
+ever worked. Confirmed on hardware (NI-DAQmx 23.5, USB-6008): a TTL shutter on `port0/line1` did not respond to `1`,
+and did respond to `2`. The archive's `NationalInstruments/SDK/nidaqmx/BINDING.md` (section "Digital lines") records
+the fact and its source.
 
-So the word depends on what the task actually holds:
-- one **line** channel (`.../portN/lineK`) — the value is a level, and the
-  word is `UInt32(value != 0) << K`. Any value other than `0` or `1` is
-  rejected: it is almost certainly a caller pre-shifting to work around this
-  very defect, and shifting it again would drive a *different* line.
-- one **port** channel (`.../portN`) — the value is already a port word and is
-  passed through. The old behaviour was correct for this case.
-- more than one channel — rejected. A single scalar across several lines is
-  ambiguous, and guessing is what produced the defect.
+So the word depends on what the task's one channel covers (see [`single_line`](@ref)):
+- exactly one **line** (`.../portN/lineK`): the value is a level, and the word is `UInt32(value != 0) << K`. Any
+  value other than `0` or `1` is rejected: it is almost certainly a caller pre-shifting to work around this very
+  defect, and shifting it again would drive a *different* line.
+- anything else (a whole port `.../portN`, or several lines grouped into one channel, as a range `.../line0:3` or a
+  list `.../line0,.../line3`): NI's data for such a channel is port format, so the value **is** the port word and is
+  passed through. A value that is not a word (negative, fractional, above 32 bits) throws `InexactError`.
+
+More than one channel is rejected: one value across several channels has no single word. Write a matrix, one column
+per channel, with the array `setvoltage`.
 
 This is split out from `setvoltage` so it can be tested without a DAQ.
 """
 function do_port_word(channels::Vector{String}, value::Float64)
     length(channels) == 1 || error(
         "setvoltage(::NIdaq, ::DOTask, value): the task holds $(length(channels)) channels " *
-        "($(join(channels, ", "))). A single scalar across several digital lines is ambiguous; " *
-        "use one task per line, or write the port word to a port-wide task.")
+        "($(join(channels, ", "))). A single scalar across several digital channels is ambiguous; " *
+        "write a matrix with one column per channel, or use one task per line, or a port-wide task with the port word.")
     channel = channels[1]
-    line = match(r"/line(\d+)$", channel)
-    port = match(r"/port\d+$", channel)
-    if line === nothing && port === nothing
-        # NOT a fallback to port semantics. `DAQmx.channel_names` returns
-        # VIRTUAL names, which DAQmx lets you assign independently of the
-        # physical line, and the wrapper exposes no physical-name lookup. So a
-        # task on line 1 named "shutter" is indistinguishable here from a
-        # port-wide task -- and guessing "port" would silently reproduce the
-        # very defect this function exists to fix. A line range
-        # (`.../line0:3`) lands here too, and one scalar across a range needs a
-        # grouping policy this driver does not have. Refuse instead.
-        error("setvoltage(::NIdaq, ::DOTask, value): cannot tell what \"$(channel)\" addresses. " *
-              "Digital scalar writes are port format (bit n = line n), so the value to send " *
-              "depends on whether the task holds one line or a whole port, and this name is " *
-              "neither `.../portN/lineK` nor `.../portN`. It is probably a custom virtual " *
-              "channel name or a line range; DAQmx does not expose the physical mapping " *
-              "through this wrapper. Create the task with the physical channel string, one " *
-              "line per task. `createtask(daq, \"DO\", channel)` does that.")
-    end
-    if port !== nothing
-        # A port-wide task: the caller's value IS the port word.
-        return UInt32(value)
-    end
-    m = line
+    line = single_line(channel)
+    line === nothing && return UInt32(value)   # a port, or lines grouped into one channel: the value IS the port word
     (value == 0 || value == 1) || error(
         "setvoltage(::NIdaq, ::DOTask, value): $(channel) is a single line, so value must be " *
         "0 or 1, got $(value). If you are pre-shifting a port word to work around digital " *
         "writes not reaching lines above line 0, stop: that is fixed, and shifting again would " *
         "drive a different line.")
-    return UInt32(value != 0) << parse(Int, m.captures[1])
+    return UInt32(value != 0) << line
 end
 
 """
-    setvoltage(daq::NIdaq,t::DAQmx.DOTask,voltage::Float64)
+    setvoltage(daq::NIdaq,t::NIDAQmx.DOTask,voltage::Float64)
 
 Set the state of a digital output task. For a single-line task `voltage` is a
-level, `0` or `1`; for a port-wide task it is the port word. See
-[`do_port_word`](@ref), which explains why those differ.
+level, `0` or `1`; for a port-wide task, or several lines grouped into one channel,
+it is the port word. See [`do_port_word`](@ref), which explains why those differ.
 
 # Arguments
 - `daq::NIdaq`: A NIdaq type.
-- `t::DAQmx.DOTask`: A DAQmx DOTask type.
-- `voltage::Float64`: `0` or `1` for a line task; the port word for a port task.
+- `t::NIDAQmx.DOTask`: An `NIDAQmx.DOTask`.
+- `voltage::Float64`: `0` or `1` for a line task; the port word for a port task or grouped lines.
 
 # Returns
 - `ret::Int`: The number of samples written to the task.
 """
-function DAQInterface.setvoltage(daq::NIdaq, t::DAQmx.DOTask, voltage::Float64)
-    DAQmx.write_scalar(t, do_port_word(DAQmx.channel_names(t), voltage); auto_start=true)
+function DAQInterface.setvoltage(daq::NIdaq, t::NIDAQmx.DOTask, voltage::Float64)
+    NIDAQmx.write_scalar(t, do_port_word(NIDAQmx.physical_channel_names(t), voltage); auto_start=true)
     return 1
 end
 
 """
-    setvoltage(daq::NIdaq,t::DAQmx.AOTask,voltage::Array{Float64})
+    setvoltage(daq::NIdaq,t::NIDAQmx.AOTask,voltage::Array{Float64})
 
 Set the voltage of an analog output task with an array of values.
 
 # Arguments
 - `daq::NIdaq`: A NIdaq type.
-- `t::DAQmx.AOTask`: A DAQmx AOTask type.
+- `t::NIDAQmx.AOTask`: An `NIDAQmx.AOTask`.
 - `voltage::Array{Float64}`: The voltages to set, unit: volt.
 
 # Returns
 - `ret::Int`: The number of samples written to the task.
 """
-function DAQInterface.setvoltage(daq::NIdaq, t::DAQmx.AOTask, voltage::Array{Float64})
+function DAQInterface.setvoltage(daq::NIdaq, t::NIDAQmx.AOTask, voltage::Array{Float64})
     write(t, voltage; auto_start=true)
 end
 
 """
-    setvoltage(daq::NIdaq,t::DAQmx.DOTask,voltage::Array{Float64})
+    setvoltage(daq::NIdaq,t::NIDAQmx.DOTask,voltage::Array{Float64})
 
-Set the voltage of a digital output task with an array of values.
+Write a sequence of states to a digital output task. Each value is turned into a port-format word as the scalar
+`setvoltage` turns it (see [`do_port_word`](@ref)): for a single-line channel a level, `0` or `1`, which lands in that
+line's bit; for a port-wide channel, or several lines grouped into one channel, the port word. A matrix (samples x
+channels) gives each column to the task's channel in that place, by the same rule. The words go to NI as `UInt32`,
+wide enough for any line.
 
 # Arguments
 - `daq::NIdaq`: A NIdaq type.
-- `t::DAQmx.DOTask`: A DAQmx DOTask type.
-- `voltage::Array{Float64}`: The voltages to set (0 or 1).
+- `t::NIDAQmx.DOTask`: An `NIDAQmx.DOTask`.
+- `voltage::Array{Float64}`: `0` or `1` per sample for a line; the port word per sample for a port or grouped lines.
 
 # Returns
 - `ret::Int`: The number of samples written to the task.
 """
-function DAQInterface.setvoltage(daq::NIdaq, t::DAQmx.DOTask, voltage::Array{Float64})
-    write(t, UInt8.(voltage); auto_start=true)
+function DAQInterface.setvoltage(daq::NIdaq, t::NIDAQmx.DOTask, voltage::Array{Float64})
+    channels = NIDAQmx.physical_channel_names(t)
+    words = if ndims(voltage) == 1
+        UInt32[do_port_word(channels, v) for v in voltage]
+    else
+        ndims(voltage) == 2 && size(voltage, 2) == length(channels) || throw(ArgumentError(
+            "setvoltage(::NIdaq, ::DOTask, values): a matrix of values is samples x channels; the task has " *
+            "$(length(channels)) channels, the matrix is $(join(size(voltage), " x "))"))
+        UInt32[do_port_word([channels[c]], voltage[i, c]) for i in axes(voltage, 1), c in axes(voltage, 2)]
+    end
+    write(t, words; auto_start=true)
 end
 
 """
-    readvoltage(daq::NIdaq,t::DAQmx.AITask)
+    readvoltage(daq::NIdaq,t::NIDAQmx.AITask)
 
 Read the voltage of an analog input task.
 
 # Arguments
 - `daq::NIdaq`: A NIdaq type.
-- `t::DAQmx.AITask`: A DAQmx AITask type.
+- `t::NIDAQmx.AITask`: An `NIDAQmx.AITask`.
 
 # Returns
 - `voltage::Float64`: The voltage read from the task, unit: volt.
 """
-function DAQInterface.readvoltage(daq::NIdaq, t::DAQmx.AITask)
-    DAQmx.start!(t)
-    voltage = DAQmx.read_scalar(t)
-    DAQmx.stop!(t)
-    return voltage
+function DAQInterface.readvoltage(daq::NIdaq, t::NIDAQmx.AITask)
+    return started_read(t)
+end
+
+# Start the task, read one sample, stop it. A read that throws still stops the task, and keeps its own error if the
+# stop is refused too.
+function started_read(t::NIDAQmx.DAQTask)
+    NIDAQmx.start!(t)
+    value = try
+        NIDAQmx.read_scalar(t)
+    catch
+        try
+            NIDAQmx.stop!(t)
+        catch
+        end
+        rethrow()
+    end
+    NIDAQmx.stop!(t)
+    return value
 end
 
 """
-    readvoltage(daq::NIdaq,t::DAQmx.DITask)
+    di_level(channels::Vector{String}, word::Integer) -> Float64
 
-Read the voltage of a digital input task.
+What `readvoltage` returns for a digital input task whose channels are on the physical lines or ports `channels`
+(`NIDAQmx.physical_channel_names`), given the word `DAQmxReadDigitalScalarU32` read. Digital scalar reads are port
+format, as writes are (see [`do_port_word`](@ref)): bit `n` is line `n` of the port, even when the task holds a single
+line, so a high `.../port0/line3` reads as `8`. For one channel on exactly one line (`.../portN/lineK`, see
+[`single_line`](@ref)) the level is bit `K`, `0.0` or `1.0`. Anything else (a port-wide task, several lines grouped
+into one channel, more than one channel) gets the word as read. The read-side port format is NI's documentation, not
+yet confirmed on hardware; the archive's `NationalInstruments/SDK/nidaqmx/BINDING.md`, "Digital lines", records what
+is known.
+"""
+function di_level(channels::Vector{String}, word::Integer)
+    if length(channels) == 1
+        line = single_line(channels[1])
+        line === nothing || return Float64((word >> line) & 1)
+    end
+    return Float64(word)
+end
+
+"""
+    readvoltage(daq::NIdaq,t::NIDAQmx.DITask)
+
+Read the state of a digital input task: for a single-line task the line's level, `0` or `1`; for a port-wide task, or
+several lines grouped into one channel, the port word. See [`di_level`](@ref).
 
 # Arguments
 - `daq::NIdaq`: A NIdaq type.
-- `t::DAQmx.DITask`: A DAQmx DITask type.
+- `t::NIDAQmx.DITask`: An `NIDAQmx.DITask`.
 
 # Returns
-- `voltage::Float64`: The voltage read from the task (0 or 1).
+- `voltage::Float64`: `0` or `1` for a line task; the port word for a port task or grouped lines.
 """
-function DAQInterface.readvoltage(daq::NIdaq, t::DAQmx.DITask)
-    DAQmx.start!(t)
-    voltage = Float64(DAQmx.read_scalar(t))
-    DAQmx.stop!(t)
-    return voltage
+function DAQInterface.readvoltage(daq::NIdaq, t::NIDAQmx.DITask)
+    word = started_read(t)
+    return di_level(NIDAQmx.physical_channel_names(t), word)
 end
 
 """
-    deletetask(daq::NIdaq,t::DAQmx.Task)
+    deletetask(daq::NIdaq,t::NIDAQmx.DAQTask)
 
 Delete a task.
 
 # Arguments
 - `daq::NIdaq`: A NIdaq type.
-- `t::DAQmx.Task`: A DAQmx Task type.
+- `t::NIDAQmx.DAQTask`: An NIDAQmx task.
 """
-function DAQInterface.deletetask(daq::NIdaq, t::DAQmx.Task)
-    DAQmx.clear!(t)
+function DAQInterface.deletetask(daq::NIdaq, t::NIDAQmx.DAQTask)
+    NIDAQmx.clear!(t)
 end
 
 """
@@ -375,7 +404,7 @@ end
 """
     initialize(daq::NIdaq)
 
-No-op. DAQmx tasks are created and deleted per operation via `createtask`
+No-op. NI-DAQmx tasks are created and deleted per operation via `createtask`
 and `deletetask`, so `NIdaq` has no persistent hardware connection to open.
 """
 function initialize(daq::NIdaq)
@@ -385,7 +414,7 @@ end
 """
     shutdown(daq::NIdaq)
 
-No-op. DAQmx tasks are created and deleted per operation via `createtask`
+No-op. NI-DAQmx tasks are created and deleted per operation via `createtask`
 and `deletetask`, so `NIdaq` has no persistent hardware connection to close.
 """
 function shutdown(daq::NIdaq)

@@ -199,15 +199,15 @@ struct StubDAQ <: MC.DAQ end
 struct NoField <: MC.LightSource end
 
 # The deprecated `setupIO` and `set_modvoltage` still run `NIdaq` discovery after they warn. Replace the two discovery
-# methods so nothing in this suite can reach DAQmx through them (same seam as `tcube_fake_sdk.jl`): one device, no
+# methods so nothing in this suite can reach NI-DAQmx through them (same seam as `tcube_fake_sdk.jl`): one device, no
 # channels, so `setupIO` stops with an error before it could make a task. The replacements are permanent for the process.
 @eval MC.HardwareImplementations.NIDAQcard begin
     DAQInterface.showdevices(daq::NIdaq) = ["FakeDev1"]
     DAQInterface.showchannels(daq::NIdaq, channeltype::String, device::String) = String[]
 end
 
-# The vendor (DAQmx) boundary of the ranged `NIdaq.createtask` (allocate, add a channel, clear), replaced so the PRODUCTION
-# createtask body, its failed-setup cleanup included, runs without DAQmx. Nothing real is reachable through it.
+# The vendor (NI-DAQmx) boundary of the ranged `NIdaq.createtask` (allocate, add a channel, clear), replaced so the PRODUCTION
+# createtask body, its failed-setup cleanup included, runs without NI-DAQmx. Nothing real is reachable through it.
 mutable struct VendorTask
     cleared::Bool
     channel::Any
