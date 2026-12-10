@@ -134,10 +134,12 @@ Two qualifications:
    instrument's.
 2. **[guarantee, 0.2.7-DEV]** (since 0.2.7) `CrystaLaser`, `VortranLaser` and `DaqTrLight`
    accept `daq::DAQ` (default `NIdaq()`) and named channels: `channel` for the
-   single-line lights, `ao_channel` and `do_channel` for Vortran. Named outputs
-   skip discovery. **[limitation, 0.2.7-DEV]** without names the legacy enumeration still
+   single-line lights, `ao_channel` and `do_channel` for Vortran; a `DaqTrLight` may
+   also take `do_channel`, one digital line that enables emission apart from the AO level
+   **[guarantee, 0.3.0-DEV]**. Named outputs skip discovery. **[limitation, 0.2.7-DEV]** without names the legacy enumeration still
    applies: device 1 for Crysta/Vortran, `device_index=2` for DaqTrLight; AO
-   index 1 for the single-line lights, AO index 2 and DO index 12 for Vortran.
+   index 1 for the single-line lights (and a `DaqTrLight` with `do_channel`, which throws if it
+   finds none), AO index 2 and DO index 12 for Vortran.
    **[policy]** pass physical channel names and a shared dependency explicitly;
    verify the instrument's wiring before enabling a light.
 
@@ -174,8 +176,9 @@ field `::DiodeLaser` when the system needs readback (`loop_status`,
 
 **[guarantee, 0.2.7-DEV]** (since 0.2.7) The DAQ voltage lights (`CrystaLaser`,
 `VortranLaser`, `DaqTrLight`) take volts in `setpower` and keep the request in
-`level_requested`; the two single-line lights stage a request made while off
-for the next `light_on`, writing nothing. What each command writes, records and
+`level_requested`; the single-line lights (`CrystaLaser`, and `DaqTrLight` without
+`do_channel`) stage a request made while off for the next `light_on`, writing nothing. `VortranLaser`
+and a `DaqTrLight` with `do_channel` write the level whether on or off. What each command writes, records and
 throws, including what a failed off or `shutdown` leaves in `is_on`, is in
 `references/driver-caveats.md`, "DAQ voltage-light state", and only there.
 
