@@ -15,7 +15,7 @@ A transmitted-light source on an NI DAQ, wired one of two ways:
   cannot switch it off. `do_channel` must name exactly one line (`.../portN/lineK`; a port, a range
   or a list throws `ArgumentError`), and with it `channel` must resolve: an AO channel that
   discovery does not find throws `ArgumentError` at construction. The AO line (`channel`) holds the
-  level and the DO line the emission, as on [`VortranLaser`](@ref), whose implementation it shares:
+  level and the DO line the emission, as on `VortranLaser`, whose implementation it shares:
   `setpower` writes the level whether on or off, `light_on` drives the line high, `light_off` drives
   it low (and only if that fails writes 0 V, keeping the possible-emission report), `initialize`
   drives the line low, `shutdown` attempts both the line low and 0 V and reports every failure. A
