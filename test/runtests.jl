@@ -1915,6 +1915,7 @@ lab_summary("Core") do
     # Before lightsource_modulation.jl, which permanently replaces NIdaq's discovery and task seams.
     include("nidaqmx.jl")
     include("nidaq_driver.jl")
+    include("shutter_ttl.jl")
     include("nidaqmx_load.jl")
 
     include("pi_n472.jl")
