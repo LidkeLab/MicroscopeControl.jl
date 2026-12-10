@@ -14,9 +14,24 @@ _mcl_write_z(position::Float64, id::Int) =
     @ccall libmadlib.MCL_SingleWriteZ(position::Cdouble, id::Cint)::Cint
 
 function checked_mcl_value(value, operation)
-    if !isfinite(value) || value < 0
-        code = isfinite(value) && isinteger(value) ? get(HardwareReturn, Int(value), "unknown error") : "invalid value"
-        error("MCLStage $operation failed: $code ($value)")
+    if !isfinite(value)
+        error("MCLStage $operation failed: invalid value ($value)")
+    end
+    if value < 0
+        reason = isinteger(value) ? get(HardwareReturn, Int(value), "unknown error") : "negative value"
+        error("MCLStage $operation failed: $reason ($value)")
+    end
+    return value
+end
+
+# A position read can be slightly negative near zero; Madlib's error codes are negative whole numbers. Only a
+# negative whole number is an error here, and an unlisted code reads "unknown error".
+function checked_mcl_position(value, operation)
+    if !isfinite(value)
+        error("MCLStage $operation failed: invalid value ($value)")
+    end
+    if value < 0 && isinteger(value)
+        error("MCLStage $operation failed: $(get(HardwareReturn, Int(value), "unknown error")) ($value)")
     end
     return value
 end
@@ -34,14 +49,14 @@ Reads the location of specific axis
 - `stage::MCLStage`: The stage whose handle is to be released.
 - `axis::Int`: The axis to read from.
 # Description
-Updates the axis position only after a nonnegative, finite SDK result; a negative error code throws.
+Updates the axis position only after a finite SDK result; a negative whole number is a Madlib error code and throws, while a small negative fraction near zero is a position.
 """
 function singleread(stage::MCLStage, axis::Int)
     if !(axis in 1:3)
         @error "Invalid axis"
         return false
     end
-    position = checked_mcl_value(_mcl_read(axis, stage.id), "read axis $axis")
+    position = checked_mcl_position(_mcl_read(axis, stage.id), "read axis $axis")
     setfield!(stage, (:real_x, :real_y, :real_z)[axis], position)
     return position
 end
@@ -53,10 +68,10 @@ Reads the location of the Z axis
 # Arguments
 - `stage::MCLStage`: The stage whose handle is to be released.
 # Description
-Updates the Z position only after a nonnegative, finite SDK result; a negative error code throws.
+Updates the Z position only after a finite SDK result; a negative whole number is a Madlib error code and throws, while a small negative fraction near zero is a position.
 """
 function singlereadZ(stage::MCLStage)
-    position = checked_mcl_value(_mcl_read_z(stage.id), "read Z")
+    position = checked_mcl_position(_mcl_read_z(stage.id), "read Z")
     stage.real_z = position
     return position
 end

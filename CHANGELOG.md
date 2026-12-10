@@ -448,7 +448,8 @@ source, not observed. Hardware checks are owed at each instrument's repin.
   explicit timeouts are kept, and refused timeout writes preserve the cache.
 - `save_h5` snapshots state and writes in place. Failures log and rethrow, removing new targets (keeping symlinks)
   or truncating existing files to zero bytes; cleanup failures log separately without hiding the original error.
-- `MCLStage` rejects negative Madlib position and calibration returns without replacing cached values;
+- `MCLStage` rejects Madlib error codes (negative whole numbers) from position reads and any negative calibration
+  without replacing cached values; a position read slightly below zero is a position;
   failed writes throw before changing the accepted target.
 - Stage exports read the current position without moving. Disconnected stages and failed reads warn once
   and export the last-read position, so a save during acquisition can continue.

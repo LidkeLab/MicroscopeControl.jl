@@ -74,3 +74,24 @@ end
     @test stage.targ_z == 13.0
     FakeMCL.write_codes[3] = Cint(0)
 end
+
+@testset "MCLStage: a position near zero is not an error code" begin
+    MCL = MicroscopeControl.HardwareImplementations.MadCityLabs
+    stage = MCL.MCLStage()
+    old = FakeMCL.positions[1]
+    FakeMCL.positions[1] = -0.005
+    @test MCL.singleread(stage, 1) == -0.005
+    @test stage.real_x == -0.005
+    @test MicroscopeControl.initialize(stage) == 1
+    @test stage.targ_x == -0.005
+    FakeMCL.positions[1] = -9.0
+    @test_throws "unknown error" MCL.singleread(stage, 1)
+    @test stage.real_x == -0.005
+    FakeMCL.positions[1] = old
+
+    stage = MCL.MCLStage(range_x=(0.0, 100.0))
+    FakeMCL.ranges[1] = -0.005
+    @test_throws "MCLStage calibration axis 1 failed" MCL.getcalibration(stage, 1)
+    @test stage.range_x == (0.0, 100.0)
+    FakeMCL.ranges[1] = 100.0
+end
