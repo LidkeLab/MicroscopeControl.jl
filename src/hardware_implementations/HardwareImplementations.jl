@@ -51,6 +51,9 @@ include("nidaq/NIDAQcard.jl")
 include("simulated_light/SimulatedLight.jl")
 @reexport using .SimulatedLight
 
+include("coherent_sapphire_561/CoherentSapphire.jl")
+@reexport using .CoherentSapphireControl
+
 include("tcube_laser/TCubeLaserControl.jl")
 @reexport using .TCubeLaserControl
 

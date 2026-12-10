@@ -92,6 +92,7 @@ per device class, and the image layout convention.
 - Simulated laser diode for testing either mode (`SimDiodeLaser`)
 - CrystaLaser 561 nm on a DAQ output (`CrystaLaser`)
 - Vortran 488 nm laser on DAQ outputs (`VortranLaser`)
+- Coherent Sapphire 561 nm laser over its serial port (`CoherentSapphire`)
 - Transmitted light on a DAQ output (`DaqTrLight`)
 - Simulated light source for testing (`SimLight`)
 

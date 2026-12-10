@@ -1919,6 +1919,7 @@ lab_summary("Core") do
 
     include("pi_n472.jl")
     include("pi_stage.jl")
+    include("coherent_sapphire.jl")
 
     include("dcam4_pure.jl")
     include("image_layout.jl")
