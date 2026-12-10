@@ -1,0 +1,37 @@
+# Clang.jl options for MicroscopeControl.NIDAQmx's raw wrappers. generator.jl sets the output path and adds the
+# file header; everything else is here. Options not named keep Clang.jl's defaults.
+
+[general]
+# The wrappers ccall into this name (DAQmx.jl's name for it); `libnidaq` is a constant defined by the hand-written module before the
+# generated file is included ("nicaiu.dll" on Windows, "libnidaqmx.so" on Linux).
+library_name = "libnidaq"
+# No module wrapper and no exports: the file is included into MicroscopeControl.NIDAQmx, and the raw C names stay
+# public but unexported.
+module_name = ""
+jll_pkg_name = ""
+export_symbol_prefixes = []
+# The header has no C enums, so CEnum is never used.
+print_using_CEnum = false
+use_deterministic_symbol = true
+# Macros that name calling conventions (__stdcall, __cdecl on Windows; empty elsewhere). They mean nothing to Julia,
+# and CVICALLBACK = CVICDECL would otherwise become a constant naming an undefined one. TRUE, FALSE and NULL are the
+# header's C conveniences (`(1L)`, `(0L)`, `(0L)`), not NI-DAQmx API; an integer named NULL beside Julia's C_NULL would
+# only mislead.
+output_ignorelist = ["__CFUNC", "__CFUNC_C", "__CFUNCPTRVAR", "CVICDECL", "CVICALLBACK", "TRUE", "FALSE", "NULL"]
+extract_c_comment_style = "disable"
+
+[codegen]
+# Untyped Julia arguments: `ccall` converts each argument to the C type, and roots a String, Vector or Ref for the
+# length of the call.
+is_function_strictly_typed = false
+# `const char *` becomes Ptr{Cchar}, the same spelling DAQmx.jl's wrappers used. A Julia String passed to it is
+# always NUL-terminated.
+always_NUL_terminated_string = false
+use_ccall_macro = true
+# NI's ...Attribute getters and setters are C variadic functions (`...`). Wrapped too, through Clang.jl's
+# @generated @ccall form; generator.jl's prologue applies C's default argument promotions to the variadic arguments.
+wrap_variadic_function = true
+
+[codegen.macro]
+macro_mode = "basic"
+add_comment_for_skipped_macro = true

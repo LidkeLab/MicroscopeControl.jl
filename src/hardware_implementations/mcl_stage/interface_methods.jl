@@ -35,6 +35,13 @@ function StageInterface.move(stage::MCLStage, x::Float64, y::Float64, z::Float64
     return (errcodex, errcodey, errcodez)
 end
 
+"""
+    move_to_z(stage::MCLStage, z::Float64) -> String
+
+Write axis 3 (Z) to `z` (micrometers) with `singlewrite`, leaving X and Y alone, and return the status string
+`"MCL_SUCCESS"`. The Z target `stage.targ_z` is recorded only on success; a write the library refuses throws
+an `ErrorException` naming the Madlib error.
+"""
 function move_to_z(stage::MCLStage, z::Float64)
     @info "Z stage moving to position: " * string(z)
 
@@ -45,6 +52,12 @@ function move_to_z(stage::MCLStage, z::Float64)
     return errcodez
 end
 
+"""
+    get_z_position(stage::MCLStage) -> Float64
+
+Read axis 3 (Z) with `singleread`, store it in `stage.real_z`, and return it (micrometers). A failed read
+throws an `ErrorException` naming the Madlib error.
+"""
 function get_z_position(stage::MCLStage)
     @info "Getting Z stage position"
 
@@ -90,17 +103,26 @@ end
 
 """
     export_state(stage::MCLStage)
+
+Read the connected stage's position through `getposition`, without moving it. `position_fresh::Bool` is true
+only when this read succeeds. If disconnected or the read throws, warn once with the error and export the
+last-read position; an acquisition save is not interrupted.
 """
 function export_state(stage::MCLStage)
+    position, position_fresh = StageInterface._export_position(stage, (stage.real_x, stage.real_y, stage.real_z)) do
+        StageInterface.getposition(stage)
+        (stage.real_x, stage.real_y, stage.real_z)
+    end
     attributes = Dict{String, Any}(
         "stage_label" => stage.stagelabel,
         "units" => stage.units,
         "id" => stage.id,
         "dimensions" => stage.dimensions,
+        "position_fresh" => position_fresh,
         "connected" => stage.connectionstatus,
-        "position_x" => stage.real_x,
-        "position_y" => stage.real_y,
-        "position_z" => stage.real_z,
+        "position_x" => position[1],
+        "position_y" => position[2],
+        "position_z" => position[3],
         "target_x" => stage.targ_x,
         "target_y" => stage.targ_y,
         "target_z" => stage.targ_z,

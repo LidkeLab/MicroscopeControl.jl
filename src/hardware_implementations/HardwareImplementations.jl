@@ -14,6 +14,9 @@ include("simulated_camera/SimulatedCamera.jl")
 include("dcam4_camera/DCAM4.jl")
 @reexport using .DCAM4
 
+include("andor_sdk3/AndorSDK3.jl")
+@reexport using .AndorSDK3
+
 include("thorcam_csc/ThorCamCSC.jl")
 @reexport using .ThorCamCSC
 
@@ -35,6 +38,10 @@ include("pi_n472/PI_N472.jl")
 
 include("smaract_stage/MCS2Stage_module.jl")
 @reexport using .MCS2Stage_mod
+
+# Prior Scientific controllers: the ProScan II x-y stage and the NanoScanZ piezo focus (over a HID link)
+include("prior/PriorScientific.jl")
+@reexport using .PriorScientific
 
 # DAQ implementation (must come before modules that depend on it)
 include("nidaq/NIDAQcard.jl")

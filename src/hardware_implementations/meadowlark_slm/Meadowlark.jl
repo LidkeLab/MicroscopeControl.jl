@@ -1,3 +1,7 @@
+"""
+The driver for Meadowlark spatial light modulators: [`MLSLM`](@ref), its pattern generators, and bindings to the
+Blink SDK.
+"""
 module Meadowlark
 
 using ...MicroscopeControl.HardwareInterfaces.SLMInterface
@@ -14,5 +18,6 @@ include("types.jl")
 include("meadowlark_sdk.jl")
 include("meadowlark_dev.jl")
 include("gen_patterns.jl")
+include("export_state.jl")
 
 end

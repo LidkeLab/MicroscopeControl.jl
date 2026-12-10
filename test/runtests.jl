@@ -14,6 +14,18 @@ include("pi_n472_fake_sdk.jl")
 # Same seam for the PI stage's GCS2 wrappers; see the file.
 include("pi_stage_fake_sdk.jl")
 
+# Replaces MicroscopeControl.NIDAQmx's raw NI-DAQmx wrappers with a recorder that converts each argument to the C
+# type the header declares, as `ccall` would. Top level, before the testsets; see the file.
+include("nidaqmx_fake.jl")
+
+# The recording fake of Andor's `atcore` library. Unlike the fakes above it replaces no method: `AndorSDK3Camera`
+# holds it as a value (`sdk = fake`), so it can be included anywhere and several can exist at once.
+include("andor_sdk3_fake.jl")
+
+# The recording fake of the operating system under the Prior controllers' HID link; a value the link holds, so it can
+# be included anywhere and several can exist at once.
+include("prior_fake.jl")
+
 # Writes the lab test record summary when LAB_TEST_SUMMARY is set; see the file.
 include("lab_summary.jl")
 
@@ -95,6 +107,43 @@ lab_summary("Core") do
         getposition(s1)
         @test s1.real_x == 7.0
         shutdown(s1)
+    end
+
+    @testset "Simulated stages are quiet by default and log status lines at debug level" begin
+        # Every method of the three simulated stages that has a status line, each with its dimension's arguments.
+        # Each call runs under its own test logger (so the result does not depend on JULIA_DEBUG or on the logger
+        # the process holds), with stdout and stderr redirected to a file.
+        Debug, Info = Base.CoreLogging.Debug, Base.CoreLogging.Info
+        calls(s, pos, flags) = (
+            "initialize" => () -> initialize(s),
+            "move" => () -> move(s, pos...),
+            "getposition" => () -> getposition(s),
+            "getrange" => () -> getrange(s),
+            "home" => () -> home(s),
+            "stopmotion" => () -> stopmotion(s),
+            "servo" => () -> servo(s, flags...),
+            "driftcorrection" => () -> driftcorrection(s, flags...),
+            "shutdown" => () -> shutdown(s),
+        )
+        stages = ((SimStage1d(), (1.0,), (true,)),
+            (SimStage2d(), (1.0, 2.0), (true, false)),
+            (SimStage3d(), (1.0, 2.0, 3.0), (true, false, true)))
+        for (s, pos, flags) in stages, (name, f) in calls(s, pos, flags)
+            label = "$(nameof(typeof(s))) $name"
+            logger = Test.TestLogger(min_level = Debug)
+            out = mktemp() do path, io
+                redirect_stdout(io) do
+                    redirect_stderr(io) do
+                        Base.CoreLogging.with_logger(f, logger)
+                    end
+                end
+                flush(io)
+                read(path, String)
+            end
+            @test (label, out) == (label, "")                                                  # nothing printed
+            @test (label, any(r -> r.level == Debug, logger.logs)) == (label, true)            # its line, at debug
+            @test (label, all(r -> r.level < Info, logger.logs)) == (label, true)              # nothing at info or above
+        end
     end
 
     @testset "Simulated Light Source" begin
@@ -1806,17 +1855,33 @@ lab_summary("Core") do
         @test_throws ErrorException DAQ.do_port_word(
             ["Dev1/port0/line0", "Dev1/port0/line1"], 1.0)
 
-        # A name that is neither a line nor a port is REFUSED, not assumed to
-        # be a port. `channel_names` returns VIRTUAL names, which DAQmx lets
-        # you assign independently of the physical line, so a renamed line task
-        # would otherwise fall through to port semantics and reproduce the
-        # original defect exactly.
-        @test_throws ErrorException DAQ.do_port_word(["shutter"], 1.0)
-        @test_throws ErrorException DAQ.do_port_word(["Dev1/myLine"], 1.0)
-        # A line RANGE needs a grouping policy this driver does not have.
-        @test_throws ErrorException DAQ.do_port_word(["Dev1/port0/line0:3"], 1.0)
+        # `setvoltage` passes the physical channels NI names for the task, so a
+        # line given a name of its own arrives as its line (see
+        # nidaq_driver.jl). Exactly one line, in any case, is a level:
+        @test DAQ.do_port_word(["Dev1/Port0/Line3"], 1.0) === UInt32(8)
+        @test DAQ.do_port_word(["DEV1/PORT1/LINE2"], 1.0) === UInt32(4)
         # A line with no port still reads as a line.
         @test DAQ.do_port_word(["Dev1/line5"], 1.0) === UInt32(32)
+        # Several lines grouped into ONE channel, as a range or a list, take
+        # port format, as NI's data for such a channel is: the value is the
+        # word. Only the trailing line of a list used to be read, so a list
+        # ending in line3 turned 1 into 8.
+        @test DAQ.do_port_word(["Dev1/port0/line0:3"], 5.0) === UInt32(5)
+        @test DAQ.do_port_word(["Dev1/port0/line0,Dev1/port0/line3"], 9.0) === UInt32(9)
+        @test DAQ.do_port_word(["Dev1/port0/line0,Dev1/port0/line3"], 1.0) === UInt32(1)
+        # A port word must be one: not negative, fractional or wider than 32 bits.
+        @test_throws InexactError DAQ.do_port_word(["Dev1/port0/line0:3"], -1.0)
+        @test_throws InexactError DAQ.do_port_word(["Dev1/port0"], 1.5)
+
+        # The single-line test itself: exactly one line, case-insensitive, no
+        # `,` or `:` anywhere.
+        @test DAQ.single_line("Dev1/port0/line7") == 7
+        @test DAQ.single_line("cDAQ1Mod1/Port0/LINE12") == 12
+        @test DAQ.single_line("Dev1/port0") === nothing
+        @test DAQ.single_line("Dev1/port0/line0:3") === nothing
+        @test DAQ.single_line("Dev1/port0/line3:3") === nothing
+        @test DAQ.single_line("Dev1/port0/line0,Dev1/port0/line3") === nothing
+        @test DAQ.single_line("shutter") === nothing
     end
 
     @testset "Export State" begin
@@ -1847,24 +1912,47 @@ lab_summary("Core") do
         end
     end
 
+    # Before lightsource_modulation.jl, which permanently replaces NIdaq's discovery and task seams.
+    include("nidaqmx.jl")
+    include("nidaq_driver.jl")
+    include("nidaqmx_load.jl")
+
     include("pi_n472.jl")
     include("pi_stage.jl")
 
     include("dcam4_pure.jl")
     include("image_layout.jl")
+    include("h5_saving.jl")
+
+    include("meadowlark_binding.jl")
 
     include("contract.jl")
     include("skills.jl")
     include("gui.jl")
+    include("driver_panels.jl")
     include("lightsource_modulation.jl")
+    include("daq_lights.jl")
+    include("andor_sdk3.jl")
+    include("prior_link.jl")
+    include("prior_proscan.jl")
+    include("prior_nanoscanz.jl")
+    include("agent_commands.jl")
 
     # LAST, after every other testset: the fake DCAM SDK replaces the DCAM4 wrappers for the rest of the
     # process (same seam as tcube_fake_sdk.jl; see the file), so no other test runs against it.
     include("dcam4_fake_sdk.jl")
     include("dcam4_fake_paths.jl")
+    include("driver_readback.jl")
+    include("csc_failures.jl")
     include("image_layout_fakes.jl")
     # Likewise for the MCL stage's Madlib wrappers (see the file).
     include("mcl_stage.jl")
+    include("stage_exports.jl")
+
+    # No test called an NI-DAQmx wrapper the stand-in does not answer, even one whose error a layer caught.
+    @testset "no call reached NI-DAQmx's library" begin
+        @test FakeNIDAQmx.unexpected == Symbol[]
+    end
     # Likewise for the Triggerscope serial port (see the file).
     include("triggerscope.jl")
 end

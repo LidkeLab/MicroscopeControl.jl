@@ -9,3 +9,5 @@
 /manuals
 # Local run output: test records, logs, handoffs (lab decision 0028)
 dev/output/
+# The NI-DAQmx generator environment resolves on each machine that runs it
+/gen/nidaqmx/Manifest.toml
