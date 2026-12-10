@@ -25,6 +25,9 @@ include("andor_sdk3_fake.jl")
 # The recording fake of the operating system under the Prior controllers' HID link; a value the link holds, so it can
 # be included anywhere and several can exist at once.
 include("prior_fake.jl")
+# Records beam-steering writes instead of driving a Triggerscope or an NI card, so the
+# Galvo/EOD logic runs with nothing attached. Top level, before the testsets.
+include("beam_steering_fake_backend.jl")
 
 # Writes the lab test record summary when LAB_TEST_SUMMARY is set; see the file.
 include("lab_summary.jl")
@@ -1930,6 +1933,7 @@ lab_summary("Core") do
     include("skills.jl")
     include("gui.jl")
     include("driver_panels.jl")
+    include("beam_steering.jl")
     include("lightsource_modulation.jl")
     include("daq_lights.jl")
     include("andor_sdk3.jl")
