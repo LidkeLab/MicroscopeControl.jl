@@ -28,7 +28,7 @@ the connection; the table shows which drivers currently follow it.
 | `LCC1620(; scope=Triggerscope4(), dac_channel=1)` | constructs its own `Triggerscope4` unless you pass `scope`; validates `dac_channel` against `scope.dacoutputs` with `@error` (does not throw) | as for the scope it holds | traced |
 | **`DCAM4Camera(dev_id::Int = 0)`** | **calls `dcamapi_init` and `dcamdev_open`, reads sensor size and exposure.** The camera is claimed before `initialize`; `initialize(::DCAM4Camera)` is then a no-op. **Fixed in 0.2.1:** both failure paths throw an `ErrorException` naming the device id and the `DCAMERR` code, instead of returning a non-camera value. **[guarantee, 0.2.7-DEV]** (since 0.2.7; tested against a fake SDK, not on hardware) the API is reference-counted per process, so one camera's `shutdown` leaves another camera's API up. A constructor that fails gives back only its own count: a failed `dcamapi_init`, which happens only when no other camera holds the API, is followed by `dcamapi_uninit()`; a failed `dcamdev_open`, or an exception after it succeeds (which first closes the device), gives back one count, and the API is uninitialized only when no other camera holds it. So a failed second camera leaves the first one working; never call `dcamapi_uninit()` yourself after a failed constructor. (From 0.2.1 to 0.2.6 both failure paths called `dcamapi_uninit()` before throwing, whatever else held the API.) **[limitation, 0.2.7-DEV]** an uninitialize is only *attempted*: `dcamapi_uninit()` logs an `@error` when it fails, but the constructor throws its own error either way, so a failed uninitialize is visible in the log and, from `shutdown`, in its return value. (Before 0.2.1, neither failure path returned a camera: if `dcamapi_init` failed the constructor called `dcamapi_uninit` itself and returned the `DCAMERR` code; if init succeeded but `dcamdev_open` failed it `@error`d "Could not open camera" and returned `nothing`, **leaving the DCAM API initialized**.) | On success: `shutdown(cam)` (aborts and joins any frame wait, stops the capture, `dcamdev_close`, then gives back its count of the API, which is uninitialized by the last holder; it returns that `dcamapi_uninit` code, or `DCAMERR_SUCCESS` while another camera holds the API) even if you never called `initialize`. On an installed copy older than 0.2.1, a `nothing` return needs a manual `MicroscopeControl.HardwareImplementations.DCAM4.dcamapi_uninit()` call, or the next `DCAM4Camera()` in the session starts from a half-initialized SDK; check `cam isa DCAM4Camera` before storing it. | traced (hardware verification: NOT DONE for the 0.2.1 fix — no Hamamatsu camera available) |
 | **`ThorCamCSCCamera()`** | **initializes the Thorlabs SDK, discovers cameras, and opens the first one.** The camera is claimed at construction. There is no `initialize` method, so a lifecycle loop that calls `initialize(cam)` throws *after* the device is already open. | `shutdown(cam)` (closes the camera and uninitializes the SDK) | traced |
-| `CrystaLaser(; daq, channel)`, `DaqTrLight(; daq, channel, device_index=2)`, `VortranLaser(; daq, ao_channel, do_channel)` | **[guarantee, 0.2.7-DEV]** (since 0.2.7) named outputs skip discovery; `daq::DAQ` defaults to `NIdaq()`. **[limitation, 0.2.7-DEV]** unnamed outputs still discover devices and AO then DO in one `try`, keeping any partial AO result and warning on discovery errors. Legacy defaults: device 1 for Crysta/Vortran, device 2 for DaqTrLight; AO index 1 for single-line lights, AO index 2 and DO index 12 for Vortran. | **[guarantee, 0.2.7-DEV]** `initialize` writes 0 before recording off (Vortran: DO only), and throws on missing channels or transport failure. Tasks are per operation; cleanup is always attempted after a write. **[policy]** inspect the selected channel fields and use named wiring. | tested against a recording `DAQ`, no hardware |
+| `CrystaLaser(; daq, channel)`, `DaqTrLight(; daq, channel, do_channel=nothing, device_index=2)`, `VortranLaser(; daq, ao_channel, do_channel)` | **[guarantee, 0.2.7-DEV]** (since 0.2.7) named outputs skip discovery; `daq::DAQ` defaults to `NIdaq()`. **[guarantee, 0.3.0-DEV]** a `DaqTrLight` given `do_channel` has a separate DO enable line and behaves as `VortranLaser` does; `do_channel` must name exactly one line (`.../portN/lineK`), else `ArgumentError`, and with it an AO channel that discovery does not find is an `ArgumentError` at construction. **[limitation, 0.2.7-DEV]** unnamed outputs still discover devices and AO then DO in one `try`, keeping any partial AO result and warning on discovery errors. Legacy defaults: device 1 for Crysta/Vortran, device 2 for DaqTrLight; AO index 1 for single-line lights, AO index 2 and DO index 12 for Vortran. | **[guarantee, 0.2.7-DEV]** `initialize` writes 0 before recording off (Vortran, and a `DaqTrLight` with `do_channel`: DO only), and throws on missing channels or transport failure. Tasks are per operation; cleanup is always attempted after a write. **[policy]** inspect the selected channel fields and use named wiring. | tested against a recording `DAQ`, no hardware |
 
 So "construct all devices, then initialize" is right for the Sim, PI, MCL, N472,
 SmarAct, DCx and TCube devices, and wrong for DCAM4 and ThorCam CSC, which have already opened hardware by
@@ -189,8 +189,11 @@ on open **[guarantee, 0.2.7-DEV]**.
 This section is the one statement of these rules in the skills; the others point
 here. Traced from `nidaq/voltage_lights.jl` and `vortran_laser_488/interface_methods.jl`,
 and tested against a recording `DAQ` (`test/daq_lights.jl`), not on hardware. The
-single-line lights are `CrystaLaser` and `DaqTrLight`: one AO line carries both
-level and emission. `VortranLaser` has an AO level line and a DO enable line.
+single-line lights are `CrystaLaser` and a `DaqTrLight` built without `do_channel`:
+one AO line carries both level and emission. `VortranLaser`, and a `DaqTrLight` built with
+`do_channel`, have an AO level line and a DO enable line (a lamp or lamp driver that is not
+fully dark at 0 V on its analog input needs the separate line); the rules below that say
+Vortran apply to both.
 
 **[guarantee, 0.2.7-DEV]** Requests and staging:
 
@@ -208,8 +211,8 @@ level and emission. `VortranLaser` has an AO level line and a DO enable line.
   and clears `level_staged`. A live level change does not stage the next
   enable. `light_off` keeps `level_requested` and a pending stage; `initialize`
   and `shutdown` cancel the stage and keep `level_requested`.
-- Vortran: `setpower` writes AO whether or not DO is enabled, and DO is the
-  enable; there is no stage.
+- Vortran, and `DaqTrLight` with `do_channel`: `setpower` writes AO whether or not DO is
+  enabled, and DO is the enable; there is no stage.
 - `export_state` reports `power` and `power_requested` from `level_requested`,
   `power_unit = "V"`, the voltage bounds and the selected channels. These are
   commanded states, not optical measurements.
@@ -231,8 +234,8 @@ deletion fails the command.
   one error naming each line that failed, so a `shutdown` that throws because
   only AO failed leaves `is_on = false`.
 - A failed `light_on`, or a failed live level write, tries to darken (AO 0 on
-  the single-line lights, DO 0 on Vortran, which darkens after a failed level
-  write only while it is on), records `is_on = false` only if that worked, and
+  the single-line lights, DO 0 on Vortran and a `DaqTrLight` with `do_channel`, which
+  darken after a failed level write only while on), records `is_on = false` only if that worked, and
   throws the original error. The single-line lights also leave `line_enabled`
   cleared, so a later level change stages without writing.
 
