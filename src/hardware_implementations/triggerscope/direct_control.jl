@@ -20,8 +20,9 @@ end
 
 Set DAC channel `dacnum` to `voltvalue` volts and return the response line. The voltage is converted to a
 16-bit code (0 to 65535) with the range held in `scope.dacranges[dacnum]` and sent as `DAC<n>,<code>`.
-`[limitation]` The conversion uses the range stored in the object, not one read from the device, and a
-voltage outside that range is not clamped or checked: the code is sent as computed.
+The conversion uses the range stored in the object, not one read from the device. A voltage that is not finite,
+or whose code falls outside 0 to 65535 on that range, throws an `ArgumentError` before anything is sent (see
+[`volttooutput`](@ref)); it is not clamped.
 """
 function setdac(scope::Triggerscope4, dacnum::Int, voltvalue::Float64)
     # the range lookup, the encoding, the write and its reply in one transaction: a range change by another task
@@ -75,20 +76,22 @@ end
     setrange(scope::Triggerscope4, dacchannel::Int, range::Range) -> String
 
 Set the output range of DAC channel `dacchannel` by sending `RANGE<channel>,<code>` (the integer value of
-`range`) and return the response line. `scope.dacranges[dacchannel]` is updated before the command is sent,
-so it changes even if the write then fails. Later voltage conversions use the new range.
+`range`) and return the response line. `scope.dacranges[dacchannel]` is updated only after the write and its
+reply succeed, so a failed command leaves the stored range, and the board, as they were. Later voltage
+conversions use the new range.
 """
 function setrange(scope::Triggerscope4, dacchannel::Int, range::Range)
     # the range-cache update, the write and its reply in one transaction, so no DAC code is encoded against a
     # range the board does not have
     return lock(scope.lock) do
         #create the command string
-        scope.dacranges[dacchannel] = range  # Update the range in the scope object
-        commandstring = "RANGE" * string(dacchannel) * "," * string(Int(scope.dacranges[dacchannel])) * "\n"
+        commandstring = "RANGE" * string(dacchannel) * "," * string(Int(range)) * "\n"
 
         #write the command to the serial port
         writecommand(scope, commandstring)
-        readresponse(scope)
+        reply = readresponse(scope)
+        scope.dacranges[dacchannel] = range  # the board has the new range only once the command went through
+        reply
     end
 end
 

@@ -203,7 +203,7 @@ end
     end
 
     @testset "a range change cannot land between a DAC code's encoding and its write" begin
-        # Keith's sequence: one task encodes 5 V on a 0-5 V channel while another sets that channel to 0-10 V. The
+        # one task encodes 5 V on a 0-5 V channel while another sets that channel to 0-10 V. The
         # code must be computed under the lock, against the range the board has when it arrives.
         for cmd in ((s) -> TS.setdac(s, 1, 5.0), (s) -> TS.progdac(s, 7, 1, 5.0))
             scope = newscope()
@@ -242,6 +242,23 @@ end
         TS.TrigInterface.setoutputvalue(scope, scope.outputs[1], 2, 2.5)
         @test scope.dacvalues[2] == round(Int, 65535 / 2)
         @test [e[2][2] for e in Fake.events() if e[1] === :send] == ["DAC2,$(round(Int, 65535 / 2))\n"]
+    end
+
+    @testset "a failed RANGE command leaves the stored range as it was" begin
+        for set_range in ((s) -> TS.setrange(s, 1, TS.ZEROTOFIVE),
+                          (s) -> TS.TrigInterface.setoutputrange(s, s.outputs[1], 1, Int(TS.ZEROTOFIVE)))   # the panel passes the code
+            scope = newscope()
+            scope.dacranges[1] = TS.ZEROTOTEN
+            scope.outputs[1].ranges[1] = TS.ZEROTOTEN
+            Fake.reset!()
+            Fake.STATE.fail_send = true                 # the board refuses the RANGE write
+            @test_throws ErrorException set_range(scope)
+            @test scope.dacranges[1] == TS.ZEROTOTEN
+            @test scope.outputs[1].ranges[1] == TS.ZEROTOTEN
+            Fake.reset!()
+            TS.setdac(scope, 1, 5.0)                    # still encoded for the range the board has
+            @test [e[2][2] for e in Fake.events() if e[1] === :send] == ["DAC1,32768\n"]
+        end
     end
 
     @testset "progttl stores the TTL value after the reply" begin

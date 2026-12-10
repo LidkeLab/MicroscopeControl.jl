@@ -59,10 +59,8 @@ function TrigInterface.setoutputrange(scope::Triggerscope4, output::Output, chan
 
     if output.label == "DAC"
         lock(scope.lock) do   # the range caches change in the same transaction as the RANGE command
-            scope.dacranges[channel] = Range(range)
+            setrange(scope, channel, Range(range))   # sets `dacranges` once the board has taken the range
             scope.outputs[1].ranges[channel] = Range(range)
-
-            setrange(scope, channel, Range(range))
         end
     end
 end
