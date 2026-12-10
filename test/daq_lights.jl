@@ -234,7 +234,7 @@ end
 
     @testset "DaqTrLight with a do_channel: construction and export" begin
         daq = RecordingDAQ()
-        lamp = DaqTrLight(; daq, unique_id="IX71 lamp", channel=AO, do_channel=DO)
+        lamp = DaqTrLight(; daq, unique_id="lamp", channel=AO, do_channel=DO)
         @test lamp.channel == AO && lamp.do_channel == DO && lamp.channelsDO == [DO]
         @test isempty(daq.calls)                                   # named channels: no discovery
         @test MC.HardwareImplementations.TransmissionDaqControl.has_enable_line(lamp)
@@ -244,6 +244,34 @@ end
         @test one_line.do_channel == "" && !haskey(export_state(one_line)[1], "do_channel")
         @test !MC.HardwareImplementations.TransmissionDaqControl.has_enable_line(one_line)
         @test_throws ArgumentError DaqTrLight(; daq, channel=AO, do_channel=" ")
+    end
+
+    @testset "DaqTrLight do_channel names exactly one line" begin
+        for bad in ("Named/port0", "Named/port0/line0:3", "Named/port0/line0,Named/port0/line1", "Named/ao0", "")
+            daq = RecordingDAQ()
+            @test_throws ArgumentError DaqTrLight(; daq, channel=AO, do_channel=bad)
+            @test isempty(daq.calls)
+        end
+        @test DaqTrLight(; daq=RecordingDAQ(), channel=AO, do_channel="Named/Port0/Line3").do_channel == "Named/Port0/Line3"
+    end
+
+    @testset "DaqTrLight with do_channel needs an AO channel" begin
+        # One enumerated device and the default device_index = 2: discovery warns and finds no AO channel.
+        daq = RecordingDAQ(devices=["Fake1"])
+        @test_logs (:warn, r"not available") @test_throws ArgumentError DaqTrLight(; daq, do_channel=DO)
+        @test isempty(writes(daq))
+        # A discovery failure leaves it empty too.
+        daq = RecordingDAQ()
+        fail!(daq, :discovery, "AO")
+        @test_logs (:warn, r"discovery failed") @test_throws ArgumentError DaqTrLight(; daq, do_channel=DO)
+        # A resolved AO channel builds the light, with the named DO line.
+        daq = RecordingDAQ()
+        lamp = DaqTrLight(; daq, do_channel=DO)
+        @test lamp.channel == "Fake2/ao0" && lamp.do_channel == DO && lamp.channelsDO == [DO]
+        # Without do_channel nothing changes: the empty channel is still built, and still throws at the first command.
+        daq = RecordingDAQ(devices=["Fake1"])
+        light = @test_logs (:warn, r"not available") DaqTrLight(; daq)
+        @test light.channel == "" && !MC.HardwareImplementations.TransmissionDaqControl.has_enable_line(light)
     end
 
     @testset "Validation and truthful voltage metadata" begin
