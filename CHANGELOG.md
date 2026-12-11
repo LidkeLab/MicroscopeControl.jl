@@ -600,6 +600,24 @@ Answers to the camera and laser items in 0.2.6's "Known issues" are marked "Answ
   `initializesdk` takes the vendor parameters as keywords (defaults unchanged; `regional_lut` = a file path or
   `nothing`), still prints the board count and the constructor's flag, and now also returns them as
   `(; n_boards_found, constructed_ok)`. Checked without the DLL against the binding's lowered `foreigncall`.
+- `Triggerscope4`: the serial read and write timeouts are set before every command. LibSerialPort's timeout is a
+  budget that every read spends, and set once at `openport`, the 10 s budget ran out after a few thousand commands:
+  then a command failed, the port was reset, and a DAC write was lost. `rwtimeout` is now the limit of one command.
+- `Triggerscope4` has a per-scope lock (`scope.lock`, a `ReentrantLock`), held by every command function across its
+  write and its reply read, so tasks sharing one scope (two attenuators on different DACs, say) can no longer take
+  each other's replies. `setdac`, `progdac`, `progwave`, `setrange` and the DAC output and range setters also read
+  or update the cached range and encode the voltage inside that transaction: a range change by another task can no
+  longer land between a code's encoding and its write (5 V encoded on 0-5 V, then `RANGE` to 0-10 V, put out 10 V).
+  `setrange` and the panel's range setter record the new range only after the `RANGE` command succeeds, so a failed
+  command leaves the stored range, and the encoding of later voltages, matching the board. The positional constructor
+  without the lock still works.
+- `volttooutput` (and so `setdac`, `progdac`, `progwave` and the DAC output setter) throws an `ArgumentError` for a
+  voltage that is not finite or whose rounded code falls outside 0-65535, before anything is sent; such a code used
+  to be sent. Every voltage that gave a valid code before gives the same code (a value a hair past an end still
+  rounds to the end code). New exported `dac_range_volts(range)` gives a range's span. A failed serial command's
+  error names the port and the cause.
+- `progttl` no longer throws a `MethodError` after sending its command: it wrote the value into `ttloutputs` (the TTL
+  channel count); it now stores it in `ttlvalues`, after the reply.
 
 ### Changed
 
@@ -713,7 +731,7 @@ Answers to the camera and laser items in 0.2.6's "Known issues" are marked "Answ
   - `ThorcamDCXCamera`'s `getdata` does not wait for a sequence and does not check its buffer copies, so a stack
     read too early has frames that were never exposed.
   - The stage control panel reads a `stagelabel` field the simulated stages do not have, so `gui` throws on them.
-  - Triggerscope sequence programming: `progttl` throws after sending its command, and `progarray` cannot complete.
+  - Triggerscope sequence programming: `progarray` cannot complete.
   - `genblazed!` with its default `blaze_end` throws `UndefVarError`.
 
 ## [0.2.6] - 2026-10-01

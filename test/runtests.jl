@@ -1953,5 +1953,7 @@ lab_summary("Core") do
     @testset "no call reached NI-DAQmx's library" begin
         @test FakeNIDAQmx.unexpected == Symbol[]
     end
+    # Likewise for the Triggerscope serial port (see the file).
+    include("triggerscope.jl")
 end
 end  # lab_summary

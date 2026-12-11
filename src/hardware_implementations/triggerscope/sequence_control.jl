@@ -12,8 +12,10 @@ function arm(scope::Triggerscope4)
     #Build string
     commandstring = "ARM\n"
     #Write command
-    writecommand(scope, commandstring)
-    return readresponse(scope)
+    return lock(scope.lock) do   # the write and its reply together: several devices and tasks may share one scope
+        writecommand(scope, commandstring)
+        readresponse(scope)
+    end
 end
 
 #Clears the program written to the triggerscope
@@ -26,8 +28,10 @@ function clearall(scope::Triggerscope4)
     #Build string
     commandstring = "CLEAR_ALL\n"
     #Write command
-    writecommand(scope, commandstring)
-    return readresponse(scope)
+    return lock(scope.lock) do   # the write and its reply together: several devices and tasks may share one scope
+        writecommand(scope, commandstring)
+        readresponse(scope)
+    end
 end
 #Focus settings for the triggerscope, see manual for more information
 """
@@ -42,25 +46,29 @@ function progfocus(scope::Triggerscope4, startpos::Int, stepsize::Int, numsteps:
     #Build string
     commandstring = "PROG_FOCUS," * string(startpos) * "," * string(stepsize) * "," * string(numsteps) * "," * string(Int(direction)) * "," * string(Int(priority)) * "\n"
     #Write command
-    writecommand(scope, commandstring)
-    return readresponse(scope)
+    return lock(scope.lock) do   # the write and its reply together: several devices and tasks may share one scope
+        writecommand(scope, commandstring)
+        readresponse(scope)
+    end
 end
 
 """
     progttl(scope::Triggerscope4, programline::Int, ttlnum::Int, ttlval::Bool)
 
 Program TTL output `ttlnum` to go high or low at program line `programline` by sending
-`PROG_TTL,<line>,<ttl>,<0 or 1>`. `[limitation]` After the command is written the function assigns into
-`scope.ttloutputs`, which is an `Int` (the output count) rather than a vector, so the call throws a
-`MethodError` and never returns the response line; the command itself has already been sent.
+`PROG_TTL,<line>,<ttl>,<0 or 1>`, and return the response line. `scope.ttlvalues[ttlnum]` is set to `ttlval`
+after the reply is read, so a failed command leaves it as it was.
 """
 function progttl(scope::Triggerscope4, programline::Int, ttlnum::Int, ttlval::Bool)
     #Build string
     commandstring = "PROG_TTL," * string(programline) * "," * string(ttlnum) * "," * string(Int(ttlval)) * "\n"
     #Write command
-    writecommand(scope, commandstring)
-    scope.ttloutputs[ttlnum] = ttlval
-    return readresponse(scope)
+    return lock(scope.lock) do   # the write and its reply together: several devices and tasks may share one scope
+        writecommand(scope, commandstring)
+        reply = readresponse(scope)
+        scope.ttlvalues[ttlnum] = ttlval   # the TTL values, after the reply (`ttloutputs` is the channel count)
+        reply
+    end
 end
 
 """
@@ -68,17 +76,20 @@ end
 
 Program DAC channel `dacnum` to `voltage` volts at program line `programline` by sending
 `PROG_DAC,<line>,<dac>,<code>`, and return the response line. The 16-bit code comes from the range in
-`scope.dacranges[dacnum]` (see [`setdac`](@ref)); `scope.dacvalues[dacnum]` is set to that code. The
-voltage is not range-checked.
+`scope.dacranges[dacnum]` (see [`setdac`](@ref)); `scope.dacvalues[dacnum]` is set to that code. A voltage
+the range cannot encode throws an `ArgumentError` before anything is sent (see [`volttooutput`](@ref)).
 """
 function progdac(scope::Triggerscope4, programline::Int, dacnum::Int, voltage::Float64)
-    dac_code = volttooutput(scope, dacnum, voltage)
-    #Build string
-    commandstring = "PROG_DAC," * string(programline) * "," * string(dacnum) * "," * string(dac_code) * "\n"
-    #Write command
-    writecommand(scope, commandstring)
-    scope.dacvalues[dacnum] = dac_code
-    return readresponse(scope)
+    # the range lookup, the encoding, the write and its reply in one transaction (see `setdac`)
+    return lock(scope.lock) do
+        dac_code = volttooutput(scope, dacnum, voltage)
+        #Build string
+        commandstring = "PROG_DAC," * string(programline) * "," * string(dacnum) * "," * string(dac_code) * "\n"
+        #Write command
+        writecommand(scope, commandstring)
+        scope.dacvalues[dacnum] = dac_code
+        readresponse(scope)
+    end
 end
 
 #"Clears active program table"
@@ -91,8 +102,10 @@ function cleartable(scope::Triggerscope4)
     #Build string
     commandstring = "CLEARTABLE\n"
     #Write command
-    writecommand(scope, commandstring)
-    return readresponse(scope)
+    return lock(scope.lock) do   # the write and its reply together: several devices and tasks may share one scope
+        writecommand(scope, commandstring)
+        readresponse(scope)
+    end
 end
 
 #Add delay to specific line (in ms)
@@ -108,8 +121,10 @@ function progdelay(scope::Triggerscope4, programline::Int, delayms::Int)
     #Build string
     commandstring = "PROG_DEL," * string(programline) * "," * string(delayms) * "\n"
     #Write command
-    writecommand(scope, commandstring)
-    return readresponse(scope)
+    return lock(scope.lock) do   # the write and its reply together: several devices and tasks may share one scope
+        writecommand(scope, commandstring)
+        readresponse(scope)
+    end
 end
 # NOTE: Does not appear to function, also not present in offical documentation
 """
@@ -124,11 +139,14 @@ device unchanged. `[limitation]` A source comment says the command does not appe
 the official documentation.
 """
 function progwave(scope::Triggerscope4, arrayindex::Bool, dacnum::Int, waveform::Int, centervolt::Float64, dutycycle::Int, phase::Int, trigtype::Int; programstep::Int = 0)
-    #Build string
-    commandstring = "PROG_WAVE," * string(Int(arrayindex)) * "," * string(dacnum) * "," * string(waveform) * "," * string(volttooutput(scope, dacnum, centervolt)) * "," * string(dutycycle) * "," * string(phase) * "," * string(trigtype) * "," * string(programstep) * "\n"
-    #Write command
-    writecommand(scope, commandstring)
-    return readresponse(scope)
+    # the range lookup, the encoding, the write and its reply in one transaction (see `setdac`)
+    return lock(scope.lock) do
+        #Build string
+        commandstring = "PROG_WAVE," * string(Int(arrayindex)) * "," * string(dacnum) * "," * string(waveform) * "," * string(volttooutput(scope, dacnum, centervolt)) * "," * string(dutycycle) * "," * string(phase) * "," * string(trigtype) * "," * string(programstep) * "\n"
+        #Write command
+        writecommand(scope, commandstring)
+        readresponse(scope)
+    end
     
 end
 
@@ -142,8 +160,10 @@ function timecycles(scope::Triggerscope4, cycles::Int)
     #Build string
     commandstring = "TIMECYCLES," * string(cycles) * "\n"
     #Write command
-    writecommand(scope, commandstring)
-    return readresponse(scope)
+    return lock(scope.lock) do   # the write and its reply together: several devices and tasks may share one scope
+        writecommand(scope, commandstring)
+        readresponse(scope)
+    end
 end
 
 """
@@ -156,9 +176,11 @@ function trigmode(scope::Triggerscope4, mode::TriggerMode)
     #Build string
     commandstring = "TRIGMODE," * string(Int(mode)) * "\n"
     #Write command
-    writecommand(scope, commandstring)
-    scope.trigmode = mode
-    return readresponse(scope)
+    return lock(scope.lock) do   # the write and its reply together: several devices and tasks may share one scope
+        writecommand(scope, commandstring)
+        scope.trigmode = mode
+        readresponse(scope)
+    end
 end
 
 """
