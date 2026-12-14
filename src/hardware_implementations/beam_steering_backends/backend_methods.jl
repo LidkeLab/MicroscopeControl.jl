@@ -6,11 +6,13 @@
 
 # ── Triggerscope ─────────────────────────────────────────────────────────────
 
-# The two driver calls this backend makes, each in one place. The Triggerscope driver returns the board's reply
+# The driver calls this backend makes, each in one place. The Triggerscope driver returns the board's reply
 # line without reading it (types.jl of the driver: "The response text is never parsed or checked"), so the check
 # is this backend's.
 triggerscope_setrange(scope::Triggerscope4, channel::Int, range::Range) = setrange(scope, channel, range)
 triggerscope_setdac(scope::Triggerscope4, channel::Int, volts::Float64) = setdac(scope, channel, volts)
+triggerscope_open(scope::Triggerscope4) = initialize(scope)
+triggerscope_close(scope::Triggerscope4) = shutdown(scope)
 
 # A command the board accepted is answered with `!` and the command as it was received (Triggerscope interface
 # specification, "Direct Control Commands"). Anything else, an empty line included, means the board did not take it.
@@ -73,12 +75,10 @@ end
 # No CLEAR_ALL here: it erases the board's sequence tables, which another device on a
 # shared Triggerscope may have programmed, and this backend uses no sequences.
 function BeamSteeringInterface.openbackend!(backend::TriggerscopeBackend)
-    if backend.owns_device
-        initialize(backend.scope)
-        # The board resets when the serial port opens and ignores commands until it boots.
-        sleep(backend.boot_delay)
-    end
+    backend.owns_device && triggerscope_open(backend.scope)
     try
+        # The board resets when the serial port opens and ignores commands until it boots.
+        backend.owns_device && sleep(backend.boot_delay)
         set_range!(backend, backend.x_channel)
         set_range!(backend, backend.y_channel)
         write_voltages!(backend, 0.0, 0.0)
@@ -89,13 +89,18 @@ function BeamSteeringInterface.openbackend!(backend::TriggerscopeBackend)
     return nothing
 end
 
-release!(backend::TriggerscopeBackend) = (backend.owns_device && shutdown(backend.scope); nothing)
+release!(backend::TriggerscopeBackend) = (backend.owns_device && triggerscope_close(backend.scope); nothing)
 
+# Each axis is parked on its own, so a refused X park does not leave Y unparked.
 function BeamSteeringInterface.closebackend!(backend::TriggerscopeBackend)
     try
-        write_voltages!(backend, 0.0, 0.0)
+        set_dac!(backend, backend.x_channel, 0.0)
     finally
-        release!(backend)
+        try
+            set_dac!(backend, backend.y_channel, 0.0)
+        finally
+            release!(backend)
+        end
     end
     return nothing
 end
@@ -113,27 +118,31 @@ function BeamSteeringInterface.backend_limits(backend::DAQmxBackend)
     return (lims, lims)
 end
 
+# One open at a time, under the backend's lock, so the check and the claim cannot interleave with another device's
+# open of the same backend, and a failed open releases only what this call created.
 function BeamSteeringInterface.openbackend!(backend::DAQmxBackend)
-    (backend.x_task === nothing && backend.y_task === nothing) || throw(ArgumentError(
-        "the NI analog-output tasks on $(backend.x_channel) and $(backend.y_channel) are already open; " *
-        "shut the device down first"))
-    # Tasks are created and started once and held for the life of the device, so each
-    # move costs one write_scalar rather than a task setup and teardown.
-    try
-        backend.x_task = AOTask(backend.x_channel, min_val=backend.vmin, max_val=backend.vmax)
-        backend.y_task = AOTask(backend.y_channel, min_val=backend.vmin, max_val=backend.vmax)
-        start!(backend.x_task)
-        start!(backend.y_task)
-        write_voltages!(backend, 0.0, 0.0)
-    catch
-        release!(backend)
-        rethrow()
+    lock(backend.lock) do
+        backend.x_task === nothing || throw(ArgumentError(
+            "the NI analog-output tasks on $(backend.x_channel) and $(backend.y_channel) are already open; " *
+            "shut the device down first"))
+        # Tasks are created and started once and held for the life of the device, so each
+        # move costs one write_scalar rather than a task setup and teardown.
+        try
+            backend.x_task = AOTask(backend.x_channel, min_val=backend.vmin, max_val=backend.vmax)
+            backend.y_task = AOTask(backend.y_channel, min_val=backend.vmin, max_val=backend.vmax)
+            start!(backend.x_task)
+            start!(backend.y_task)
+            write_voltages!(backend, 0.0, 0.0)
+        catch
+            release!(backend)
+            rethrow()
+        end
     end
     return nothing
 end
 
-# The backend lets go of both tasks first, so it holds nothing whatever happens next; a task NI refuses to clear is
-# cleared by its own finalizer when it is collected. Each task is stopped and then cleared: the stop is there because
+# The backend lets go of both tasks first, so it holds nothing whatever happens next; a task NI refuses to clear gets
+# one more try, without a stop, from its own finalizer when it is collected. Each task is stopped and then cleared: the stop is there because
 # whether clearing a running task stops it first has not been tried at an instrument. A stop that throws does not keep
 # its task from being cleared, nor the other task from being released.
 function release!(backend::DAQmxBackend)
@@ -147,15 +156,17 @@ function release!(backend::DAQmxBackend)
     return nothing
 end
 
-# Each axis is parked on its own, so a failed X write does not leave Y unparked.
+# Each axis the backend holds is parked on its own, so a failed X write does not leave Y unparked.
 function BeamSteeringInterface.closebackend!(backend::DAQmxBackend)
-    try
-        write_scalar(backend.x_task, 0.0)
-    finally
+    lock(backend.lock) do
         try
-            write_scalar(backend.y_task, 0.0)
+            backend.x_task === nothing || write_scalar(backend.x_task, 0.0)
         finally
-            release!(backend)
+            try
+                backend.y_task === nothing || write_scalar(backend.y_task, 0.0)
+            finally
+                release!(backend)
+            end
         end
     end
     return nothing

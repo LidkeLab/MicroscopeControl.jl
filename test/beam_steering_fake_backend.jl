@@ -96,7 +96,9 @@ const commands = String[]
 const refuse = String[]
 "When set, the reply to every command, whatever it was."
 const reply = Ref{Any}(nothing)
-reset!() = (empty!(commands); empty!(refuse); reply[] = nothing; nothing)
+"`:open` and `:close` for each time the backend opened or closed the board's serial port (an owned board)."
+const port = Symbol[]
+reset!() = (empty!(commands); empty!(refuse); empty!(port); reply[] = nothing; nothing)
 function answer(command::String)
     push!(commands, command)
     reply[] === nothing || return reply[]
@@ -108,6 +110,8 @@ function BeamSteeringBackends.triggerscope_setrange(scope::Triggerscope4, channe
     scope.dacranges[channel] = range
     return FakeBoard.answer("RANGE$channel,$(Int(range))")
 end
+BeamSteeringBackends.triggerscope_open(::Triggerscope4) = (push!(FakeBoard.port, :open); nothing)
+BeamSteeringBackends.triggerscope_close(::Triggerscope4) = (push!(FakeBoard.port, :close); nothing)
 function BeamSteeringBackends.triggerscope_setdac(scope::Triggerscope4, channel::Int, volts::Float64)
     code = TriggerscopeDriver.volttooutput(scope, channel, volts)
     return FakeBoard.answer("DAC$channel,$code")

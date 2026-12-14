@@ -376,9 +376,16 @@ source, not observed. Hardware checks are owed at each instrument's repin.
   returns. A release is one chain of steps that are all attempted: both axes are parked on their own, each NI task
   is stopped and then cleared, and the Triggerscope is shut down, whichever of them failed. Every failure reaches the
   caller: the last is thrown and the earlier ones are on `current_exceptions()`, printed as "caused by". An NI
-  failure is NI's own `DAQmxError`, not wrapped. A device whose `shutdown` threw is closed; a task NI refused to
-  clear is cleared by its finalizer when it is garbage collected, and a second `shutdown` does nothing. `getangle`
-  reads the voltages under the device lock, as `getvoltage` does. One lock covers both axis writes
+  failure is NI's own `DAQmxError`, not wrapped, except a task creation whose cleanup also failed, which arrives as
+  `NIDAQmx.TaskNotCleared`. A device whose `shutdown` threw is closed, and a second `shutdown` does nothing: a task
+  NI refused to clear gets one more try, without a stop, from its finalizer when it is garbage collected, and
+  nothing is reported if NI refuses again (`GC.gc()` forces that try before a re-initialize). The pair stays `NaN`
+  until the next successful `setvoltage`, `initialize` or `shutdown`. An NI backend takes a lock over its open and
+  its close, so two devices handed one backend cannot both open it, and a failed open releases only its own tasks;
+  a Triggerscope backend that does not own its board can be opened by two devices. A Triggerscope backend parks
+  each axis on its own, and releases its serial port when the open fails at any point after the port is claimed.
+  `getangle` and `export_state` read the voltages, and `getangle` the calibration, under the device lock, as
+  `getvoltage` does. One lock covers both axis writes
   and the update of the recorded voltages, and a panel slider sends the commanded value for the other axis. The
   Triggerscope backend checks the board's reply to every `RANGE` and `DAC` command (`!` and the command echoed, per the
   interface specification) and throws on anything else. The NI backend refuses to open a second device on the

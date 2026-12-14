@@ -1,5 +1,5 @@
 # The backend contract: what a SteeringBackend implements. The three required methods
-# throw here; the two optional ones have a default. The BeamSteerer behaviour every device
+# throw here; the one optional method, `backend_limits`, has a default. The BeamSteerer behaviour every device
 # inherits is in shared_methods.jl.
 
 """
@@ -15,8 +15,9 @@ end
 """
     openbackend!(backend::SteeringBackend)
 
-Claim the hardware and park both axes at 0 V. Called by `initialize`. Refuses a backend
-that is already open, and releases whatever it claimed when it fails partway. A failure of
+Claim the hardware and park both axes at 0 V. Called by `initialize`. The NI backend refuses a
+backend that is already open (a Triggerscope backend that does not own its board can be opened
+by two devices). It releases whatever it claimed when it fails partway. A failure of
 that release is thrown after the failure of the open, which stays on `current_exceptions()`.
 """
 function openbackend!(backend::SteeringBackend)

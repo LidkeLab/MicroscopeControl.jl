@@ -79,7 +79,8 @@ device is already initialized; call `shutdown` first.
 
 When the open fails the device stays closed, its recorded voltages are `NaN`, and the backend
 has released what it claimed. A failure of that release is thrown, with the failure of the open
-on `current_exceptions()`.
+on `current_exceptions()`. NI failures arrive as NI's own `DAQmxError`, except a task creation
+whose cleanup also failed, which arrives as `NIDAQmx.TaskNotCleared`.
 """
 function MicroscopeControl.initialize(dev::BeamSteerer)
     lock(dev.lock) do
@@ -104,7 +105,9 @@ they stay `NaN` when it throws: the outputs may still hold their last voltage. E
 the backend's release is attempted whatever fails before it. Each failure reaches the caller:
 the last is thrown and the earlier ones are on `current_exceptions()`, printed as "caused by".
 An NI failure is NI's own `DAQmxError`. Shutting down again does nothing: a task NI refused
-to clear belongs to no one and is cleared when it is garbage collected.
+to clear belongs to no one, and its finalizer tries once more, without a stop, when it is
+garbage collected, and reports nothing if NI refuses again. `GC.gc()` forces that try, for
+instance before `initialize` reuses the channel.
 """
 function MicroscopeControl.shutdown(dev::BeamSteerer)
     lock(dev.lock) do
@@ -125,13 +128,17 @@ State of the steerer for HDF5 saving: the commanded voltages, the resulting angl
 limits, and the calibration that ties the two together.
 """
 function MicroscopeControl.export_state(dev::BeamSteerer)
-    ax, ay = getangle(dev)
+    # The pair and the angle come from one read under the lock, so a write in flight cannot give NaN volts
+    # beside a finite angle.
+    vx, vy, ax, ay = lock(dev.lock) do
+        (getvoltage(dev)..., getangle(dev)...)
+    end
     attributes = Dict{String,Any}(
         "unique_id" => dev.unique_id,
         "device_type" => string(typeof(dev)),
         "backend_type" => string(typeof(dev.backend)),
-        "voltage_x" => dev.voltages[1],
-        "voltage_y" => dev.voltages[2],
+        "voltage_x" => vx,
+        "voltage_y" => vy,
         "angle_x_mrad" => ax,
         "angle_y_mrad" => ay,
         "xlimits" => collect(dev.xlimits),
@@ -177,8 +184,8 @@ end
 
 The last commanded `(vx, vy)` in volts. This is the commanded value, not a hardware
 readback — neither backend reads its output back. `NaN` before the first successful write
-(`initialize` parks both axes at 0 V), and after a write or a park that failed partway,
-until the next successful `setvoltage`.
+(`initialize` parks both axes at 0 V), and after a write, an open or a park that failed or
+did not return, until the next successful `setvoltage`, `initialize` or `shutdown`.
 """
 getvoltage(dev::BeamSteerer) = lock(() -> (dev.voltages[1], dev.voltages[2]), dev.lock)
 
@@ -259,10 +266,10 @@ end
 """
     getangle(dev::BeamSteerer)
 
-Deflection angle `(ax, ay)` in milliradians implied by the last commanded voltages, read under
-the device lock like [`getvoltage`](@ref).
+Deflection angle `(ax, ay)` in milliradians implied by the last commanded voltages. The calibration
+and the voltages are read under the device lock, like [`getvoltage`](@ref).
 """
-getangle(dev::BeamSteerer) = voltage_to_angle(dev.calibration, getvoltage(dev)...)
+getangle(dev::BeamSteerer) = lock(() -> voltage_to_angle(dev.calibration, getvoltage(dev)...), dev.lock)
 
 # ── Scan point generators ────────────────────────────────────────────────────
 

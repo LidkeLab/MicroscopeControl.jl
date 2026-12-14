@@ -114,15 +114,17 @@ function BeamSteeringInterface.angle_setpoint_voltage(eod::EOD, ax::Real, ay::Re
 end
 
 function BeamSteeringInterface.getangle(eod::EOD)
-    cx, cy = calibration_voltage(eod, getvoltage(eod)...)
-    return voltage_to_angle(eod.calibration, cx, cy)
+    lock(eod.lock) do
+        cx, cy = calibration_voltage(eod, getvoltage(eod)...)
+        return voltage_to_angle(eod.calibration, cx, cy)
+    end
 end
 
 # ── State ────────────────────────────────────────────────────────────────────
 
 function MicroscopeControl.export_state(eod::EOD)
     attributes, data, children = invoke(export_state, Tuple{BeamSteerer}, eod)
-    cx, cy = getcrystalvoltage(eod)
+    cx, cy = tocrystal(eod, attributes["voltage_x"]), tocrystal(eod, attributes["voltage_y"])   # the pair saved above
     attributes["amplifier_gain"] = eod.amplifier_gain
     attributes["amplifier_inverting"] = eod.invert
     attributes["calibration_basis"] = string(eod.calibration_basis)
