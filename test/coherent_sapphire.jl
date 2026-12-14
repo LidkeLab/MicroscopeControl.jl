@@ -15,6 +15,7 @@ module FakeSapphire
 #   :refusep  as :ok, but `P=` is answered with an error line and the setpoint stays
 #   :stuck    as :ok, but `L=0` is ignored and emission stays on
 #   :blank    as :ok, but each query's value comes after a blank line, 0.15 s later
+#   :lateack  as :ok, but a set is acknowledged with "OK" 0.38 s late: after the set's own wait, between two read-backs
 mutable struct Port <: IO
     mode::Symbol
     L::Int
@@ -32,7 +33,11 @@ end
 Port(mode::Symbol = :ok; L = 0, SP = 30.0, sta = 3, lag = 0, delay = 0.0) =
     Port(mode, L, SP, sta, lag, delay, Tuple{Float64, Vector{UInt8}}[], UInt8[], String[], false, false, 0)
 
-emit!(p::Port, s::AbstractString, wait::Real = 0.0) = push!(p.pending, (time() + wait, collect(codeunits(s))))
+function emit!(p::Port, s::AbstractString, wait::Real = 0.0)
+    push!(p.pending, (time() + wait, collect(codeunits(s))))
+    sort!(p.pending; by = first, alg = MergeSort)       # bytes arrive in time order, a late reply does not hold up a later one
+    return nothing
+end
 
 function answer!(p::Port, cmd::AbstractString)
     push!(p.log, cmd)
@@ -77,6 +82,7 @@ function answer!(p::Port, cmd::AbstractString)
         p.SP = round(parse(Float64, cmd[3:end]), digits = 1)
     end
     p.mode === :quiet && return
+    p.mode === :lateack && return emit!(p, "OK\r\n", 0.38)
     return emit!(p, "\r\n")
 end
 
@@ -241,6 +247,15 @@ end # module FakeSapphire
         l = laser(p)
         light_on(l)
         @test l.properties.is_on && p.L == 1
+    end
+
+    @testset "a set's late acknowledgement is not taken as the read-back's reply" begin
+        # `?L` reports the old state once, so the read-back is sent twice; the acknowledgement lands between them
+        p = Port(:lateack; lag = 1)
+        l = laser(p; timeout = 1.0)
+        light_on(l)
+        @test l.properties.is_on && p.L == 1
+        @test count(==("?L"), p.log) == 2
     end
 
     @testset "a refused L=1 throws and is_on stays off" begin

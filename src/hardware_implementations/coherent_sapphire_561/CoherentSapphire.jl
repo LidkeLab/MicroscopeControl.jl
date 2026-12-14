@@ -41,6 +41,8 @@ import ...MicroscopeControl: export_state, initialize, shutdown
 export CoherentSapphire
 
 const TERM = "\r\n"
+const QUIET = 0.08      # silence after a complete line that ends a reply
+const SETTLE = 0.25     # how long a set's reply, which is not relied on, is waited for
 
 # The range the control panel's slider shows when the caller passed no bounds; `setpower` does not enforce it.
 const PANEL_MIN_POWER = 10.0
@@ -57,9 +59,10 @@ Coherent Sapphire laser on a serial port.
 # Fields
 - `unique_id::String`: identifier for this light source.
 - `properties::LightSourceProperties`: power unit, setpoint, on/off, and the range the control panel shows.
-  `power` is the setpoint the laser reported at `initialize` or accepted at the last `setpower`; it reads 0.0
-  until `initialize`. Its `min_power` and `max_power` are the bounds passed to the constructor, or, where none
-  was passed, `$PANEL_MIN_POWER` and `$PANEL_MAX_POWER` mW for the panel's slider; those two are not enforced.
+  `power` is the setpoint the laser last reported, at `initialize` or in a `setpower` read-back, whether or not
+  that read-back matched the request; it reads 0.0 until `initialize`. Its `min_power` and `max_power` are the
+  bounds passed to the constructor, or, where none was passed, `$PANEL_MIN_POWER` and `$PANEL_MAX_POWER` mW for
+  the panel's slider; those two are not enforced.
 - `min_power::Union{Float64, Nothing}`, `max_power::Union{Float64, Nothing}`: the bounds `setpower` enforces,
   `nothing` where the caller passed none.
 - `laser_color::String`: wavelength label, "561".
@@ -120,30 +123,6 @@ function _port(light::CoherentSapphire)
     return io
 end
 
-# Write `cmd` and collect what the laser sends back until it has been quiet for `quiet` seconds after a complete
-# line, or for `settle` seconds if no line came. The reply may be empty: the laser's acknowledgement of a set is
-# not relied on, the state read back afterward is. The caller holds the lock.
-function _write_and_drain(light::CoherentSapphire, cmd::AbstractString; quiet::Float64 = 0.08, settle::Float64 = 0.25)
-    io = _port(light)
-    bytesavailable(io) > 0 && read(io, bytesavailable(io))
-    write(io, cmd * TERM)
-    buf = UInt8[]
-    t0 = time()
-    tlast = t0
-    while true
-        n = bytesavailable(io)
-        if n > 0
-            append!(buf, read(io, n))
-            tlast = time()
-        elseif (UInt8('\n') in buf) ? (time() - tlast > quiet) : (time() - t0 > settle)
-            break
-        else
-            sleep(0.005)
-        end
-    end
-    return String(buf)
-end
-
 # The first complete non-empty line in `buf` (ended by a line feed), stripped, or `nothing`.
 function _first_line(buf::Vector{UInt8})
     pieces = split(String(copy(buf)), '\n'; keepempty = true)
@@ -154,6 +133,29 @@ function _first_line(buf::Vector{UInt8})
     return nothing
 end
 
+# The one exchange with the laser: discard unread input, write `cmd`, and collect what comes back until a complete
+# non-empty line has been followed by `quiet` seconds of silence, or until `deadline` seconds have passed. The
+# discard keeps a late reply to an earlier command from being read as this one's. The caller holds the lock.
+function _exchange(light::CoherentSapphire, cmd::AbstractString, deadline::Real; quiet::Real = QUIET)
+    io = _port(light)
+    bytesavailable(io) > 0 && read(io, bytesavailable(io))
+    write(io, cmd * TERM)
+    buf = UInt8[]
+    t0 = tlast = time()
+    while time() - t0 < deadline
+        n = bytesavailable(io)
+        if n > 0
+            append!(buf, read(io, n))
+            tlast = time()
+        elseif _first_line(buf) !== nothing && time() - tlast > quiet
+            break
+        else
+            sleep(0.005)
+        end
+    end
+    return buf
+end
+
 """
     query(light::CoherentSapphire, cmd::AbstractString; timeout = light.timeout, quiet = 0.08)
 
@@ -162,25 +164,9 @@ Throws, naming `cmd`, if nothing arrives within `timeout` seconds or the reply i
 line, `quiet` seconds of silence end the read, so a reply spread over several lines (a blank line before the value,
 say) is read whole. The command and its reply hold `light.lock`.
 """
-function query(light::CoherentSapphire, cmd::AbstractString; timeout::Real = light.timeout, quiet::Float64 = 0.08)
+function query(light::CoherentSapphire, cmd::AbstractString; timeout::Real = light.timeout, quiet::Float64 = QUIET)
     lock(light.lock) do
-        io = _port(light)
-        bytesavailable(io) > 0 && read(io, bytesavailable(io))
-        write(io, cmd * TERM)
-        buf = UInt8[]
-        t0 = time()
-        tlast = t0
-        while time() - t0 < timeout
-            n = bytesavailable(io)
-            if n > 0
-                append!(buf, read(io, n))
-                tlast = time()
-            elseif _first_line(buf) !== nothing && time() - tlast > quiet
-                break
-            else
-                sleep(0.005)
-            end
-        end
+        buf = _exchange(light, cmd, timeout; quiet)
         line = _first_line(buf)
         if line === nothing
             what = isempty(strip(String(copy(buf)))) ? "no reply" : "an incomplete reply ($(repr(String(copy(buf)))))"
@@ -190,24 +176,18 @@ function query(light::CoherentSapphire, cmd::AbstractString; timeout::Real = lig
     end
 end
 
-# The reply to `cmd` as a finite number; the whole reply must be the number.
-function _query_number(light::CoherentSapphire, cmd::AbstractString)
+# The reply to `cmd` as a finite number of type `T` (`Int` or `Float64`); the whole reply must be the number.
+function _query_value(light::CoherentSapphire, cmd::AbstractString, ::Type{T}) where {T <: Union{Int, Float64}}
     reply = query(light, cmd)
-    x = tryparse(Float64, reply)
-    (x === nothing || !isfinite(x)) && error("$(light.unique_id): reply to $cmd is not a number: $(repr(reply))")
-    return x
-end
-
-function _query_int(light::CoherentSapphire, cmd::AbstractString)
-    reply = query(light, cmd)
-    x = tryparse(Int, reply)
-    x === nothing && error("$(light.unique_id): reply to $cmd is not an integer: $(repr(reply))")
+    x = tryparse(T, reply)
+    (x === nothing || !isfinite(x)) &&
+        error("$(light.unique_id): reply to $cmd is not $(T === Int ? "an integer" : "a number"): $(repr(reply))")
     return x
 end
 
 # `?L` as 0 or 1.
 function _query_emission(light::CoherentSapphire)
-    seen = _query_int(light, "?L")
+    seen = _query_value(light, "?L", Int)
     seen in (0, 1) || error("$(light.unique_id): reply to ?L is $seen, not 0 or 1")
     return seen
 end
@@ -217,27 +197,28 @@ end
 
 Return the laser's status word from `?STA` as an `Int`. Throws if the laser does not answer with one.
 """
-function status(light::CoherentSapphire)
-    return _query_int(light, "?STA")
-end
+status(light::CoherentSapphire) = _query_value(light, "?STA", Int)
 
-# Send `L=1`/`L=0` and read `?L` until the laser reports the commanded state, for up to three reply timeouts. What
-# `?L` reads is recorded in `is_on`, since it is a measurement; a command the laser did not take throws.
-function _set_emission!(light::CoherentSapphire, on::Bool)
-    cmd = on ? "L=1" : "L=0"
-    want = on ? 1 : 0
+# The one confirmed set: send `cmd` without relying on its acknowledgement, then read the laser back with `readback`
+# until `taken(seen)`, for up to three reply timeouts. `record!(seen)` stores every value read, since it is a
+# measurement; a command the laser did not take throws, naming `what`.
+function _set!(light::CoherentSapphire, cmd::AbstractString, what::AbstractString, readback, record!, taken)
     lock(light.lock) do
-        _write_and_drain(light, cmd)
+        _exchange(light, cmd, SETTLE)
         t0 = time()
         while true
-            seen = _query_emission(light)
-            light.properties.is_on = seen == 1
-            seen == want && return nothing
-            time() - t0 > 3 * light.timeout && error("$(light.unique_id): $cmd was not taken, ?L still reads $seen")
+            seen = readback(light)
+            record!(seen)
+            taken(seen) && return nothing
+            time() - t0 > 3 * light.timeout &&
+                error("$(light.unique_id): $what did not take, $cmd sent, read back $seen")
             sleep(0.1)
         end
     end
 end
+
+_set_emission!(light::CoherentSapphire, on::Bool) = _set!(light, on ? "L=1" : "L=0", "emission", _query_emission,
+    seen -> light.properties.is_on = seen == 1, ==(on ? 1 : 0))
 
 """
     initialize(light::CoherentSapphire)
@@ -255,11 +236,11 @@ function initialize(light::CoherentSapphire)
             opened = true
         end
         try
-            _write_and_drain(light, ">=0")
-            _write_and_drain(light, "E=0")
+            _exchange(light, ">=0", SETTLE)
+            _exchange(light, "E=0", SETTLE)
             sta = status(light)
             emission = _query_emission(light)
-            setpoint = _query_number(light, "?SP")
+            setpoint = _query_value(light, "?SP", Float64)
             light.properties.is_on = emission == 1
             light.properties.power = setpoint
             light.connectionstatus = true
@@ -307,7 +288,8 @@ end
 
 Set the power setpoint in mW, rounded to the laser's 0.1 mW resolution. Errors, before anything is sent, if
 `power` is outside a `min_power` or `max_power` given to the constructor. With none given the laser's own range
-applies: a setpoint it refuses throws when `?SP` does not read back the setpoint within three reply timeouts.
+applies: a setpoint it refuses throws when `?SP` does not read back the setpoint within three reply timeouts, and
+`power` then holds what `?SP` last read.
 """
 function LightSourceInterface.setpower(light::CoherentSapphire, power::Float64)
     lo = light.min_power
@@ -319,19 +301,9 @@ function LightSourceInterface.setpower(light::CoherentSapphire, power::Float64)
     # hardware's resolution first and verify against that, or the check below
     # fails on a setpoint the laser accepted correctly.
     target = round(power, digits = 1)
-    lock(light.lock) do
-        _write_and_drain(light, "P=" * string(target))
-        # The controller accepts the setpoint immediately but ?SP lags by up to ~1 s.
-        t0 = time()
-        sp = _query_number(light, "?SP")
-        while !isapprox(sp, target; atol = 0.05)
-            time() - t0 > 3 * light.timeout &&
-                error("$(light.unique_id): setpoint did not take, ?SP=$sp after P=$target")
-            sleep(0.1)
-            sp = _query_number(light, "?SP")
-        end
-        light.properties.power = sp
-    end
+    # The controller accepts the setpoint immediately but ?SP lags by up to ~1 s.
+    _set!(light, "P=" * string(target), "setpoint", l -> _query_value(l, "?SP", Float64),
+        sp -> light.properties.power = sp, sp -> isapprox(sp, target; atol = 0.05))
     return nothing
 end
 
@@ -341,9 +313,7 @@ end
 Return the measured output power in mW from `?P`. Zero when emission is off. Throws if the laser does not answer
 with a number.
 """
-function getpower(light::CoherentSapphire)
-    return _query_number(light, "?P")
-end
+getpower(light::CoherentSapphire) = _query_value(light, "?P", Float64)
 
 """
     light_on(light::CoherentSapphire)
