@@ -1,22 +1,3 @@
-# Write the level that `open` names to the line, then record it as the requested state and clear the task. The state
-# is recorded once the write has returned, so a failed clear leaves it true to what the line was told, and the clear's
-# error reaches the caller. When the write fails, the task is still cleared, and the write's error is the one thrown.
-function _command_line!(sh::ShutterTTL, open::Bool)
-    t = NIDAQcard.createtask(sh.daq, "DO", sh.channel)
-    try
-        NIDAQcard.setvoltage(sh.daq, t, open ? 1.0 : 0.0)
-    catch
-        try
-            NIDAQcard.deletetask(sh.daq, t)
-        catch
-        end
-        rethrow()
-    end
-    sh.is_open_requested = open
-    NIDAQcard.deletetask(sh.daq, t)
-    return nothing
-end
-
 """
     initialize(sh::ShutterTTL)
 
@@ -32,10 +13,11 @@ end
     open_shutter(sh::ShutterTTL)
 
 Open the shutter: drive the line high. `sh.is_open_requested` becomes `true` once
-the write has returned, even if clearing the task then throws.
+the write and the clearing of its task have both returned; if either throws, it keeps its previous value.
 """
 function open_shutter(sh::ShutterTTL)
-    _command_line!(sh, true)
+    NIDAQcard.write_line(sh.daq, "DO", sh.channel, 1.0)
+    sh.is_open_requested = true
     return nothing
 end
 
@@ -43,10 +25,11 @@ end
     close_shutter(sh::ShutterTTL)
 
 Close the shutter: drive the line low. `sh.is_open_requested` becomes `false`
-once the write has returned, even if clearing the task then throws.
+once the write and the clearing of its task have both returned; if either throws, it keeps its previous value.
 """
 function close_shutter(sh::ShutterTTL)
-    _command_line!(sh, false)
+    NIDAQcard.write_line(sh.daq, "DO", sh.channel, 0.0)
+    sh.is_open_requested = false
     return nothing
 end
 

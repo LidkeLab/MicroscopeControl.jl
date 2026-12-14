@@ -87,6 +87,31 @@ function single_line(channel::AbstractString)
     return m === nothing ? nothing : parse(Int, m.captures[1])
 end
 
+# One short-lived task per command: make it, write `value`, clear it. A failed write throws its own error (the clear is
+# still tried); a failed clear after a good write throws too, so no caller records a command whose task was not released.
+function write_line(daq::DAQ, kind::String, channel::String, value::Float64)
+    task = createtask(daq, kind, channel)
+    try
+        setvoltage(daq, task, value)
+    catch
+        try
+            deletetask(daq, task)
+        catch
+        end
+        rethrow()
+    end
+    deletetask(daq, task)
+    return nothing
+end
+
+# `channel` when it names exactly one digital line; otherwise an `ArgumentError`. A level written to a port, a range
+# or a list is a whole port word (`do_port_word`), driving lines the device does not own.
+function digital_line(channel::AbstractString, who)
+    single_line(channel) === nothing && throw(ArgumentError(
+        "$who: $(repr(channel)) must name exactly one digital line (.../portN/lineK), not a port, a range or a list"))
+    return String(channel)
+end
+
 # How digital lines are grouped, by `createtask` and `addchannel!` alike: a channel string naming lines (`/line`, in any
 # case: `.../port0/line1`, `.../Port0/Line0:7`, a list of lines) gets a channel per line; one naming whole ports
 # (`.../port0`) one channel for all the port's lines, which is what NI requires for a port.

@@ -54,7 +54,7 @@ written_words() = [c.args[4] for c in FK.calls_to(:DAQmxWriteDigitalScalarU32)]
         @test isempty(FK.live)
     end
 
-    @testset "a failed clear reaches the caller, with the state recorded" begin
+    @testset "a failed clear reaches the caller, and the command is not recorded" begin
         FK.reset!()
         sh = ShutterTTL("Dev1/port0/line3")
         close_shutter(sh)
@@ -62,7 +62,7 @@ written_words() = [c.args[4] for c in FK.calls_to(:DAQmxWriteDigitalScalarU32)]
         err = try open_shutter(sh); nothing catch e e end
         @test err isa N.DAQmxError && err.code == -200088
         @test written_words()[end] == UInt32(0x08)
-        @test sh.is_open_requested === true
+        @test sh.is_open_requested === false
     end
 
     @testset "a failed write leaves the state, clears the task and is the error thrown" begin

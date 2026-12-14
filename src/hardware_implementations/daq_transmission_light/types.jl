@@ -49,11 +49,7 @@ function DaqTrLight(;
     device_index::Int=2,
     daq::DAQ=NIdaq(), channel::Union{Nothing,String}=nothing,
     do_channel::Union{Nothing,String}=nothing)
-    if do_channel !== nothing
-        NIDAQcard.single_line(do_channel) === nothing && throw(ArgumentError(
-            "DaqTrLight $unique_id: do_channel must name exactly one digital line (.../portN/lineK), got \"$do_channel\"; " *
-            "pass nothing for a one-line light"))
-    end
+    do_channel === nothing || NIDAQcard.digital_line(do_channel, "DaqTrLight $unique_id: do_channel")
     if channel === nothing
         channelsAO, channelsDO = NIDAQcard._light_channels(daq, unique_id, device_index)
         channel = NIDAQcard._discovered_channel(channelsAO, 1)

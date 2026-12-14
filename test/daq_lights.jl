@@ -255,6 +255,31 @@ end
         @test DaqTrLight(; daq=RecordingDAQ(), channel=AO, do_channel="Named/Port0/Line3").do_channel == "Named/Port0/Line3"
     end
 
+    @testset "Every named digital line is exactly one line" begin
+        makers = (ShutterTTL => ((daq, ch) -> ShutterTTL(ch; daq)),
+                  DaqTrLight => ((daq, ch) -> DaqTrLight(; daq, channel=AO, do_channel=ch)),
+                  VortranLaser => ((daq, ch) -> VortranLaser(; daq, ao_channel=AO, do_channel=ch)))
+        for (T, make) in makers
+            for bad in ("Named/port0", "Named/port0/line0:3", "Named/port0/line0,Named/port0/line1", "")
+                daq = RecordingDAQ()
+                @test_throws ArgumentError make(daq, bad)
+                @test isempty(daq.calls)
+            end
+            @test make(RecordingDAQ(), "Named/port0/line3") isa T
+        end
+    end
+
+    @testset "The write's error is the one thrown when the write and the clear both fail" begin
+        for T in TYPES
+            daq = RecordingDAQ()
+            light = make_light(T, daq)
+            write_error = fail!(daq, :write, enable_channel(T); voltage=1.0)
+            fail!(daq, :delete, enable_channel(T), ErrorException("clear failed"))
+            @test caught(() -> light_on(light)) === write_error
+            @test isempty(daq.open_tasks)
+        end
+    end
+
     @testset "DaqTrLight with do_channel needs an AO channel" begin
         # One enumerated device and the default device_index = 2: discovery warns and finds no AO channel.
         daq = RecordingDAQ(devices=["Fake1"])
@@ -419,10 +444,6 @@ end
         daq = RecordingDAQ()
         no_ao = VortranLaser(; daq, ao_channel="", do_channel=DO, unique_id="no AO")
         @test_throws r"no AO.*missing ao_channel" setpower(no_ao, 2.5)
-        no_do = VortranLaser(; daq, ao_channel=AO, do_channel="", unique_id="no DO")
-        for command in (light_on, light_off, initialize, shutdown)
-            @test_throws r"no DO.*missing do_channel" command(no_do)
-        end
         @test !haskey(daq.lines, "")
     end
 
@@ -484,10 +505,10 @@ end
         # A failed real driver in the middle does not strand either neighboring driver.
         daq = RecordingDAQ()
         a = CrystaLaser(; daq, channel="a")
-        b = VortranLaser(; daq, ao_channel="b-AO", do_channel="b-DO", unique_id="488 middle")
+        b = VortranLaser(; daq, ao_channel="b-AO", do_channel="b/port0/line1", unique_id="488 middle")
         c = DaqTrLight(; daq, channel="c")
         foreach(light_on, (a, b, c))
-        fail!(daq, :write, "b-DO")
+        fail!(daq, :write, "b/port0/line1")
         e = caught(() -> lights_off((a, b, c)))
         @test e isa MC.LightsOffError
         @test !a.properties.is_on && b.properties.is_on && !c.properties.is_on

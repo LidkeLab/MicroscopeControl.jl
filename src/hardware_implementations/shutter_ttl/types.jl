@@ -17,7 +17,7 @@ already in use does not move that shutter. [`initialize`](@ref) closes the
 shutter.
 
 A TTL shutter has no readback. `is_open_requested` is what was last commanded,
-set after the write to the line returned, and is `nothing` until a command has
+set after the write to the line and the clearing of its task have both returned, and is `nothing` until a command has
 been written; it is not evidence of the shutter's position.
 
 # Fields
@@ -33,9 +33,7 @@ mutable struct ShutterTTL <: AbstractInstrument
     is_open_requested::Union{Nothing,Bool}
 
     function ShutterTTL(unique_id::String, daq::DAQ, channel::String)
-        NIDAQcard.single_line(channel) === nothing && throw(ArgumentError(
-            "ShutterTTL: channel must be one digital line such as \"Dev1/port0/line3\", got $(repr(channel))"))
-        return new(unique_id, daq, channel, nothing)
+        return new(unique_id, daq, NIDAQcard.digital_line(channel, "ShutterTTL"), nothing)
     end
 end
 
