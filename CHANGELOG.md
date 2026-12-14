@@ -442,6 +442,13 @@ source, not observed. Hardware checks are owed at each instrument's repin.
 
 ### Fixed
 
+- `MCLStage` owns its handle in two functions, `inithandle` and `releasehandle`, which alone write `id`.
+  `shutdown` clears `id` as well as `connectionstatus` and releases nothing the second time; an `initialize` that
+  fails after taking the handle releases it, so a retry can take it; a second `initialize` keeps the live handle
+  instead of asking the library again and overwriting it. `releaseallhandles` also clears the stage's `id`.
+- `MCLStage`: `singleread`, `singlewrite` and `getcalibration` throw `ArgumentError` for an axis outside 1 to 3; they
+  logged and returned `false`. `monitorZ` throws on a Madlib error code, as the other reads do, and no longer stores
+  the code as a position. The unexported `monitor`, which threw `UndefVarError` on axes 2 and 3, is removed.
 - NI-DAQmx, in the layer moved in from DAQmx.jl (checked against a recording stand-in for NI's library):
   - No Julia memory reaches NI's library through an unrooted pointer. DAQmx.jl passed strings and buffers as
     `pointer(...)` with nothing keeping the object alive for the call; strings, buffers and out-parameters now go to

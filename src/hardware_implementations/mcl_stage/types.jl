@@ -14,11 +14,14 @@ the struct; positions are in micrometers.
 The constructor does not touch the hardware. `initialize` takes the first available Nano-Drive handle
 (`MCL_InitHandle`) into `id`, sets `connectionstatus`, reads each axis's calibrated range into `range_x`,
 `range_y`, `range_z`, and sets the targets to the current position; it returns the handle, and when none is found
-it logs an error and returns 0 without throwing. `shutdown` releases the handle.
+it logs an error and returns 0 without throwing. A second `initialize` on a stage that holds a handle keeps it and
+asks the library for nothing; an `initialize` that fails after taking the handle releases it before it throws.
+`shutdown` releases the handle and clears `id` and `connectionstatus`; a second `shutdown` releases nothing.
 
 - `move(stage, x, y, z)` takes `Float64`s, writes each axis, records the targets, and returns
   `("MCL_SUCCESS", "MCL_SUCCESS", "MCL_SUCCESS")`; a write the library refuses throws, naming the Madlib error.
-  `move_to_z(stage, z)` writes the z axis alone.
+  `move_to_z(stage, z)` writes the z axis alone. The per-axis calls (`singleread`, `singlewrite`, `getcalibration`)
+  throw an `ArgumentError` for an axis outside 1 to 3.
 - `getposition(stage)` reads the three axes into `real_x`, `real_y`, `real_z` and returns `(x, y, z)`;
   `get_z_position(stage)` reads z alone. A failed read throws.
 - `getrange(stage)` reads the calibration of each axis and returns `(range_x, range_y, range_z)`.
