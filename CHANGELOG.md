@@ -61,7 +61,8 @@ source, not observed. Hardware checks are owed at each instrument's repin.
   appended to the struct. Tested against the recording DAQ; hardware verification is recorded by the downstream repo that pins the tag.
 - **`VortranLaser(; do_channel)` checks its named line.** A named `do_channel` that is a port, a range, a list or `""`
   throws `ArgumentError` at construction; before, a port name was accepted and a write to it was a whole port word,
-  driving lines the laser does not own. A line found by discovery is not checked.
+  driving lines the laser does not own. A script that named a port and worked because the laser was the only thing on
+  line 0 of that port now names the line (`.../port0/line0`). A line found by discovery is not checked.
 - **`CoherentSapphire`**: a `LightSource` driver for the Coherent Sapphire 561 nm laser over its serial port
   (`initialize` opens it, 19200 baud). It does not trust an acknowledgement: `light_on`/`light_off` read `?L` back
   before recording `is_on`, `setpower` reads `?SP` back, and a query's reply must be one complete line that parses
@@ -91,8 +92,9 @@ source, not observed. Hardware checks are owed at each instrument's repin.
 - **`ShutterTTL`**: a TTL-triggered shutter driven by one digital output line of an NI card, through `NIdaq`: high
   opens it, low closes it. `ShutterTTL(channel; unique_id, daq)` takes one line (`"Dev1/port0/line3"`; a port, a range
   or a list is an `ArgumentError`) and writes nothing; `initialize` closes it, and `open_shutter`, `close_shutter` and
-  `shutdown` command the line. The shutter has no readback: `is_open_requested` is the last commanded state, `nothing`
-  before the first command, set once the write returned and its task cleared (a task that fails to clear throws and
+  `shutdown` command the line. The shutter has no readback: `is_open_requested` is the state of the last completed
+  command, `nothing` before the first, set once the write returned and its task cleared, under a lock so two tasks
+  cannot record out of order (a task that fails to clear throws and
   the state keeps its previous value; a failed write throws its own error and leaves the state). `unique_id` defaults to a name that includes the
   channel. `gui(shutter)` opens a panel with Open and Close buttons and the requested state. It belongs to no
   interface yet, so `test/contract.jl` checks it from a short explicit list of such devices.
@@ -511,7 +513,8 @@ source, not observed. Hardware checks are owed at each instrument's repin.
   All stage step boxes accept only finite, positive numbers.
 - `CrystaLaser`, `VortranLaser` and `DaqTrLight` write before recording state,
   throw on missing channels or failed commands, and always attempt task cleanup
-  after a write (when the write and its cleanup both fail, the write's error is the one thrown). A per-light lock serializes each write and state update.
+  after a write (when the write and its cleanup both fail, the write's error is the one thrown and the cleanup's is
+  logged; `shutdown` still attempts every line and reports every failure). A per-light lock serializes each write and state update.
   Crysta and DaqTrLight stage `setpower` while off without writing; the next
   successful `light_on` applies that request and clears `level_staged`.
   Without a staged request, each enable writes and records 1.0 V clamped to

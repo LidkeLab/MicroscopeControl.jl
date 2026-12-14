@@ -22,8 +22,9 @@ mutable struct RecordingDAQ <: DAQ
     devices::Vector{String}
     reserved::Dict{String,Int}
     finalizer_fails::Bool
+    clear_hook::Any
 end
-RecordingDAQ(; devices=["Fake1", "Fake2"]) = RecordingDAQ("recording DAQ", Dict(), [], Set(), [], 0, nothing, nothing, devices, Dict(), false)
+RecordingDAQ(; devices=["Fake1", "Fake2"]) = RecordingDAQ("recording DAQ", Dict(), [], Set(), [], 0, nothing, nothing, devices, Dict(), false, nothing)
 function fail!(daq, stage, channel, error=ErrorException("$stage failed on $channel"); voltage=nothing)
     push!(daq.failures, (stage, channel, error, voltage))
     return error
@@ -71,6 +72,7 @@ end
 function MC.deletetask(daq::RecordingDAQ, task::RecordedTask)
     @assert task.id in daq.open_tasks
     push!(daq.calls, (:delete, task.kind, task.channel))
+    daq.clear_hook === nothing || daq.clear_hook(task)
     try
         maybe_fail!(daq, :delete_reserved, task.channel)
     catch
@@ -267,17 +269,48 @@ end
             end
             @test make(RecordingDAQ(), "Named/port0/line3") isa T
         end
+        # With no AO channel given, construction would run discovery: a bad line is refused before any DAQ call.
+        for T in (DaqTrLight, VortranLaser), bad in ("Named/port0", "Named/port0/line0:3", "")
+            daq = RecordingDAQ()
+            @test_throws ArgumentError T(; daq, do_channel=bad)
+            @test isempty(daq.calls)
+        end
+        # A line number that does not fit an Int is not a line.
+        daq = RecordingDAQ()
+        @test_throws ArgumentError ShutterTTL("Dev1/port0/line9223372036854775808"; daq)
+        @test MC.NIDAQcard.single_line("Dev1/port0/line9223372036854775808") === nothing
     end
 
-    @testset "The write's error is the one thrown when the write and the clear both fail" begin
+    @testset "A VortranLaser with an AO channel and no DO line from discovery" begin
+        for command in (light_on, light_off, initialize, shutdown)
+            daq = RecordingDAQ(; devices=String[])
+            v = @test_logs (:warn, r"not available") VortranLaser(; daq, ao_channel=AO, unique_id="no DO")
+            @test_throws r"no DO.*missing do_channel" command(v)
+            @test writes(daq) == (command in (light_off, shutdown) ? [(:write, "AO", AO, 0.0)] : [])
+        end
+    end
+
+    @testset "The write's error is the one thrown and the clear's is logged when both fail" begin
         for T in TYPES
             daq = RecordingDAQ()
             light = make_light(T, daq)
             write_error = fail!(daq, :write, enable_channel(T); voltage=1.0)
             fail!(daq, :delete, enable_channel(T), ErrorException("clear failed"))
-            @test caught(() -> light_on(light)) === write_error
-            @test isempty(daq.open_tasks)
+            e = @test_logs (:error, r"clearing the .* task on .* failed.*may not have been released") caught(() -> light_on(light))
+            @test e === write_error
         end
+    end
+
+    @testset "Two shutter commands cannot record out of order" begin
+        daq = RecordingDAQ()
+        sh = ShutterTTL("Named/port0/line3"; daq)
+        yielded = Ref(false)
+        daq.clear_hook = _ -> (yielded[] || (yielded[] = true; yield()))
+        a = @async open_shutter(sh)
+        b = @async close_shutter(sh)
+        wait(a); wait(b)
+        @test sh.is_open_requested === false
+        @test [c[4] for c in writes(daq)] == [1.0, 0.0]
     end
 
     @testset "DaqTrLight with do_channel needs an AO channel" begin
@@ -349,7 +382,7 @@ end
             fail!(daq, stage, enable_channel(T))
             @test caught(() -> command(light)) isa Exception
             @test light.properties.is_on
-            @test isempty(daq.open_tasks) # also checks finally on failed setvoltage
+            @test isempty(daq.open_tasks) # also checks the clear after a failed setvoltage
         end
     end
 

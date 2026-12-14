@@ -218,8 +218,9 @@ Vortran apply to both.
   commanded states, not optical measurements.
 
 **[guarantee, 0.2.7-DEV]** Writes and failures. Each command holds the light's lock,
-writes before it records, and deletes its DAQ task in `finally`; a failed
-deletion fails the command.
+writes before it records, and clears its DAQ task after the write (`write_line`): a failed
+write throws its own error (a clear that fails too is logged with `@error`), and a failed clear after a good write
+throws, so no command is recorded whose task was not released.
 
 - Single-line `initialize`, `light_off` and `shutdown` clear `line_enabled`, then
   write AO 0: success records `is_on = false`; failure records `is_on = true`

@@ -84,11 +84,12 @@ grouping `createtask` and `addchannel!` choose follows the same case-insensitive
 function single_line(channel::AbstractString)
     (occursin(',', channel) || occursin(':', channel)) && return nothing
     m = match(r"/(?:port\d+/)?line(\d+)$"i, channel)
-    return m === nothing ? nothing : parse(Int, m.captures[1])
+    return m === nothing ? nothing : tryparse(Int, m.captures[1])
 end
 
 # One short-lived task per command: make it, write `value`, clear it. A failed write throws its own error (the clear is
-# still tried); a failed clear after a good write throws too, so no caller records a command whose task was not released.
+# still tried, and a clear that fails too is logged); a failed clear after a good write throws, so no caller records a
+# command whose task was not released.
 function write_line(daq::DAQ, kind::String, channel::String, value::Float64)
     task = createtask(daq, kind, channel)
     try
@@ -96,7 +97,8 @@ function write_line(daq::DAQ, kind::String, channel::String, value::Float64)
     catch
         try
             deletetask(daq, task)
-        catch
+        catch clear_error
+            @error "write_line: clearing the $kind task on $channel failed after the write failed; the task may not have been released" exception=clear_error
         end
         rethrow()
     end

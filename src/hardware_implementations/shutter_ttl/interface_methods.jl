@@ -16,8 +16,10 @@ Open the shutter: drive the line high. `sh.is_open_requested` becomes `true` onc
 the write and the clearing of its task have both returned; if either throws, it keeps its previous value.
 """
 function open_shutter(sh::ShutterTTL)
-    NIDAQcard.write_line(sh.daq, "DO", sh.channel, 1.0)
-    sh.is_open_requested = true
+    lock(sh.lock) do
+        NIDAQcard.write_line(sh.daq, "DO", sh.channel, 1.0)
+        sh.is_open_requested = true
+    end
     return nothing
 end
 
@@ -28,8 +30,10 @@ Close the shutter: drive the line low. `sh.is_open_requested` becomes `false`
 once the write and the clearing of its task have both returned; if either throws, it keeps its previous value.
 """
 function close_shutter(sh::ShutterTTL)
-    NIDAQcard.write_line(sh.daq, "DO", sh.channel, 0.0)
-    sh.is_open_requested = false
+    lock(sh.lock) do
+        NIDAQcard.write_line(sh.daq, "DO", sh.channel, 0.0)
+        sh.is_open_requested = false
+    end
     return nothing
 end
 
@@ -48,8 +52,8 @@ end
     export_state(sh::ShutterTTL)
 
 `(attributes, nothing, children)` with `unique_id`, `channel` and, once a
-command has been written, `is_open_requested` (the last commanded state; the
-driver has no readback). Before the first command there is no such attribute.
+command has completed, `is_open_requested` (the state of the last completed command, its write and the clearing of
+its task both returned; the driver has no readback). Before the first there is no such attribute.
 """
 function export_state(sh::ShutterTTL)
     attributes = Dict{String,Any}(

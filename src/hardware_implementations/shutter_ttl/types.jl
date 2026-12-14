@@ -16,24 +16,26 @@ Building a `ShutterTTL` writes nothing to the card: a second object for a line
 already in use does not move that shutter. [`initialize`](@ref) closes the
 shutter.
 
-A TTL shutter has no readback. `is_open_requested` is what was last commanded,
-set after the write to the line and the clearing of its task have both returned, and is `nothing` until a command has
-been written; it is not evidence of the shutter's position.
+A TTL shutter has no readback. `is_open_requested` is the state of the last command that completed (its write and
+the clearing of its task both returned), and is `nothing` until one has; it is not evidence of the shutter's position.
+A lock serializes the write and the record, so two tasks cannot record out of order.
 
 # Fields
 - `unique_id`: identifier for state export.
 - `daq`: the DAQ card that owns the line.
 - `channel`: the digital output line, e.g. "Dev1/port0/line3".
-- `is_open_requested`: last commanded state, `nothing` before the first command.
+- `is_open_requested`: state of the last completed command, `nothing` before the first.
+- `lock`: held around each command's write and record.
 """
 mutable struct ShutterTTL <: AbstractInstrument
     unique_id::String
     daq::DAQ
     channel::String
     is_open_requested::Union{Nothing,Bool}
+    lock::ReentrantLock
 
     function ShutterTTL(unique_id::String, daq::DAQ, channel::String)
-        return new(unique_id, daq, NIDAQcard.digital_line(channel, "ShutterTTL"), nothing)
+        return new(unique_id, daq, NIDAQcard.digital_line(channel, "ShutterTTL"), nothing, ReentrantLock())
     end
 end
 
