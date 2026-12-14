@@ -6,6 +6,9 @@ const HDF5 = MicroscopeControl.HDF5
 # Replaces the TCube laser's Kinesis wrappers with a recorder, so the driver's
 # own `initialize`/`setpower`/`shutdown` can be run without a controller. Must
 # be included at top level, before the testsets. See the file for the seam.
+# A made-up W/A calibration for the closed-loop laser tests: not a round number and not exact
+# in Float32, so the tests see the driver's Cfloat round trip to the controller.
+const TEST_WA_CALIBRATION = 213.7
 include("tcube_fake_sdk.jl")
 
 # Likewise for the PI N-472's GCS2 wrappers, so `initialize`/`shutdown` run

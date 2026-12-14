@@ -6,14 +6,14 @@
 @testset "Simulated Diode Laser" begin
     SimDL = MicroscopeControl.HardwareImplementations.SimulatedDiodeLaser
     sim_cc(; kw...) = SimDiodeLaser(; mode=ConstantCurrent(), kw...)
-    sim_cp(; kw...) = SimDiodeLaser(; mode=ConstantPhotocurrent(), max_current=160.0, wa_calibration=200.0, tia_range=1e-3,
+    sim_cp(; kw...) = SimDiodeLaser(; mode=ConstantPhotocurrent(), max_current=160.0, wa_calibration=TEST_WA_CALIBRATION, tia_range=1e-3,
                                     tec_stabilised=missing,
                                     properties=LightSourceProperties("mW", 0.0, false, 1.0, 70.0), kw...)
 
     @test sim_cc() isa DiodeLaser
     @test SimDiodeLaser() isa SimDiodeLaser{ConstantCurrent}   # the default, as on TCubeLaser
     @test_throws ArgumentError SimDiodeLaser(; mode=ConstantPhotocurrent())
-    @test_throws "max_current" SimDiodeLaser(; mode=ConstantPhotocurrent(), wa_calibration=200.0, tia_range=1e-3,
+    @test_throws "max_current" SimDiodeLaser(; mode=ConstantPhotocurrent(), wa_calibration=TEST_WA_CALIBRATION, tia_range=1e-3,
         tec_stabilised=missing, properties=LightSourceProperties("mW", 0.0, false, 1.0, 70.0))
 
     @testset "1. the loop converges on the requested power" begin
@@ -143,7 +143,7 @@
     end
 
     @testset "export_state matches the hardware driver's attribute names" begin
-        hw = Set(keys(export_state(TCubeLaser("00000000"; mode=ConstantPhotocurrent(), wa_calibration=200.0,
+        hw = Set(keys(export_state(TCubeLaser("00000000"; mode=ConstantPhotocurrent(), wa_calibration=TEST_WA_CALIBRATION,
             tia_range=1e-3, tec_stabilised=missing, properties=LightSourceProperties("mW", 0.0, false, 1.0, 70.0), max_current=160.0))[1]))
         simk = Set(keys(export_state(sim_cp())[1]))
         @test issubset(simk, hw)
