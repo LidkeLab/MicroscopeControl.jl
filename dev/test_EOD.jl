@@ -17,8 +17,7 @@ backend = DAQmxBackend("Dev2/ao0", "Dev2/ao1"; vmin = -10.0, vmax = 10.0)
 eod = EOD(backend;
     amplifier_gain = 20.0,
     invert = true,
-    max_crystal_volts = 150.0,     # the crystal rating; the DAQ limits may not exceed 150 / 20 = 7.5 V
-    xlimits = (-7.5, 7.5),
+    xlimits = (-7.5, 7.5),         # the crystal rating, 150 V, over the gain, 20
     ylimits = (-7.5, 7.5),
     unique_id = "test EOD")
 
@@ -65,7 +64,7 @@ shutdown(eod)                    # parks at 0 V, stops and clears the tasks
 #
 # scope = Triggerscope4(portname = "COM5")
 # eod = EOD(TriggerscopeBackend(scope; x_channel = 3, y_channel = 4, range = PLUSMINUS10);
-#     amplifier_gain = 20.0, invert = true, max_crystal_volts = 150.0,
+#     amplifier_gain = 20.0, invert = true,
 #     xlimits = (-7.5, 7.5), ylimits = (-7.5, 7.5), unique_id = "test EOD (Triggerscope)")
 # initialize(eod)
 # setcrystalvoltage(eod, 100.0, 0.0)

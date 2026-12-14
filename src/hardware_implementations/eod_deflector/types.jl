@@ -18,7 +18,7 @@ what reaches hardware, and a rejected crystal-volt command reports both numbers.
 
 The package imposes no operating limit of its own: the backend's ±10 V alone would put ±200 V
 across the crystal at gain 20, so a system that knows the crystal's rating passes it as
-`max_crystal_volts`, and the DAQ limits are then held to it.
+explicit DAQ-volt limits, `xlimits = ylimits = (-m / g, m / g)` for a ceiling `m` and gain `g`.
 
 # Arguments
 - `backend::SteeringBackend`: What drives the two amplifier inputs — usually a
@@ -35,23 +35,19 @@ across the crystal at gain 20, so a system that knows the crystal's rating passe
 - `invert::Bool`: `true` when the amplifier inverts, so positive DAQ volts give negative
   crystal volts. Default `true`, as for an inverting HVA200, whose monitor output has to be
   negated to recover the real output.
-- `max_crystal_volts::Union{Nothing,Real}`: The highest voltage, of either sign, the
-  crystals may see. Default `nothing`: no ceiling, and the limits are the backend's range.
-  When given, the DAQ limits are held to `max_crystal_volts / amplifier_gain`: omitted
-  limits are narrowed to it, and explicit limits beyond it throw.
 - `xlimits`, `ylimits`: Allowed **DAQ** voltage range per axis. Default to the backend's
-  range, narrowed to the crystal ceiling when there is one. See
+  range. See
   `MicroscopeControl.crystal_limits` for the same bounds expressed across the crystal.
 - `unique_id::String`: Name used in logs and `export_state`. Default `"EOD"`.
 
 # Example
 ```julia
-# HVA200 pair on Dev2, inverting, gain 20, held under +/-150 V on the crystal
+# HVA200 pair on Dev2, inverting, gain 20, held under +/-150 V on the crystal (+/-7.5 V from the DAQ)
 eod = EOD(DAQmxBackend("Dev2/ao0", "Dev2/ao1"),
           calibration = AngleCalibration(mrad_per_volt_x = 0.003, mrad_per_volt_y = 0.003),
           calibration_basis = :crystal,
           amplifier_gain = 20.0, invert = true,
-          max_crystal_volts = 150.0)        # DAQ limits become +/-7.5 V
+          xlimits = (-7.5, 7.5), ylimits = (-7.5, 7.5))
 initialize(eod)
 setcrystalvoltage(eod, 100.0, 0.0)   # 100 V on the X crystal, -5 V out of the DAQ
 setangle(eod, 0.3, 0.0)              # 0.3 mrad on X
@@ -65,7 +61,6 @@ mutable struct EOD <: BeamSteerer
     calibration_basis::Symbol
     amplifier_gain::Float64
     invert::Bool
-    max_crystal_volts::Union{Nothing,Float64}
     xlimits::Tuple{Float64,Float64}
     ylimits::Tuple{Float64,Float64}
     voltages::Vector{Float64}
@@ -78,7 +73,6 @@ function EOD(backend::SteeringBackend;
     calibration_basis::Symbol=:crystal,
     amplifier_gain::Real=20.0,
     invert::Bool=true,
-    max_crystal_volts::Union{Nothing,Real}=nothing,
     xlimits::Union{Nothing,Tuple{<:Real,<:Real}}=nothing,
     ylimits::Union{Nothing,Tuple{<:Real,<:Real}}=nothing,
     unique_id::String="EOD")
@@ -86,12 +80,9 @@ function EOD(backend::SteeringBackend;
     calibration_basis in (:crystal, :daq) || throw(ArgumentError(
         "calibration_basis must be :crystal or :daq, got :$calibration_basis"))
     amplifier_gain == 0 && throw(ArgumentError("amplifier_gain cannot be zero"))
-    max_crystal_volts === nothing || max_crystal_volts > 0 || throw(ArgumentError(
-        "$unique_id: max_crystal_volts must be positive, got $max_crystal_volts"))
 
-    xlim, ylim = resolve_limits(backend, xlimits, ylimits, unique_id;
-        max_abs=max_crystal_volts === nothing ? nothing : max_crystal_volts / abs(amplifier_gain))
+    xlim, ylim = resolve_limits(backend, xlimits, ylimits, unique_id)
     return EOD(unique_id, backend, calibration, calibration_basis, Float64(amplifier_gain),
-        invert, max_crystal_volts === nothing ? nothing : Float64(max_crystal_volts),
+        invert,
         xlim, ylim, fill(NaN, 2), false, ReentrantLock())
 end

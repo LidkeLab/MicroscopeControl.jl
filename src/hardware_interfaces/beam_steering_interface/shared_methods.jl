@@ -6,7 +6,7 @@
 # ── Limits ───────────────────────────────────────────────────────────────────
 
 """
-    resolve_limits(backend, xlimits, ylimits, unique_id; max_abs = nothing)
+    resolve_limits(backend, xlimits, ylimits, unique_id)
 
 Work out the voltage limits a device should enforce, given what the caller asked for and
 what the backend says it can produce. Used by the `Galvo` and `EOD` constructors.
@@ -14,19 +14,14 @@ what the backend says it can produce. Used by the `Galvo` and `EOD` constructors
 - A `nothing` limit falls back to the backend's own range.
 - An explicit limit outside the backend's range throws: the backend could not produce
   those voltages, and on a DAC they would be sent as codes outside its protocol.
-- `max_abs`, when given, is a symmetric ceiling `|v| <= max_abs` on top of that: a
-  `nothing` limit is narrowed to it and an explicit limit beyond it throws. `EOD` uses it
-  to keep the crystal voltage under `max_crystal_volts`.
 
-The result is moved inward onto voltages the backend can produce exactly
-([`snap_limits`](@ref MicroscopeControl.snap_limits)), so rounding to a DAC code never
-takes a command past a limit.
+An explicit limit inside the range is stored as given. Every write is checked against the
+stored limits by [`checklimits`](@ref MicroscopeControl.checklimits).
 """
 function resolve_limits(backend::SteeringBackend,
     xlimits::Union{Nothing,Tuple{<:Real,<:Real}},
     ylimits::Union{Nothing,Tuple{<:Real,<:Real}},
-    unique_id::AbstractString;
-    max_abs::Union{Nothing,Real}=nothing)
+    unique_id::AbstractString)
 
     hw = backend_limits(backend)
 
@@ -35,28 +30,16 @@ function resolve_limits(backend::SteeringBackend,
             hwlims === nothing && throw(ArgumentError(
                 "$unique_id: $(typeof(backend)) cannot report its voltage range, so " *
                 "$(lowercase(axis))limits must be given explicitly"))
-            lims = (Float64(hwlims[1]), Float64(hwlims[2]))
-            if max_abs !== nothing
-                lims = (max(lims[1], -Float64(max_abs)), min(lims[2], Float64(max_abs)))
-            end
-        else
-            requested[1] < requested[2] || throw(ArgumentError(
-                "$unique_id: $axis limits must be (min, max) with min below max, got $requested"))
-            if hwlims !== nothing && (requested[1] < hwlims[1] || requested[2] > hwlims[2])
-                throw(ArgumentError(
-                    "$unique_id: $axis limits $requested reach outside $hwlims V, the range " *
-                    "$(typeof(backend)) can produce. Narrow the limits or widen the backend's range."))
-            end
-            if max_abs !== nothing && (requested[1] < -max_abs || requested[2] > max_abs)
-                throw(ArgumentError(
-                    "$unique_id: $axis limits $requested reach outside ±$max_abs V, the device's ceiling"))
-            end
-            lims = (Float64(requested[1]), Float64(requested[2]))
+            return (Float64(hwlims[1]), Float64(hwlims[2]))
         end
-        snapped = snap_limits(backend, lims)
-        snapped[1] < snapped[2] || throw(ArgumentError(
-            "$unique_id: $axis limits $lims hold no two voltages $(typeof(backend)) can produce"))
-        return snapped
+        requested[1] < requested[2] || throw(ArgumentError(
+            "$unique_id: $axis limits must be (min, max) with min below max, got $requested"))
+        if hwlims !== nothing && (requested[1] < hwlims[1] || requested[2] > hwlims[2])
+            throw(ArgumentError(
+                "$unique_id: $axis limits $requested reach outside $hwlims V, the range " *
+                "$(typeof(backend)) can produce. Narrow the limits or widen the backend's range."))
+        end
+        return (Float64(requested[1]), Float64(requested[2]))
     end
 
     return resolve(xlimits, hw === nothing ? nothing : hw[1], "X"),

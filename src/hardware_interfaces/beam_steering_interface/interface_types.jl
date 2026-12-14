@@ -34,8 +34,7 @@ A backend must implement three methods (see `interface_functions.jl`):
 
 and may optionally implement `backend_limits(backend)` to report the voltage range its
 hardware can actually produce, which the device constructors use as a default limit and
-as a bound on explicit limits, and `snap_limits(backend, lims)` to move a limit onto the
-voltages a quantizing output (a DAC) can produce exactly.
+as a bound on explicit limits.
 
 A backend is not an `AbstractInstrument`: it has no panel and no state of its own to
 save, and its lifetime is managed by the device that holds it.

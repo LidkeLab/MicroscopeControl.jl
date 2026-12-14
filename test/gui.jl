@@ -270,7 +270,7 @@ end
     @testset "Beam steering panel" begin
         b = RecordingBackend()
         galvo = Galvo(b; xlimits = (-2.0, 2.0), ylimits = (-1.0, 3.0))
-        eod = EOD(RecordingBackend(); max_crystal_volts = 150.0)
+        eod = EOD(RecordingBackend())
         for dev in (galvo, eod)
             initialize(dev)
             setvoltage(dev, 0.5, 0.25)

@@ -85,7 +85,7 @@ const MC = MicroscopeControl
     end
 
     @testset "EOD amplifier" begin
-        eod = EOD(RecordingBackend(), amplifier_gain=20.0, invert=true, max_crystal_volts=150.0,
+        eod = EOD(RecordingBackend(), amplifier_gain=20.0, invert=true,
             xlimits=(-7.5, 7.5), ylimits=(-7.5, 7.5))
         initialize(eod)
 
@@ -105,8 +105,8 @@ const MC = MicroscopeControl
         @test_throws ArgumentError setcrystalvoltage(eod, 1000.0, 0.0)
         @test getvoltage(eod) == before
 
-        @test_throws ArgumentError EOD(RecordingBackend(), calibration_basis=:bogus, max_crystal_volts=150.0)
-        @test_throws ArgumentError EOD(RecordingBackend(), amplifier_gain=0, max_crystal_volts=150.0)
+        @test_throws ArgumentError EOD(RecordingBackend(), calibration_basis=:bogus)
+        @test_throws ArgumentError EOD(RecordingBackend(), amplifier_gain=0)
     end
 
     @testset "EOD angle basis" begin
@@ -115,14 +115,14 @@ const MC = MicroscopeControl
         cal = AngleCalibration(mrad_per_volt_x=0.003, mrad_per_volt_y=0.003)
 
         crystal = EOD(RecordingBackend(), calibration=cal, calibration_basis=:crystal,
-            amplifier_gain=20.0, invert=true, max_crystal_volts=150.0, xlimits=(-7.5, 7.5), ylimits=(-7.5, 7.5))
+            amplifier_gain=20.0, invert=true, xlimits=(-7.5, 7.5), ylimits=(-7.5, 7.5))
         initialize(crystal)
         setangle(crystal, 0.3, 0.0)
         @test all(isapprox.(getvoltage(crystal), (-5.0, 0.0)))     # 100 crystal V
         @test all(isapprox.(getangle(crystal), (0.3, 0.0)))
 
         daqbasis = EOD(RecordingBackend(), calibration=cal, calibration_basis=:daq,
-            amplifier_gain=20.0, invert=true, max_crystal_volts=150.0, xlimits=(-7.5, 7.5), ylimits=(-7.5, 7.5))
+            amplifier_gain=20.0, invert=true, xlimits=(-7.5, 7.5), ylimits=(-7.5, 7.5))
         initialize(daqbasis)
         setvoltage(daqbasis, 5.0, 0.0)
         @test all(isapprox.(getangle(daqbasis), (0.015, 0.0)))
@@ -184,7 +184,7 @@ end
 @testset "EOD negative zero" begin
     # An inverting amplifier turns a commanded 0 V into -0.0, which displays as "-0.0 V"
     # and gets saved that way. The conversions normalise it.
-    eod = EOD(RecordingBackend(), amplifier_gain=20.0, invert=true, max_crystal_volts=150.0,
+    eod = EOD(RecordingBackend(), amplifier_gain=20.0, invert=true,
         xlimits=(-7.5, 7.5), ylimits=(-7.5, 7.5))
     initialize(eod)
     @test !signbit(MC.tocrystal(eod, 0.0))
@@ -204,35 +204,6 @@ end
     @test_throws ArgumentError Galvo(RecordingBackend(), xlimits=(-2.0, 2.0), ylimits=(-2.0, 10.5))
     @test_throws ArgumentError Galvo(RecordingBackend(), xlimits=(2.0, -2.0))
     @test Galvo(RecordingBackend()).xlimits == (-10.0, 10.0)
-
-    # A quantizing backend's limits move inward onto its grid, so rounding a command to the
-    # nearest code cannot cross a limit. One narrower than a step holds nothing and throws.
-    g = Galvo(QuantizedBackend(), xlimits=(-1.1, 1.1), ylimits=(-2.0, 2.0))
-    @test g.xlimits == (-1.0, 1.0)
-    @test g.ylimits == (-2.0, 2.0)
-    @test_throws ArgumentError Galvo(QuantizedBackend(), xlimits=(0.05, 0.2))
-end
-
-@testset "EOD crystal ceiling" begin
-    # Optional: the package imposes no ceiling, so without one the limits are the backend's range.
-    # A ceiling that is given must make sense.
-    @test_throws ArgumentError EOD(RecordingBackend(), max_crystal_volts=0.0)
-    @test_throws ArgumentError EOD(RecordingBackend(), max_crystal_volts=-150.0)
-
-    # Omitted limits are the backend range narrowed to the ceiling, in DAQ volts.
-    eod = EOD(RecordingBackend(), amplifier_gain=20.0, invert=true, max_crystal_volts=150.0)
-    @test eod.xlimits == (-7.5, 7.5) && eod.ylimits == (-7.5, 7.5)
-    @test MC.crystal_limits(eod) == ((-150.0, 150.0), (-150.0, 150.0))
-
-    # Explicit limits beyond the ceiling throw; inside it they are kept.
-    @test_throws ArgumentError EOD(RecordingBackend(), max_crystal_volts=150.0, xlimits=(-8.0, 8.0))
-    @test EOD(RecordingBackend(), max_crystal_volts=150.0, xlimits=(-2.0, 5.0)).xlimits == (-2.0, 5.0)
-
-    # And it is enforced: 160 crystal V needs 8 DAQ V, past the 7.5 V the ceiling allows.
-    initialize(eod)
-    @test_throws ArgumentError setcrystalvoltage(eod, 160.0, 0.0)
-    @test getvoltage(eod) == (0.0, 0.0)
-    @test export_state(eod)[1]["max_crystal_volts"] == 150.0
 end
 
 @testset "Beam steering lifecycle" begin
@@ -293,16 +264,17 @@ end
 @testset "Triggerscope backend limits" begin
     scope = fake_triggerscope()
     begin
-        # Snapped limits sit on whole DAC codes, so every voltage inside them rounds to a
-        # code inside them.
-        tb = TriggerscopeBackend(scope; range=PLUSMINUS10)
-        step = MC.min_voltage_step(tb)
-        lo, hi = MC.snap_limits(tb, (-1.0, 1.0))
-        @test -1.0 <= lo && hi <= 1.0
-        @test isapprox((lo + 10.0) / step, round((lo + 10.0) / step); atol=1e-6)
-        @test isapprox((hi + 10.0) / step, round((hi + 10.0) / step); atol=1e-6)
-        @test MC.snap_limits(tb, (-10.0, 10.0))[1] == -10.0
-        @test isapprox(MC.snap_limits(tb, (-10.0, 10.0))[2], 10.0)
+        # Explicit limits inside the range are stored as given, and a command at a limit is written: the range
+        # ends are the first and last DAC codes, so no voltage inside the range rounds to a code outside it.
+        tb = TriggerscopeBackend(scope; range=PLUSMINUS5, owns_device=false)
+        g = Galvo(tb, xlimits=(-4.0, 4.0), ylimits=(-4.0, 4.0))
+        @test g.xlimits == (-4.0, 4.0) && g.ylimits == (-4.0, 4.0)
+        initialize(g)
+        FakeBoard.reset!()
+        setvoltage(g, 4.0, 0.0)
+        @test getvoltage(g) == (4.0, 0.0)
+        @test FakeBoard.commands == ["DAC1,58982", "DAC2,32768"]
+        shutdown(g)
 
         # A ±2.5 V Triggerscope cannot take ±10 V limits; this was a warning, and sent
         # DAC1,98302 for 5 V.
@@ -327,7 +299,7 @@ end
     # `save_h5` cannot write a Dict in the data slot (an empty one threw "does not have a definite size"),
     # alone or as a child of a system's state.
     galvo = Galvo(RecordingBackend(); unique_id="G")
-    eod = EOD(RecordingBackend(); unique_id="E", max_crystal_volts=150.0)
+    eod = EOD(RecordingBackend(); unique_id="E")
     for dev in (galvo, eod)
         initialize(dev)
         setvoltage(dev, 0.5, -0.25)
@@ -351,28 +323,21 @@ end
     end
 end
 
-@testset "EOD ceiling is optional" begin
+@testset "EOD limits default to the backend's range" begin
     eod = EOD(RecordingBackend(), amplifier_gain=20.0, invert=true)
-    @test eod.max_crystal_volts === nothing
-    # No ceiling: the limits are the backend's range, which is ±200 V on the crystal at gain 20.
+    # No limits given: the backend's range, which is ±200 V on the crystal at gain 20.
     @test eod.xlimits == (-10.0, 10.0) && eod.ylimits == (-10.0, 10.0)
     @test MC.crystal_limits(eod) == ((-200.0, 200.0), (-200.0, 200.0))
     initialize(eod)
     setcrystalvoltage(eod, 180.0, -180.0)
     @test getvoltage(eod) == (-9.0, 9.0)
-    @test !haskey(export_state(eod)[1], "max_crystal_volts")
 
-    # What the backend cannot produce stays refused, ceiling or not, and so do limits the caller passes.
+    # What the backend cannot produce stays refused, and so do limits the caller passes.
     @test_throws ArgumentError setcrystalvoltage(eod, 220.0, 0.0)
     @test_throws ArgumentError EOD(RecordingBackend(), xlimits=(-11.0, 5.0))
     capped = EOD(RecordingBackend(), xlimits=(-2.0, 2.0))
     initialize(capped)
     @test_throws ArgumentError setvoltage(capped, 3.0, 0.0)
-
-    # A ceiling that is passed is still enforced and saved.
-    held = EOD(RecordingBackend(), max_crystal_volts=100.0)
-    @test held.xlimits == (-5.0, 5.0)
-    @test export_state(held)[1]["max_crystal_volts"] == 100.0
 end
 
 @testset "Beam steering serializes the two axis writes" begin

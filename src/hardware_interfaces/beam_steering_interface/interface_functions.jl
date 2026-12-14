@@ -53,15 +53,3 @@ or `nothing` when the backend cannot report it. Device constructors use this as 
 default for `xlimits`/`ylimits`, and refuse an explicit limit outside it.
 """
 backend_limits(backend::SteeringBackend) = nothing
-
-"""
-    snap_limits(backend::SteeringBackend, lims::Tuple{Float64,Float64})
-
-Move a `(min, max)` limit inward onto voltages the backend can produce exactly. Default:
-unchanged, for a backend that does not quantize.
-
-A quantizing backend (a DAC) rounds each command to its nearest code. With both ends of a
-limit on that grid, rounding is monotonic, so no command inside the limit can round to a
-code outside it.
-"""
-snap_limits(backend::SteeringBackend, lims::Tuple{Float64,Float64}) = lims

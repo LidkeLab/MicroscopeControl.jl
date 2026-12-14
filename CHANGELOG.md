@@ -362,8 +362,8 @@ source, not observed. Hardware checks are owed at each instrument's repin.
   Exported: those types, `SteeringBackend`, `AngleCalibration` (a 2×2 mrad/V map and a zero-angle offset), `setvoltage`,
   `getvoltage`, `setangle`, `getangle`, `zeroaxes`, `gridscan`, and an `EOD`'s `setcrystalvoltage` and
   `getcrystalvoltage`; a `gui` panel. Every command is range-checked before any write. An explicit limit outside the
-  backend's range throws, and limits are moved inward onto the DAC grid so rounding never crosses one. An `EOD` takes an
-  optional `max_crystal_volts`; without it the limits are the backend's range, with it the DAQ limits are held to it. A
+  backend's range throws, an explicit limit inside it is stored as given, and `gridscan` checks its whole grid before
+  moving. An `EOD` has no crystal ceiling of its own; a caller who wants one passes explicit DAQ-volt limits. A
   new device reports `NaN` voltages until its first successful write; a write or park that fails partway leaves them
   `NaN` too, and a failed park throws from `shutdown` after the hardware is released. One lock covers both axis writes
   and the update of the recorded voltages, and a panel slider sends the commanded value for the other axis. The
@@ -373,7 +373,7 @@ source, not observed. Hardware checks are owed at each instrument's repin.
   steerer saves with `save_h5`. The Triggerscope backend sends no `CLEAR_ALL`, so a shared board keeps other devices'
   sequences. Public, not exported (`MicroscopeControl.<name>`): the calibration arithmetic, `checklimits`,
   `resolve_limits`, `gridpoints`, the backend contract (`write_voltages!`, `openbackend!`, `closebackend!`,
-  `backend_limits`, `snap_limits`), `rangelimits`, `min_voltage_step`, and the EOD amplifier conversions.
+  `backend_limits`), `rangelimits`, `min_voltage_step`, and the EOD amplifier conversions.
 
 - **Light-source modulators**: a light can put its level on an analogue input through an `AbstractModulationControl`,
   which holds the scale. `TCubeLaser`, `SimDiodeLaser` and `SimLight` take `modulator::Union{Nothing,AbstractModulationControl}`
