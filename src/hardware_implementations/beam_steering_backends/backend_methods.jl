@@ -1,11 +1,8 @@
 # The backend contract from BeamSteeringInterface, implemented for the Triggerscope4 DAC
 # pair and for an NI-DAQmx analog-output pair.
 
-# A park that did not reach the hardware is reported after the hardware is released, so a
-# failed write cannot also leak the serial port or the NI tasks.
-park_failed(what::AbstractString, e) = ErrorException(
-    "Could not park $what at 0 V before releasing it; the outputs may still hold their last " *
-    "voltage. Cause: $(sprint(showerror, e))")
+# `release!(backend)` gives back what the backend holds, once and whole: one method per backend, called by its own
+# `openbackend!` when the open fails and by its `closebackend!` as the last step of the park. It is internal.
 
 # ── Triggerscope ─────────────────────────────────────────────────────────────
 
@@ -86,21 +83,20 @@ function BeamSteeringInterface.openbackend!(backend::TriggerscopeBackend)
         set_range!(backend, backend.y_channel)
         write_voltages!(backend, 0.0, 0.0)
     catch
-        backend.owns_device && shutdown(backend.scope)
+        release!(backend)
         rethrow()
     end
     return nothing
 end
 
+release!(backend::TriggerscopeBackend) = (backend.owns_device && shutdown(backend.scope); nothing)
+
 function BeamSteeringInterface.closebackend!(backend::TriggerscopeBackend)
-    park_error = try
+    try
         write_voltages!(backend, 0.0, 0.0)
-        nothing
-    catch e
-        e
+    finally
+        release!(backend)
     end
-    backend.owns_device && shutdown(backend.scope)
-    park_error === nothing || throw(park_failed("the Triggerscope DACs", park_error))
     return nothing
 end
 
@@ -117,95 +113,51 @@ function BeamSteeringInterface.backend_limits(backend::DAQmxBackend)
     return (lims, lims)
 end
 
-# Stop and clear one task. Returns the error that kept it from being cleared, or `nothing`. A failed stop does not
-# stop the clear (clearing a task stops it); it is reported only when the clear fails as well, since a cleared task
-# holds nothing. A task that was not cleared still has its handle, so it is kept for a later attempt.
-function release_task(task, channel)
-    stop_error = try
-        stop!(task)
-        nothing
-    catch e
-        e
-    end
-    try
-        clear!(task)
-    catch e
-        return ErrorException("could not clear the NI analog-output task on $channel: " *
-            sprint(showerror, e) *
-            (stop_error === nothing ? "" : " (stopping it had failed too: $(sprint(showerror, stop_error)))"))
-    end
-    return nothing
-end
-
-# Release the tasks of both axes, attempting both. Each task that is cleared is dropped from the backend; one that
-# is not stays, so the next call can release it. Returns the failures, one message per task.
-function release_tasks!(backend::DAQmxBackend)
-    failures = String[]
-    if backend.x_task !== nothing
-        err = release_task(backend.x_task, backend.x_channel)
-        err === nothing ? (backend.x_task = nothing) : push!(failures, err.msg)
-    end
-    if backend.y_task !== nothing
-        err = release_task(backend.y_task, backend.y_channel)
-        err === nothing ? (backend.y_task = nothing) : push!(failures, err.msg)
-    end
-    return failures
-end
-
-release_failed(failures, park_errors) = ErrorException(
-    "Could not release the NI analog outputs; the tasks that were not cleared are kept, so shutting " *
-    "the device down again retries. " * join(failures, "; ") *
-    (isempty(park_errors) ? "" : ". Parking at 0 V failed as well: " * join(park_errors, "; ")))
-
-BeamSteeringInterface.backend_claimed(backend::DAQmxBackend) =
-    backend.x_task !== nothing || backend.y_task !== nothing
-
 function BeamSteeringInterface.openbackend!(backend::DAQmxBackend)
     (backend.x_task === nothing && backend.y_task === nothing) || throw(ArgumentError(
         "the NI analog-output tasks on $(backend.x_channel) and $(backend.y_channel) are already open; " *
         "shut the device down first"))
     # Tasks are created and started once and held for the life of the device, so each
     # move costs one write_scalar rather than a task setup and teardown.
-    x_task = AOTask(backend.x_channel, min_val=backend.vmin, max_val=backend.vmax)
-    y_task = nothing
     try
-        y_task = AOTask(backend.y_channel, min_val=backend.vmin, max_val=backend.vmax)
-        start!(x_task)
-        start!(y_task)
-        backend.x_task = x_task
-        backend.y_task = y_task
+        backend.x_task = AOTask(backend.x_channel, min_val=backend.vmin, max_val=backend.vmax)
+        backend.y_task = AOTask(backend.y_channel, min_val=backend.vmin, max_val=backend.vmax)
+        start!(backend.x_task)
+        start!(backend.y_task)
         write_voltages!(backend, 0.0, 0.0)
-    catch e
-        backend.x_task = x_task
-        backend.y_task = y_task
-        failures = release_tasks!(backend)
-        isempty(failures) && rethrow()
-        # The open failed and so did the release: both are reported, and the tasks that remain are kept.
-        throw(ErrorException("$(sprint(showerror, e)). Releasing what had been claimed failed as well: " *
-            join(failures, "; ")))
+    catch
+        release!(backend)
+        rethrow()
     end
     return nothing
 end
 
-# Park each axis on its own, so a failed X write does not leave Y unparked.
-function park_tasks!(backend::DAQmxBackend)
-    errors = String[]
-    for (task, channel) in ((backend.x_task, backend.x_channel), (backend.y_task, backend.y_channel))
-        task === nothing && continue
-        try
-            write_scalar(task, 0.0)
-        catch e
-            push!(errors, "$channel: $(sprint(showerror, e))")
-        end
+# The backend lets go of both tasks first, so it holds nothing whatever happens next; a task NI refuses to clear is
+# cleared by its own finalizer when it is collected. Each task is stopped and then cleared: the stop is there because
+# whether clearing a running task stops it first has not been tried at an instrument. A stop that throws does not keep
+# its task from being cleared, nor the other task from being released.
+function release!(backend::DAQmxBackend)
+    x, y = backend.x_task, backend.y_task
+    backend.x_task = backend.y_task = nothing
+    try
+        x === nothing || try stop!(x) finally clear!(x) end
+    finally
+        y === nothing || try stop!(y) finally clear!(y) end
     end
-    return errors
+    return nothing
 end
 
+# Each axis is parked on its own, so a failed X write does not leave Y unparked.
 function BeamSteeringInterface.closebackend!(backend::DAQmxBackend)
-    park_errors = park_tasks!(backend)
-    failures = release_tasks!(backend)
-    isempty(failures) || throw(release_failed(failures, park_errors))
-    isempty(park_errors) || throw(park_failed("the NI analog outputs", ErrorException(join(park_errors, "; "))))
+    try
+        write_scalar(backend.x_task, 0.0)
+    finally
+        try
+            write_scalar(backend.y_task, 0.0)
+        finally
+            release!(backend)
+        end
+    end
     return nothing
 end
 

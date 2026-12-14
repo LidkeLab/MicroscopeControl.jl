@@ -449,7 +449,7 @@ end
     FakeBoard.reset!()
 end
 
-@testset "NI backend through a Galvo: writes, a failed clear, a retry" begin
+@testset "NI backend through a Galvo: writes, a failed clear, the task cleared at collection" begin
     FK = Main.FakeNIDAQmx
     FK.reset!()
     galvo = Galvo(DAQmxBackend("Dev1/ao0", "Dev1/ao1"; vmin=-5.0, vmax=5.0); xlimits=(-4.0, 4.0), ylimits=(-4.0, 4.0))
@@ -466,21 +466,22 @@ end
     @test [w[1] for w in writes] == [xh, yh, xh, yh]
     @test getvoltage(galvo) == (1.5, -2.5)
 
-    # NI refuses to clear one task. Both clears are attempted, shutdown throws, and the task that was not
-    # cleared is kept, so the device stays open.
+    # NI refuses to clear one task. Both tasks are stopped and cleared, shutdown throws NI's own error, and the
+    # device is closed: the task NI refused is no longer the backend's, so its finalizer clears it.
     FK.fail_once[:DAQmxClearTask] = Int32(-200088)
-    @test_throws ErrorException shutdown(galvo)
+    err = try shutdown(galvo) catch e e end
+    @test err isa MicroscopeControl.NIDAQmx.DAQmxError && err.code == -200088
     @test length(FK.calls_to(:DAQmxClearTask)) == 2
-    @test galvo.isopen
+    @test length(FK.calls_to(:DAQmxStopTask)) == 2                 # each task is stopped before its clear
+    @test !galvo.isopen
     @test length(FK.live) == 1
     @test all(isnan, getvoltage(galvo))
     @test [c.args[4] for c in FK.calls_to(:DAQmxWriteAnalogScalarF64)][5:6] == [0.0, 0.0]   # both axes parked
+    @test shutdown(galvo) === nothing                              # closed: nothing to release
 
-    # The retry releases the one left, and the device closes.
-    @test shutdown(galvo) === nothing
+    GC.gc(true); GC.gc(true)
     @test isempty(FK.live)
-    @test !galvo.isopen
-    @test length(FK.calls_to(:DAQmxClearTask)) == 3
+
     # and it can be opened again
     initialize(galvo)
     @test length(FK.live) == 2
@@ -488,4 +489,90 @@ end
     @test isempty(FK.live)
 
     FK.reset!()
+end
+
+# The exceptions on the stack inside a `catch`, oldest first; the last is the one the caller's `catch` receives.
+caught_stack(f) = try
+    f()
+    nothing
+catch
+    [ex.exception for ex in current_exceptions()]
+end
+
+@testset "NI backend: a failed park and a failed clear in one shutdown are both reported" begin
+    FK = Main.FakeNIDAQmx
+    N = MicroscopeControl.NIDAQmx
+    FK.reset!()
+    galvo = Galvo(DAQmxBackend("Dev1/ao0", "Dev1/ao1"; vmin=-5.0, vmax=5.0); xlimits=(-4.0, 4.0), ylimits=(-4.0, 4.0))
+    initialize(galvo)
+    setvoltage(galvo, 1.0, 1.0)
+
+    # The X park is refused, then the first clear is. Each failure is its own DAQmxError, the park's on the stack
+    # and the clear's thrown.
+    FK.fail_once[:DAQmxWriteAnalogScalarF64] = Int32(-200077)
+    FK.fail_once[:DAQmxClearTask] = Int32(-200088)
+    stack = caught_stack(() -> shutdown(galvo))
+    @test stack !== nothing && length(stack) == 2
+    @test all(e -> e isa N.DAQmxError, stack)
+    @test [e.code for e in stack] == [-200077, -200088]
+    @test !galvo.isopen
+    @test all(isnan, getvoltage(galvo))
+    @test length(FK.calls_to(:DAQmxClearTask)) == 2       # the second axis is released although the first failed
+
+    FK.reset!()
+end
+
+@testset "NI backend: a failed stop does not keep a task from being cleared" begin
+    FK = Main.FakeNIDAQmx
+    N = MicroscopeControl.NIDAQmx
+    FK.reset!()
+    galvo = Galvo(DAQmxBackend("Dev1/ao0", "Dev1/ao1"; vmin=-5.0, vmax=5.0))
+    initialize(galvo)
+    FK.fail_once[:DAQmxStopTask] = Int32(-200470)
+    err = try shutdown(galvo) catch e e end
+    @test err isa N.DAQmxError && err.code == -200470
+    @test filter(in((:DAQmxStopTask, :DAQmxClearTask)), FK.names_called()) ==
+          [:DAQmxStopTask, :DAQmxClearTask, :DAQmxStopTask, :DAQmxClearTask]
+    @test isempty(FK.live) && !galvo.isopen
+
+    FK.reset!()
+end
+
+@testset "NI backend: a failed open releases what it claimed, and one backend opens for one device" begin
+    FK = Main.FakeNIDAQmx
+    N = MicroscopeControl.NIDAQmx
+    FK.reset!()
+    backend = DAQmxBackend("Dev1/ao0", "Dev1/ao1")
+    g1 = Galvo(backend)
+    g2 = Galvo(backend)
+
+    # The second task fails to start: the first is released, the device stays closed, and it can open afterwards.
+    FK.fail_once[:DAQmxStartTask] = Int32(-200470)
+    @test_throws N.DAQmxError initialize(g1)
+    @test !g1.isopen && all(isnan, getvoltage(g1))
+    @test isempty(FK.live) && length(FK.calls_to(:DAQmxClearTask)) == 2
+    initialize(g1)
+    @test g1.isopen && length(FK.live) == 2
+
+    # A second device on the same backend is refused, and the first keeps its tasks.
+    @test_throws ArgumentError initialize(g2)
+    @test !g2.isopen && g1.isopen && length(FK.live) == 2
+    shutdown(g1)
+    @test isempty(FK.live)
+
+    FK.reset!()
+end
+
+@testset "getangle reads under the device lock" begin
+    for dev in (Galvo(RecordingBackend()), EOD(RecordingBackend()))
+        initialize(dev)
+        lock(dev.lock)
+        reader = @async getangle(dev)
+        sleep(0.05)
+        held = !istaskdone(reader)
+        unlock(dev.lock)
+        @test held
+        @test fetch(reader) == (0.0, 0.0)
+        shutdown(dev)
+    end
 end

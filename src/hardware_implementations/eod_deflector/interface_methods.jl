@@ -114,7 +114,7 @@ function BeamSteeringInterface.angle_setpoint_voltage(eod::EOD, ax::Real, ay::Re
 end
 
 function BeamSteeringInterface.getangle(eod::EOD)
-    cx, cy = calibration_voltage(eod, eod.voltages[1], eod.voltages[2])
+    cx, cy = calibration_voltage(eod, getvoltage(eod)...)
     return voltage_to_angle(eod.calibration, cx, cy)
 end
 
