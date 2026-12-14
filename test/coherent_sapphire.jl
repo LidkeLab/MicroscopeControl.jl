@@ -15,7 +15,6 @@ module FakeSapphire
 #   :refusep  as :ok, but `P=` is answered with an error line and the setpoint stays
 #   :stuck    as :ok, but `L=0` is ignored and emission stays on
 #   :blank    as :ok, but each query's value comes after a blank line, 0.15 s later
-#   :lateack  as :ok, but a set is acknowledged with "OK" 0.38 s late: after the set's own wait, between two read-backs
 mutable struct Port <: IO
     mode::Symbol
     L::Int
@@ -33,11 +32,7 @@ end
 Port(mode::Symbol = :ok; L = 0, SP = 30.0, sta = 3, lag = 0, delay = 0.0) =
     Port(mode, L, SP, sta, lag, delay, Tuple{Float64, Vector{UInt8}}[], UInt8[], String[], false, false, 0)
 
-function emit!(p::Port, s::AbstractString, wait::Real = 0.0)
-    push!(p.pending, (time() + wait, collect(codeunits(s))))
-    sort!(p.pending; by = first, alg = MergeSort)       # bytes arrive in time order, a late reply does not hold up a later one
-    return nothing
-end
+emit!(p::Port, s::AbstractString, wait::Real = 0.0) = push!(p.pending, (time() + wait, collect(codeunits(s))))
 
 function answer!(p::Port, cmd::AbstractString)
     push!(p.log, cmd)
@@ -82,7 +77,6 @@ function answer!(p::Port, cmd::AbstractString)
         p.SP = round(parse(Float64, cmd[3:end]), digits = 1)
     end
     p.mode === :quiet && return
-    p.mode === :lateack && return emit!(p, "OK\r\n", 0.38)
     return emit!(p, "\r\n")
 end
 
@@ -250,12 +244,31 @@ end # module FakeSapphire
     end
 
     @testset "a set's late acknowledgement is not taken as the read-back's reply" begin
-        # `?L` reports the old state once, so the read-back is sent twice; the acknowledgement lands between them
-        p = Port(:lateack; lag = 1)
+        # an acknowledgement still unread when the next command goes out; every command, a set's read-back included,
+        # is one exchange that discards it first
+        p = Port(:ok)
+        l = laser(p)
+        FakeSapphire.emit!(p, "OK\r\n")
+        @test CS.query(l, "?L") == "0"
+    end
+
+    @testset "a set keeps listening while the laser is still sending" begin
+        # the echo of a set arrives at 0.21 s and an acknowledgement at 0.27 s, past the 0.25 s settle time; the
+        # next command's reply comes 0.06 s after it is sent, so an acknowledgement left unread would be taken as it
+        p = Port(:quiet; delay = 0.06)
         l = laser(p; timeout = 1.0)
-        light_on(l)
-        @test l.properties.is_on && p.L == 1
-        @test count(==("?L"), p.log) == 2
+        FakeSapphire.emit!(p, "E=0\r\n", 0.21)
+        FakeSapphire.emit!(p, "OK\r\n", 0.27)
+        CS._exchange(l, "E=0", CS.SETTLE)
+        @test CS.status(l) == 3
+        # a query's timeout is hard: a reply that never ends does not hold it past `timeout`
+        p = Port(:silent)
+        l = laser(p; timeout = 0.3)
+        for k in 1:30
+            FakeSapphire.emit!(p, "x", 0.05k)
+        end
+        t = @elapsed @test_throws ErrorException CS.query(l, "?P")
+        @test t < 0.6
     end
 
     @testset "a refused L=1 throws and is_on stays off" begin
@@ -278,7 +291,7 @@ end # module FakeSapphire
         p = Port(:stuck; L = 1)
         l = laser(p)
         err = try light_off(l); nothing catch e e end
-        @test err isa ErrorException && occursin("L=0", err.msg)
+        @test err isa ErrorException && occursin("L=0", err.msg) && occursin("?L", err.msg)
         @test l.properties.is_on == true
         @test export_state(l)[1]["is_on"] == true
     end
@@ -326,12 +339,12 @@ end # module FakeSapphire
         @test_throws ErrorException setpower(l, 100.5)
     end
 
-    @testset "a setpoint the laser refuses throws on read-back and is not recorded" begin
+    @testset "a setpoint the laser refuses throws on read-back, and power holds what the laser read back" begin
         p = Port(:refusep; SP = 30.0)
         l = laser(p; timeout = 0.2)
-        l.properties.power = 30.0
+        l.properties.power = 14.0
         err = try setpower(l, 150.0); nothing catch e e end
-        @test err isa ErrorException && occursin("setpoint did not take", err.msg)
+        @test err isa ErrorException && occursin("setpoint did not take", err.msg) && occursin("?SP", err.msg)
         @test wire(p) == ["P=150.0"]
         @test l.properties.power == 30.0
     end
