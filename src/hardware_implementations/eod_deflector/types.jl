@@ -18,7 +18,11 @@ what reaches hardware, and a rejected crystal-volt command reports both numbers.
 
 The package imposes no operating limit of its own: the backend's ±10 V alone would put ±200 V
 across the crystal at gain 20, so a system that knows the crystal's rating passes it as
-explicit DAQ-volt limits, `xlimits = ylimits = (-m / g, m / g)` for a ceiling `m` and gain `g`.
+explicit DAQ-volt limits. For a ceiling `m` and gain `g`, `lims = (-m / abs(g), m / abs(g))`
+passed as `xlimits = lims, ylimits = lims`; where `m / abs(g)` is beyond the backend's range,
+the backend's range is already the tighter bound, and an explicit limit beyond it is refused.
+The limits bound the commanded DAQ voltage; a DAC backend's nearest code can lie up to half a
+step past them.
 
 # Arguments
 - `backend::SteeringBackend`: What drives the two amplifier inputs — usually a

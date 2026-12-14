@@ -82,6 +82,36 @@ const MC = MicroscopeControl
         @test_throws ArgumentError gridscan(galvo, 10.0, 3; settle=0.0)
         @test length(b.writes) == n
         @test_throws ArgumentError gridscan(galvo, 0.1, 3; units=:nonsense, settle=0.0)
+
+        # checked whole: the first point is inside, a later one outside, and nothing is written
+        @test MC.checklimits(galvo, first(MC.gridpoints(1.0, 3, center=(1.5, 0.0)))...) === nothing
+        n = length(b.writes)
+        @test_throws ArgumentError gridscan(galvo, 1.0, 3; center=(1.5, 0.0), settle=0.0)
+        @test length(b.writes) == n
+    end
+
+    @testset "A scan returns to its start by voltage" begin
+        # Started at a limit, an angle scan used to return through the angle and land a
+        # rounding past it, failing after the whole grid had run.
+        b = RecordingBackend()
+        g = Galvo(b, calibration=AngleCalibration([0.35 0.0; 0.0 0.35], v_offset=[0.13, 0.0]),
+            xlimits=(-4.0, 4.0), ylimits=(-4.0, 4.0))
+        initialize(g)
+        setvoltage(g, 4.0, 0.0)
+        @test length(gridscan(g, 0.01, 3; units=:angle, center=(0.0, 0.0), settle=0.0)) == 9
+        @test getvoltage(g) == (4.0, 0.0)
+        @test b.writes[end] == (4.0, 0.0)
+    end
+
+    @testset "A scan from a park outside the limits fails before moving" begin
+        b = RecordingBackend()
+        g = Galvo(b, xlimits=(1.0, 4.0), ylimits=(1.0, 4.0))
+        initialize(g)   # parks both axes at 0 V, which these limits exclude
+        @test getvoltage(g) == (0.0, 0.0)
+        n = length(b.writes)
+        @test_throws ArgumentError gridscan(g, 0.1, 3; center=(2.0, 2.0), settle=0.0)
+        @test length(b.writes) == n
+        @test length(gridscan(g, 0.1, 3; center=(2.0, 2.0), settle=0.0, return_to_start=false)) == 9
     end
 
     @testset "EOD amplifier" begin
@@ -103,6 +133,9 @@ const MC = MicroscopeControl
 
         before = getvoltage(eod)
         @test_throws ArgumentError setcrystalvoltage(eod, 1000.0, 0.0)
+        @test getvoltage(eod) == before
+        # 160 V is -8 V on the DAQ: inside the backend's range, outside the explicit limits
+        @test_throws ArgumentError setcrystalvoltage(eod, 160.0, 0.0)
         @test getvoltage(eod) == before
 
         @test_throws ArgumentError EOD(RecordingBackend(), calibration_basis=:bogus)
@@ -203,6 +236,8 @@ end
     @test_throws ArgumentError Galvo(RecordingBackend(), xlimits=(-11.0, 2.0), ylimits=(-2.0, 2.0))
     @test_throws ArgumentError Galvo(RecordingBackend(), xlimits=(-2.0, 2.0), ylimits=(-2.0, 10.5))
     @test_throws ArgumentError Galvo(RecordingBackend(), xlimits=(2.0, -2.0))
+    # two limits that are one value as Float64 are refused, not stored as an empty interval
+    @test_throws ArgumentError Galvo(RecordingBackend(), xlimits=(big"1.0", nextfloat(big"1.0")), ylimits=(-2.0, 2.0))
     @test Galvo(RecordingBackend()).xlimits == (-10.0, 10.0)
 end
 

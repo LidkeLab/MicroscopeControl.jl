@@ -361,9 +361,11 @@ source, not observed. Hardware checks are owed at each instrument's repin.
   `Galvo` and `EOD` devices over a `TriggerscopeBackend` (a DAC pair) or a `DAQmxBackend` (an NI analog-output pair).
   Exported: those types, `SteeringBackend`, `AngleCalibration` (a 2×2 mrad/V map and a zero-angle offset), `setvoltage`,
   `getvoltage`, `setangle`, `getangle`, `zeroaxes`, `gridscan`, and an `EOD`'s `setcrystalvoltage` and
-  `getcrystalvoltage`; a `gui` panel. Every command is range-checked before any write. An explicit limit outside the
-  backend's range throws, an explicit limit inside it is stored as given, and `gridscan` checks its whole grid before
-  moving. An `EOD` has no crystal ceiling of its own; a caller who wants one passes explicit DAQ-volt limits. A
+  `getcrystalvoltage`; a `gui` panel. Every command is range-checked before any write; `initialize` and `shutdown`
+  park both axes at 0 V whatever the limits. An explicit limit outside the backend's range throws, and one inside it is
+  stored as given (a DAC backend's nearest code can lie up to half a step past it). `gridscan` checks its whole grid,
+  and its return to the voltages it started from, before moving. An `EOD` has no crystal ceiling of its own; a caller
+  who wants one passes explicit DAQ-volt limits. A
   new device reports `NaN` voltages until its first successful write; a write or park that fails partway leaves them
   `NaN` too, and a failed park throws from `shutdown` after the hardware is released. One lock covers both axis writes
   and the update of the recorded voltages, and a panel slider sends the commanded value for the other axis. The

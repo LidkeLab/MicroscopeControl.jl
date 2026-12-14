@@ -15,8 +15,12 @@ what the backend says it can produce. Used by the `Galvo` and `EOD` constructors
 - An explicit limit outside the backend's range throws: the backend could not produce
   those voltages, and on a DAC they would be sent as codes outside its protocol.
 
-An explicit limit inside the range is stored as given. Every write is checked against the
-stored limits by [`checklimits`](@ref MicroscopeControl.checklimits).
+An explicit limit inside the range is stored as given, and every command (`setvoltage`,
+`setangle`, `zeroaxes`, `gridscan`) is checked against it by
+[`checklimits`](@ref MicroscopeControl.checklimits) before anything is written. These bound
+the commanded voltage: a DAC backend sends the nearest code, so its output can lie up to half
+a code step past a limit (on a Triggerscope, 153 µV at most, on ±10 V). `initialize` and
+`shutdown` park both axes at 0 V without the check, whatever the limits.
 """
 function resolve_limits(backend::SteeringBackend,
     xlimits::Union{Nothing,Tuple{<:Real,<:Real}},
@@ -32,14 +36,15 @@ function resolve_limits(backend::SteeringBackend,
                 "$(lowercase(axis))limits must be given explicitly"))
             return (Float64(hwlims[1]), Float64(hwlims[2]))
         end
-        requested[1] < requested[2] || throw(ArgumentError(
+        lims = (Float64(requested[1]), Float64(requested[2]))
+        lims[1] < lims[2] || throw(ArgumentError(
             "$unique_id: $axis limits must be (min, max) with min below max, got $requested"))
-        if hwlims !== nothing && (requested[1] < hwlims[1] || requested[2] > hwlims[2])
+        if hwlims !== nothing && (lims[1] < hwlims[1] || lims[2] > hwlims[2])
             throw(ArgumentError(
                 "$unique_id: $axis limits $requested reach outside $hwlims V, the range " *
                 "$(typeof(backend)) can produce. Narrow the limits or widen the backend's range."))
         end
-        return (Float64(requested[1]), Float64(requested[2]))
+        return lims
     end
 
     return resolve(xlimits, hw === nothing ? nothing : hw[1], "X"),
@@ -304,7 +309,9 @@ It works for any `BeamSteerer` over any backend, and it can scan in angle as wel
 voltage.
 
 The whole grid is range-checked before the first move, so a scan that would run off the
-end of the voltage range fails immediately rather than halfway through.
+end of the voltage range fails immediately rather than halfway through. With
+`return_to_start`, the return is checked with it: the device goes back to the voltages it
+held when the scan began, so a scan from a 0 V park outside the limits fails before moving.
 
 # Arguments
 - `dev::BeamSteerer`: The steering device.
@@ -345,7 +352,8 @@ function gridscan(dev::BeamSteerer, step::Real, points::Int;
 
     units in (:volt, :angle) || throw(ArgumentError("units must be :volt or :angle, got :$units"))
     setpoint = units === :volt ? setvoltage : setangle
-    start = units === :volt ? getvoltage(dev) : getangle(dev)
+    vstart = getvoltage(dev)
+    start = units === :volt ? vstart : getangle(dev)
     origin = center === nothing ? start : (Float64(center[1]), Float64(center[2]))
 
     pts = gridpoints(step, points, center=origin)
@@ -356,6 +364,9 @@ function gridscan(dev::BeamSteerer, step::Real, points::Int;
         vx, vy = units === :volt ? (x, y) : angle_setpoint_voltage(dev, x, y)
         checklimits(dev, vx, vy)
     end
+    # The return is a write too. It goes back to the voltages, not through the angle, so an
+    # accepted start cannot fail on the way back by a rounding of the conversion.
+    return_to_start && checklimits(dev, vstart[1], vstart[2])
 
     results = Any[]
     try
@@ -367,14 +378,14 @@ function gridscan(dev::BeamSteerer, step::Real, points::Int;
     catch
         if return_to_start
             try
-                setpoint(dev, start[1], start[2])
+                setvoltage(dev, vstart[1], vstart[2])
             catch e
                 @warn "$(dev.unique_id): could not return to the scan's start after it failed" start exception = e
             end
         end
         rethrow()
     end
-    return_to_start && setpoint(dev, start[1], start[2])
+    return_to_start && setvoltage(dev, vstart[1], vstart[2])
 
     # Narrow the Any[] to the callback's actual return type where they all agree.
     return isempty(results) ? results : identity.(results)
