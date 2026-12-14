@@ -18,6 +18,8 @@ include("instrument.jl")
 export AbstractInstrument
 export AbstractSystem, AbstractSystemState
 export export_state, initialize, shutdown, get_state, set_state, gui
+# Called by the shared panels of the interfaces: public, not exported.
+public gui_initialize
 
 # Hardware interfaces (abstract types + method signatures)
 include("hardware_interfaces/HardwareInterfaces.jl")

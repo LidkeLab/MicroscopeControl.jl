@@ -106,6 +106,13 @@ function release_output!(light, id::AbstractString)
     return nothing
 end
 
+"""
+    holds_output(light, id::AbstractString) -> Bool
+
+Whether `light` is the light object that holds the claim on the modulator output `id` (the key `output_id` returns).
+A light's `shutdown` path asks it before releasing a modulator, so a second light object that never took the claim
+cannot release another's. Public, not exported.
+"""
 holds_output(light, id::AbstractString) = lock(MODULATOR_OUTPUTS_LOCK) do
     get(MODULATOR_OUTPUTS, id, nothing) === light
 end
@@ -114,7 +121,7 @@ end
     holds_resources(mc::AbstractModulationControl) -> Bool
 
 Whether `mc` still holds something that a `shutdown` must release (an open task whose cleanup failed). `false` by
-default. [`open_modulator!`](@ref) keeps the claim while this is `true`, so a later `shutdown` can still release it.
+default. [`open_modulator!`](@ref) keeps the claim while this is `true`, so a later `shutdown` can still release it. Public, not exported.
 """
 holds_resources(mc::AbstractModulationControl) = false
 
@@ -184,7 +191,7 @@ end
     propagate_interrupt(err)
 
 Throw `err` if it is an `InterruptException`, else return `nothing`. A switch-off path calls it AFTER it has switched
-the light off, with what [`zero_modulator!`](@ref) returned, so an interrupted 0 V write never skips the disable.
+the light off, with what [`zero_modulator!`](@ref) returned, so an interrupted 0 V write never skips the disable. Public, not exported.
 """
 propagate_interrupt(err) = err isa InterruptException ? throw(err) : nothing
 

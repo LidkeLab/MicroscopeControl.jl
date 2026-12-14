@@ -28,7 +28,7 @@ The highest drive current, in mA, this laser will accept or report as the top
 of its range: the ceiling [`setlevel!`](@ref) maps `frac = 1.0` to in
 [`ConstantCurrent`](@ref) mode. The fallback is `laser.max_current`; a driver
 that knows further ceilings (a controller limit, a DAC full scale) extends this
-to the smallest of them.
+to the smallest of them. Public, not exported.
 """
 effective_max_current(laser::DiodeLaser) = laser.max_current
 
@@ -38,7 +38,7 @@ effective_max_current(laser::DiodeLaser) = laser.max_current
 The controller status-word layout the [`DiodeLaser`](@ref) drivers in this
 package report, which is the Thorlabs TLD001's (`LD_GetStatusBits`, from the
 Kinesis header): one definition, shared by the TCube driver and its simulated
-twin so that [`loop_status`](@ref) reads the same from both.
+twin so that [`loop_status`](@ref) reads the same from both. Public, not exported.
 """
 const STATUS_BITS = (
     output_enabled = 0x00000001,
@@ -60,7 +60,7 @@ const STATUS_BITS = (
     TIA_RANGE_BITS
 
 Photodiode amplifier range, in A of full scale, for each range bit of
-[`STATUS_BITS`](@ref).
+[`STATUS_BITS`](@ref). Public, not exported.
 """
 const TIA_RANGE_BITS = (
     STATUS_BITS.tia_10uA => 10e-6,
@@ -73,7 +73,7 @@ const TIA_RANGE_BITS = (
     tia_range_from_word(word)
 
 The amplifier range in A that `word` reports, or `NaN` unless exactly one range
-bit is set.
+bit is set. Public, not exported.
 """
 function tia_range_from_word(word)
     w = UInt32(word)
@@ -86,7 +86,7 @@ end
 
 Build [`loop_status`](@ref)'s `NamedTuple` from a raw status word and the two
 readings. `commanded` says whether a level has been commanded since the laser
-was constructed, which the `below_threshold` check needs.
+was constructed, which the `below_threshold` check needs. Public, not exported.
 """
 function status_snapshot(word, current_mA::Float64, photocurrent_A::Float64;
                          threshold_current::Float64, commanded::Bool)
@@ -134,7 +134,7 @@ mode `wa_calibration`, `tia_range`, `tec_stabilised`, `properties` and
 from them and from whichever of the loop keywords (`ramp_step_mW`, `ramp_step_s`,
 `lock_check_s`, `lock_ratio`, `ref_current_mA`, `ref_photocurrent_A`, `ref_ratio`) were passed. In any other mode passing a loop
 keyword throws and `nothing` is returned. Throws `ArgumentError`s prefixed with
-`name`.
+`name`. Public, not exported.
 """
 function diode_loop_from_keywords(mode::RegulationMode, name; wa_calibration, tia_range,
         tec_stabilised, properties, max_current, ramp_step_mW, ramp_step_s, lock_check_s, lock_ratio,
@@ -182,6 +182,8 @@ at fault:
   clamp the loop is held under;
 - in that mode a calibration reference, if given, has `ref_current_mA <= max_current`:
   the re-check drives the diode at it in open loop.
+
+Public, not exported.
 """
 function check_diode_config(::Type{M}, pd, properties, max_current::Float64, name) where {M<:RegulationMode}
     if M === ConstantPhotocurrent

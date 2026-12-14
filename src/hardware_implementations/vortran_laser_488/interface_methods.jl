@@ -6,5 +6,5 @@ LightSourceInterface.light_on(light::VortranLaser) = NIDAQcard._enable_line_on!(
 LightSourceInterface.light_off(light::VortranLaser) = NIDAQcard._enable_line_off!(light, :ao_channel)
 shutdown(light::VortranLaser) = NIDAQcard._enable_line_shutdown!(light, :ao_channel)
 
-LightSourceInterface._power_settings(light::VortranLaser) = NIDAQcard._voltage_panel_settings(light)
+LightSourceInterface.power_settings(light::VortranLaser) = NIDAQcard._voltage_panel_settings(light)
 export_state(light::VortranLaser) = NIDAQcard._voltage_light_state(light; separate_enable=true)

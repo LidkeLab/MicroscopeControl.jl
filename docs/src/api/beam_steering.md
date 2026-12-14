@@ -49,6 +49,8 @@ Filter = t -> Main.mc_public(t)
 
 ## Beam-steering internals
 
+`BeamSteeringInterface.panel_readout`, which a device with more to say (`EOD`) extends, is public, not exported.
+
 ```@autodocs
 Modules = [HardwareInterfaces.BeamSteeringInterface, HardwareImplementations.GalvoControl,
            HardwareImplementations.EODControl, HardwareImplementations.BeamSteeringBackends]

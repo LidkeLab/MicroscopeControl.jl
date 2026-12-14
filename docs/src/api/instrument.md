@@ -39,9 +39,16 @@ list_skills
 
 ## Internals
 
-Helpers that are not public: the GUI and HDF5 helpers, the shared-library paths (each can be overridden with an
-environment variable, `MICROSCOPECONTROL_LIBDCAM` or `MICROSCOPECONTROL_LIBMADLIB`), and the containers that
-re-export the interfaces and drivers.
+Helpers that are not public in `MicroscopeControl` itself: the GUI and HDF5 helpers, the shared-library paths (each
+can be overridden with an environment variable, `MICROSCOPECONTROL_LIBDCAM` or `MICROSCOPECONTROL_LIBMADLIB`), and the
+containers that re-export the interfaces and drivers.
+
+Every "Internals" section of the API pages lists what is not public in `MicroscopeControl`, and some of it is public in
+the module that owns it. A helper that one package module takes from another (`gui_initialize`, `Libraries.isavailable`,
+the diode-laser and modulator helpers of `LightSourceInterface`, `CameraInterface.rowmajor_to_yx`, and the like) is
+declared `public` there, is not exported, and its docstring ends "Public, not exported." A driver author may rely on
+such a helper, called qualified. The test set "Package doors" fails when a package module takes any other name from
+another package module's insides.
 
 ```@autodocs
 Modules = [MicroscopeControl]

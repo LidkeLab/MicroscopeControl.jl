@@ -16,6 +16,7 @@ costs nothing.
 module Libraries
 
 export libdcam, libmadlib, libatcore
+public isavailable
 
 """
     libdcam::String
@@ -72,7 +73,7 @@ end
 
 Whether `lib` can actually be opened on this machine. Lets a device
 constructor fail with a clear message instead of a raw dlopen error
-from inside a `@ccall`.
+from inside a `@ccall`. Public, not exported.
 """
 function isavailable(lib::AbstractString)
     isempty(lib) && return false

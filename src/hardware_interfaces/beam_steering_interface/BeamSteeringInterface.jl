@@ -33,6 +33,8 @@ import ..DAQInterface: setvoltage
 export BeamSteerer, SteeringBackend, AngleCalibration
 export setvoltage, getvoltage, setangle, getangle, zeroaxes, gridscan
 export gui
+# The status line of the shared panel, which a device with more to say (EOD) extends. Public, not exported.
+public panel_readout
 
 include("interface_types.jl")
 include("interface_functions.jl")

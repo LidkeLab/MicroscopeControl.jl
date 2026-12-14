@@ -49,6 +49,26 @@ source, not observed. Hardware checks are owed at each instrument's repin.
 
 ### Added
 
+- **The helpers one module takes from another are declared `public`, in the module that owns them (26 names).**
+  A driver author may rely on them; none is exported. Each has a docstring that says what it promises. Call them
+  qualified, as `HardwareInterfaces.LightSourceInterface.status_snapshot` or `MicroscopeControl.gui_initialize`.
+  - `LightSourceInterface`: `effective_max_current`, `STATUS_BITS`, `TIA_RANGE_BITS`, `tia_range_from_word`,
+    `status_snapshot`, `diode_loop_from_keywords`, `check_diode_config` (the diode-laser constructors' shared rules and
+    status word); `holds_output`, `holds_resources`, `zero_modulator!`, `propagate_interrupt`, `apply_level!` (the
+    modulator claim and switch-off helpers, beside the already public `open_modulator!` and `close_modulator!`);
+    `power_settings` (what the shared light panel shows).
+  - `StageInterface`: `panel_step`, `export_position`.
+  - `CameraInterface`: `rowmajor_to_yx`, `rowmajor_to_yx!`.
+  - `TrigInterface`: `setoutputvalue`, `setoutputrange`, `getoutputvalue`, `getinputvalue`.
+  - `BeamSteeringInterface`: `panel_readout`. `DAQInterface`: `UnreleasedTask`. `Triggerscope`: `volttooutput`.
+  - `Libraries`: `isavailable`. `MicroscopeControl`: `gui_initialize`.
+
+  `StageInterface._export_position` and `LightSourceInterface._power_settings` lost their leading underscore
+  (`export_position`, `power_settings`), since a public name does not start with one; the old names stay as aliases, so a driver outside the package that
+  uses them still works. A new testset, "Package doors" (`test/package_doors.jl`), fails when a package module takes a
+  name from another package module that is neither exported nor public there; the NI-line lights' helpers in
+  `NIDAQcard` are listed in it as expected crossings until the three lights become one module. It needs Julia 1.12 or
+  later and is skipped on 1.11.
 - **`DaqTrLight(; do_channel)`: a transmitted light with a separate TTL enable line.** For a lamp or lamp driver that
   is not fully dark with 0 V on its analog input, so the analog line alone cannot switch it off: `channel` holds the
   level (AO, volts) and `do_channel` the emission (DO), one digital line (`.../portN/lineK`; a port, a range or a

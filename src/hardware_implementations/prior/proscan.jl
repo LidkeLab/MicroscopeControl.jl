@@ -321,7 +321,7 @@ version, the `?` and `STAGE` texts, the `COMP`, `SMS`, `SAS` and `BLSH` values f
 values after).
 """
 function export_state(s::ProScanStage)
-    position, fresh = StageInterface._export_position(() -> StageInterface.getposition(s), s, (s.real_x, s.real_y))
+    position, fresh = StageInterface.export_position(() -> StageInterface.getposition(s), s, (s.real_x, s.real_y))
     attributes = Dict{String,Any}(
         "stage_label" => s.stagelabel,
         "units" => s.units,

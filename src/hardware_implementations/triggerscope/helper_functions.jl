@@ -22,7 +22,7 @@ Every voltage that gave a valid code before still gives the same one, including 
 past an end that rounds to the end code (`nextfloat(5.0)` on 0-5 V gives 65535).
 
 Call it with `scope.lock` held, in the same transaction as the command that sends the code: the
-range it reads must still be the board's range when the code arrives.
+range it reads must still be the board's range when the code arrives. Public, not exported.
 """
 function volttooutput(scope::Triggerscope4,  dacchannel::Int,voltage::Float64)
     range = scope.dacranges[dacchannel]

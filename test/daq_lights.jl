@@ -565,7 +565,7 @@ end
                 slider = only(filter(x -> x isa Slider, fig.content))
                 textbox = only(filter(x -> x isa Textbox, fig.content))
                 toggle = only(filter(x -> x isa Toggle, fig.content))
-                settings = LI._power_settings(light)
+                settings = LI.power_settings(light)
                 @test first(slider.range[]) == settings.lo && last(slider.range[]) == settings.hi
                 expected = isfinite(settings.requested) && settings.lo <= settings.requested <= settings.hi ? settings.requested : settings.lo
                 @test slider.value[] ≈ expected atol=0.1
@@ -785,7 +785,7 @@ end
             setpower(light, 2.0)
             @test properties.power == (unit == "V" ? 2.0 : 45.0)
             @test properties.power_unit == unit && properties.min_power == -10.0 && properties.max_power == 100.0
-            settings = LI._power_settings(light)
+            settings = LI.power_settings(light)
             @test settings.unit == "V" && settings.lo == light.min_voltage && settings.hi == light.max_voltage
             attrs = export_state(light)[1]
             @test attrs["power_requested"] == 2.0 && attrs["power_unit"] == "V"

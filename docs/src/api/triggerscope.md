@@ -29,7 +29,9 @@ Filter = t -> Main.mc_public(t)
 
 ## Triggerscope internals
 
-The channel functions the control panel calls, the serial helpers of the driver, and `reset`, a user command that
+The channel functions the control panel calls (public in `TrigInterface`, not exported: `setoutputvalue`,
+`setoutputrange`, `getoutputvalue`, `getinputvalue`), the serial helpers of the driver, `volttooutput` (public in
+`Triggerscope`, not exported), and `reset`, a user command that
 lands here because it extends `Base.reset` rather than a MicroscopeControl name.
 
 ```@autodocs

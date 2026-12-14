@@ -282,6 +282,7 @@ lab_summary("Core") do
     include("meadowlark_binding.jl")
 
     include("contract.jl")
+    include("package_doors.jl")
     include("skills.jl")
     include("gui.jl")
     include("driver_panels.jl")

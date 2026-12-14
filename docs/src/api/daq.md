@@ -59,6 +59,9 @@ Filter = t -> Main.mc_public(t)
 
 ## DAQ internals
 
+`UnreleasedTask`, the exception a `createtask` throws when it cannot release a task it allocated, is public in
+`DAQInterface`, not exported. The NI-line lights' helpers in `NIDAQcard` are internal.
+
 ```@autodocs
 Modules = [HardwareInterfaces.DAQInterface, HardwareImplementations.NIDAQcard, HardwareImplementations.ShutterTTLControl,
            HardwareImplementations.OK_XEM, HardwareImplementations.XEM_DAC]

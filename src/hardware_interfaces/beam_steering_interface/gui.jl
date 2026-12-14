@@ -74,7 +74,7 @@ end
     panel_readout(dev::BeamSteerer)
 
 The status line of the `gui` panel. A device with more to say (an `EOD`'s crystal
-volts) adds a method.
+volts) adds a method. Public, not exported.
 """
 function panel_readout(dev::BeamSteerer)
     vx, vy = getvoltage(dev)

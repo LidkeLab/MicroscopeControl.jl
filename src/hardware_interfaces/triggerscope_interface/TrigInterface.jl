@@ -17,6 +17,9 @@ export TRIG, Output, Input
 # `reset` is not exported: it extends Base.reset (see interface_functions.jl)
 # and is callable unqualified everywhere without an export.
 export gui
+# The channel functions a Triggerscope driver implements, public and not exported: call them as
+# `TrigInterface.setoutputvalue` and so on.
+public setoutputvalue, setoutputrange, getoutputvalue, getinputvalue
 
 include("interface_types.jl")
 include("interface_functions.jl")

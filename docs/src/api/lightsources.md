@@ -87,9 +87,14 @@ Filter = t -> Main.mc_public(t)
 
 ## Light source internals
 
-Helpers the interface and the drivers define but do not make public: the diode-loop checks, the modulator helpers
-other than the public lifecycle functions (`open_modulator!`, `close_modulator!` and the rest are in the interface
-section above), the Kinesis SDK bindings of the TCube driver, and the Coherent Sapphire driver's `query`, `status` and `getpower`, which are called qualified.
+Helpers the interface and the drivers define but do not export. Those that a driver takes from the interface are
+public in `LightSourceInterface` and marked "Public, not exported." in their docstrings: the diode-laser checks and
+status word (`check_diode_config`, `diode_loop_from_keywords`, `STATUS_BITS`, `status_snapshot` and the rest), the
+modulator claim and switch-off helpers (`holds_output`, `holds_resources`, `zero_modulator!`, `apply_level!`,
+`propagate_interrupt`), and `power_settings`. The lifecycle functions (`open_modulator!`, `close_modulator!` and the
+rest) are in the interface section above. The section also holds the Kinesis SDK bindings of the TCube driver, the
+Coherent Sapphire driver's `query`, `status` and `getpower`, which are called qualified, and the helpers of the NI-line
+lights, which are internal.
 
 ```@autodocs
 Modules = [HardwareInterfaces.LightSourceInterface, HardwareImplementations.SimulatedLight,
