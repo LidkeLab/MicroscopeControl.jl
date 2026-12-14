@@ -84,7 +84,34 @@ grouping `createtask` and `addchannel!` choose follows the same case-insensitive
 function single_line(channel::AbstractString)
     (occursin(',', channel) || occursin(':', channel)) && return nothing
     m = match(r"/(?:port\d+/)?line(\d+)$"i, channel)
-    return m === nothing ? nothing : parse(Int, m.captures[1])
+    return m === nothing ? nothing : tryparse(Int, m.captures[1])
+end
+
+# One short-lived task per command: make it, write `value`, clear it. A failed write throws its own error (the clear is
+# still tried, and a clear that fails too is logged); a failed clear after a good write throws, so no caller records a
+# command whose task was not released.
+function write_line(daq::DAQ, kind::String, channel::String, value::Float64)
+    task = createtask(daq, kind, channel)
+    try
+        setvoltage(daq, task, value)
+    catch
+        try
+            deletetask(daq, task)
+        catch clear_error
+            @error "write_line: clearing the $kind task on $channel failed after the write failed; the task may not have been released" exception=clear_error
+        end
+        rethrow()
+    end
+    deletetask(daq, task)
+    return nothing
+end
+
+# `channel` when it names exactly one digital line; otherwise an `ArgumentError`. A level written to a port, a range
+# or a list is a whole port word (`do_port_word`), driving lines the device does not own.
+function digital_line(channel::AbstractString, who)
+    single_line(channel) === nothing && throw(ArgumentError(
+        "$who: $(repr(channel)) must name exactly one digital line (.../portN/lineK), not a port, a range or a list"))
+    return String(channel)
 end
 
 # How digital lines are grouped, by `createtask` and `addchannel!` alike: a channel string naming lines (`/line`, in any

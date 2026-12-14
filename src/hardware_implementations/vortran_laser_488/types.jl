@@ -2,7 +2,8 @@
     VortranLaser(; daq=NIdaq(), ao_channel=nothing, do_channel=nothing, properties, ...)
 
 The AO line sets the requested level in volts; the DO line enables emission.
-Named channels skip discovery for those outputs. Unnamed channels retain the
+Named channels skip discovery for those outputs; a named `do_channel` must be exactly one digital line
+(`.../portN/lineK`), else `ArgumentError`. Unnamed channels retain the
 legacy selection: device 1, AO index 2, DO index 12. The initial AO request is
 `NaN` (unknown); `initialize` only disables DO. `shutdown` attempts both DO 0
 and AO 0, recording each successful command and reporting every failure.
@@ -32,6 +33,7 @@ function VortranLaser(;
     properties::LightSourceProperties=LightSourceProperties("V", 0.0, false, min_voltage, max_voltage),
     laser_color::String="488", daq::DAQ=NIdaq(),
     ao_channel::Union{Nothing,String}=nothing, do_channel::Union{Nothing,String}=nothing)
+    do_channel === nothing || NIDAQcard.digital_line(do_channel, "VortranLaser $unique_id: do_channel")
     channelsAO, channelsDO = NIDAQcard._light_channels(daq, unique_id, 1; ao=ao_channel, do_line=do_channel)
     ao_channel === nothing && (ao_channel = NIDAQcard._discovered_channel(channelsAO, 2))
     do_channel === nothing && (do_channel = NIDAQcard._discovered_channel(channelsDO, 12))

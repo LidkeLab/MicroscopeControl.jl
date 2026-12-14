@@ -33,7 +33,7 @@ Filter = t -> Main.mc_public(t)
 ## TTL shutter on an NI line
 
 `ShutterTTL` is a shutter switched by one digital output line of an NI card, high to open and low to close. It
-belongs to no interface; it has no readback, so what it reports is the state last commanded (`is_open_requested`).
+belongs to no interface; it has no readback, so what it reports is the state of the last completed command (`is_open_requested`).
 
 ```@autodocs
 Modules = [HardwareImplementations.ShutterTTLControl]

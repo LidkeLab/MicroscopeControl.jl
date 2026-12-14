@@ -31,7 +31,7 @@ end
 
 Open a panel with an Open and a Close button and the requested state, and
 return its `GLMakie.Screen`. Opening the panel issues no command. The state it
-shows is what was last commanded, not the shutter's position, which the driver
+shows is the state of the last completed command, not the shutter's position, which the driver
 cannot read. A refused command is shown in the panel. Needs a display (GLMakie).
 """
 function gui(sh::ShutterTTL)
