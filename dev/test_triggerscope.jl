@@ -38,7 +38,7 @@ galvo = Galvo(TriggerscopeBackend(scope; x_channel = 1, y_channel = 2,
 
 eod = EOD(TriggerscopeBackend(scope; x_channel = 3, y_channel = 4,
         range = PLUSMINUS10, owns_device = false);
-    amplifier_gain = 20.0, invert = true, max_crystal_volts = 150.0,
+    amplifier_gain = 20.0, invert = true,
     xlimits = (-7.5, 7.5), ylimits = (-7.5, 7.5), unique_id = "EOD (shared)")
 
 initialize(scope)        # you own the port now, not the devices

@@ -46,15 +46,6 @@ function BeamSteeringInterface.closebackend!(b::FailingBackend)
     return nothing
 end
 
-# A recorder on a 0.25 V grid over ±10 V, standing in for a DAC: its limits snap inward.
-struct QuantizedBackend <: SteeringBackend end
-BeamSteeringInterface.backend_limits(::QuantizedBackend) = ((-10.0, 10.0), (-10.0, 10.0))
-BeamSteeringInterface.snap_limits(::QuantizedBackend, lims::Tuple{Float64,Float64}) =
-    (ceil(lims[1] / 0.25) * 0.25, floor(lims[2] / 0.25) * 0.25)
-BeamSteeringInterface.openbackend!(::QuantizedBackend) = nothing
-BeamSteeringInterface.closebackend!(::QuantizedBackend) = nothing
-BeamSteeringInterface.write_voltages!(::QuantizedBackend, ::Float64, ::Float64) = nothing
-
 # A backend with none of the three contract methods, used to check that the interface
 # stubs throw rather than silently returning nothing (CLAUDE.md, "Interface Contract").
 struct _BareBackend <: SteeringBackend end

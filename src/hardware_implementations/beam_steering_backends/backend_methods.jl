@@ -73,17 +73,6 @@ function BeamSteeringInterface.backend_limits(backend::TriggerscopeBackend)
     return (lims, lims)
 end
 
-# The DAC sends round((v - vmin) / step) as its code. Moving each end of the limit inward
-# to a whole code makes every voltage inside the limit round to a code inside it.
-function BeamSteeringInterface.snap_limits(backend::TriggerscopeBackend, lims::Tuple{Float64,Float64})
-    vmin, _ = rangelimits(backend.range)
-    step = min_voltage_step(backend)
-    # The tolerance keeps a limit already on the grid, up to float error, where it is.
-    lo = ceil((lims[1] - vmin) / step - 1e-9)
-    hi = floor((lims[2] - vmin) / step + 1e-9)
-    return (vmin + lo * step, vmin + hi * step)
-end
-
 # No CLEAR_ALL here: it erases the board's sequence tables, which another device on a
 # shared Triggerscope may have programmed, and this backend uses no sequences.
 function BeamSteeringInterface.openbackend!(backend::TriggerscopeBackend)

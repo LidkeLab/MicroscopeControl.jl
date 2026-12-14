@@ -125,7 +125,6 @@ function MicroscopeControl.export_state(eod::EOD)
     cx, cy = getcrystalvoltage(eod)
     attributes["amplifier_gain"] = eod.amplifier_gain
     attributes["amplifier_inverting"] = eod.invert
-    eod.max_crystal_volts === nothing || (attributes["max_crystal_volts"] = eod.max_crystal_volts)
     attributes["calibration_basis"] = string(eod.calibration_basis)
     attributes["crystal_voltage_x"] = cx
     attributes["crystal_voltage_y"] = cy
