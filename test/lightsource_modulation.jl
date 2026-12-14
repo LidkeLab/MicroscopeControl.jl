@@ -19,6 +19,7 @@ const MC = MicroscopeControl
 const LSI = MC.HardwareInterfaces.LightSourceInterface
 const TCmod = MC.HardwareImplementations.TCubeLaserControl
 const FK = Main.FakeKinesis
+const TEST_WA_CALIBRATION = Main.TEST_WA_CALIBRATION   # the made-up W/A calibration runtests.jl defines
 const RecordingModulator = MC.RecordingModulator
 const LATENCIES = Float64[]   # seconds from a light_off / shutdown call to the output being disabled, in the stop-latency tests
 
@@ -151,9 +152,9 @@ function MC.shutdown(m::FakeModIn)
     return MC.setpower(m, 0.0)
 end
 
-# Closed loop: 10 V is the photodiode's full scale, tia_range x wa_calibration W: 22.42 mW per volt, 3276.7 words per volt.
+# Closed loop: 10 V is the photodiode's full scale, tia_range x wa_calibration W: 21.37 mW per volt, 3276.7 words per volt.
 # Open loop: 16 mA per volt (a 160 mA limit / 10 V), and the words of 220 mA full scale.
-const CP_PER_VOLT = 1e-3 * 224.2 * 1000 / 10
+const CP_PER_VOLT = 1e-3 * TEST_WA_CALIBRATION * 1000 / 10
 const CP_WORDS_PER_VOLT = 32767 / 10
 const CC_PER_VOLT = 16.0
 const CC_WORDS_PER_VOLT = 16.0 / 220 * 32767
@@ -169,7 +170,7 @@ words_of(kind::Symbol, p) = round(Int, p * (kind === :cp ? CP_WORDS_PER_VOLT / C
 
 props() = LightSourceProperties("mW", 0.0, false, 1.0, 70.0)
 cc(; kw...) = TCubeLaser("00000000"; mode=ConstantCurrent(), max_current=160.0, kw...)
-cp(; kw...) = TCubeLaser("00000000"; mode=ConstantPhotocurrent(), wa_calibration=224.2, tia_range=1e-3,
+cp(; kw...) = TCubeLaser("00000000"; mode=ConstantPhotocurrent(), wa_calibration=TEST_WA_CALIBRATION, tia_range=1e-3,
                          tec_stabilised=missing, properties=props(), max_current=160.0,
                          lock_check_s=0.1, ramp_step_s=0.0, kw...)
 tcube(kind::Symbol; kw...) = kind === :cp ? cp(; kw...) : cc(; kw...)
@@ -329,7 +330,7 @@ end
     end
 
     @testset "NIDAQModulator on a strict FakeDAQ" begin
-        mk(daq; kw...) = NIDAQModulator(; channel="Dev1/ao1", v_range=(0.0, 5.0), per_volt=22.42, daq, kw...)
+        mk(daq; kw...) = NIDAQModulator(; channel="Dev1/ao1", v_range=(0.0, 5.0), per_volt=21.37, daq, kw...)
         daq = FakeDAQ()
         m = mk(daq)
         @test MC.output_id(m) == "NIDAQ Dev1/ao1"
@@ -337,7 +338,7 @@ end
         @test_throws "before initialize" MC.setpower(m, 1.0)
         initialize(m)
         @test daq.log == [(:create, 1, 0.0, 5.0), (:write, 1, 0.0)]   # one task with v_range, 0 V at open
-        MC.setpower(m, 22.42)
+        MC.setpower(m, 21.37)
         MC.setpower(m, 0.0)
         @test daq.log[end-1:end] == [(:write, 1, 1.0), (:write, 1, 0.0)]
         n = length(daq.log)
@@ -359,7 +360,7 @@ end
         @test isempty(daq.tasks) && count(e -> e[1] == :create, daq.log) == count(e -> e[1] == :delete, daq.log) == 1
         # A card without the range (P6): DAQmx refuses, nothing is left behind.
         daq = FakeDAQ(card_range=(0.0, 5.0))
-        m = NIDAQModulator(; channel="Dev1/ao1", v_range=(0.0, 10.0), per_volt=22.42, daq)
+        m = NIDAQModulator(; channel="Dev1/ao1", v_range=(0.0, 10.0), per_volt=21.37, daq)
         @test_throws r"-200077" initialize(m)
         @test isempty(daq.tasks)
         # A delete that fails keeps the task for the next shutdown.
@@ -384,34 +385,34 @@ end
 
         # The production NIdaq.createtask on the vendor fake. The ranged channel is added ...
         empty!(LSI.MODULATOR_OUTPUTS); empty!(VENDOR.live)
-        mn = NIDAQModulator(; channel="Dev1/ao1", v_range=(0.0, 5.0), per_volt=22.42, daq=NIdaq())
+        mn = NIDAQModulator(; channel="Dev1/ao1", v_range=(0.0, 5.0), per_volt=21.37, daq=NIdaq())
         light = SimLight(modulator=mn)
         initialize(light)
         @test length(VENDOR.live) == 1 && VENDOR.live[1].channel == ("Dev1/ao1", 0.0, 5.0) && VENDOR.live[1].writes == [0.0]
-        light_on(light); setpower(light, 22.42)
+        light_on(light); setpower(light, 21.37)
         # Every write carries the modulator's explicit DAQmx timeout (0.5 s by default, not DAQmx's 10 s).
         @test VENDOR.live[1].writes == [0.0, 0.0, 0.0, 1.0] && all(==(0.5), VENDOR.live[1].timeouts)
         shutdown(light)
         @test_throws ArgumentError NIDAQModulator(; channel="Dev1/ao1", v_range=(0.0, 5.0), per_volt=1.0, write_timeout=0.0)
         @test_throws ArgumentError NIDAQModulator(; channel="Dev1/ao1", v_range=(0.0, 5.0), per_volt=1.0, write_timeout=NaN)
-        light = SimLight(modulator=NIDAQModulator(; channel="Dev1/ao1", v_range=(0.0, 5.0), per_volt=22.42, daq=NIdaq(), write_timeout=0.2))
+        light = SimLight(modulator=NIDAQModulator(; channel="Dev1/ao1", v_range=(0.0, 5.0), per_volt=21.37, daq=NIdaq(), write_timeout=0.2))
         t1 = nothing
         initialize(light); t1 = VENDOR.live[1]; shutdown(light)
         @test length(t1.timeouts) == 3 && all(==(0.2), t1.timeouts)   # the initial 0 V and the two of shutdown
         @test isempty(VENDOR.live) && isempty(LSI.MODULATOR_OUTPUTS)
         # ... a task allocated and then refused its channel is cleared: nothing leaks ...
         VENDOR.fail_add[] = true
-        light = SimLight(modulator=NIDAQModulator(; channel="Dev1/ao1", v_range=(0.0, 5.0), per_volt=22.42, daq=NIdaq()))
+        light = SimLight(modulator=NIDAQModulator(; channel="Dev1/ao1", v_range=(0.0, 5.0), per_volt=21.37, daq=NIdaq()))
         @test_throws "add refused" initialize(light)
         @test isempty(VENDOR.live) && isempty(LSI.MODULATOR_OUTPUTS)
         # ... and when clearing it fails too, production createtask throws UnreleasedTask: the modulator keeps the task (and
         # the light the claim) until shutdown deletes it. Removing that handling from createtask fails these.
         VENDOR.fail_clear[] = true
-        m = NIDAQModulator(; channel="Dev1/ao1", v_range=(0.0, 5.0), per_volt=22.42, daq=NIdaq())
+        m = NIDAQModulator(; channel="Dev1/ao1", v_range=(0.0, 5.0), per_volt=21.37, daq=NIdaq())
         light = SimLight(modulator=m)
         @test_throws "add refused" quiet(() -> initialize(light))
         @test length(VENDOR.live) == 1 && m.task === VENDOR.live[1] && !m.configured && LSI.MODULATOR_OUTPUTS[MC.output_id(m)] === light
-        @test_throws r"already driving" initialize(SimLight(modulator=NIDAQModulator(; channel="Dev1/ao1", v_range=(0.0, 5.0), per_volt=22.42, daq=NIdaq())))
+        @test_throws r"already driving" initialize(SimLight(modulator=NIDAQModulator(; channel="Dev1/ao1", v_range=(0.0, 5.0), per_volt=21.37, daq=NIdaq())))
         VENDOR.fail_add[] = false; VENDOR.fail_clear[] = false
         quiet(() -> shutdown(light))                             # no channel was ever added: nothing to zero, only the delete
         @test isempty(VENDOR.live) && m.task === nothing && isempty(LSI.MODULATOR_OUTPUTS)
@@ -438,20 +439,20 @@ end
         @test isempty(daq.tasks) && m.task === nothing && isempty(LSI.MODULATOR_OUTPUTS)
         # ... and a modulator that holds nothing releases the claim of a failed initialize, as before.
         empty!(LSI.MODULATOR_OUTPUTS)
-        daq = FakeDAQ(card_range=(0.0, 5.0)); m = NIDAQModulator(; channel="Dev1/ao1", v_range=(0.0, 10.0), per_volt=22.42, daq)
+        daq = FakeDAQ(card_range=(0.0, 5.0)); m = NIDAQModulator(; channel="Dev1/ao1", v_range=(0.0, 10.0), per_volt=21.37, daq)
         @test_throws r"-200077" initialize(SimLight(modulator=m))
         @test isempty(LSI.MODULATOR_OUTPUTS) && isempty(daq.tasks)
 
         # A bipolar output still refuses a negative level, before any write.
         daq = FakeDAQ(card_range=(-5.0, 5.0))
-        mb = NIDAQModulator(; channel="Dev1/ao1", v_range=(-5.0, 5.0), per_volt=22.42, daq)
+        mb = NIDAQModulator(; channel="Dev1/ao1", v_range=(-5.0, 5.0), per_volt=21.37, daq)
         initialize(mb)
         n = length(daq.log)
-        for p in (-1.0, -22.42, -Inf, NaN)
+        for p in (-1.0, -21.37, -Inf, NaN)
             @test_throws ArgumentError MC.setpower(mb, p)
         end
         @test length(daq.log) == n
-        MC.setpower(mb, 22.42); @test daq.log[end] == (:write, 1, 1.0)
+        MC.setpower(mb, 21.37); @test daq.log[end] == (:write, 1, 1.0)
         shutdown(mb)
 
         # Construction.
@@ -469,12 +470,12 @@ end
         daq = FakeDAQ(); light = SimLight(modulator=mk(daq))
         initialize(light)
         @test length(daq.tasks) == 1
-        light_on(light); setpower(light, 22.42)
+        light_on(light); setpower(light, 21.37)
         @test daq.log[end] == (:write, 1, 1.0)
         shutdown(light)
         @test isempty(daq.tasks) && daq.log[end] == (:delete, 1)
         a, _, c = MC.export_state(m)
-        @test a["output_id"] == "NIDAQ Dev1/ao1" && a["per_volt"] == 22.42 && haskey(c, "daq")
+        @test a["output_id"] == "NIDAQ Dev1/ao1" && a["per_volt"] == 21.37 && haskey(c, "daq")
     end
 
     @testset "createtask keywords" begin
@@ -597,7 +598,7 @@ end
             empty!(LSI.MODULATOR_OUTPUTS)
             rec = RecordingModulator(id="sd-$mode")
             sim = mode === :cc ? SimDiodeLaser(; mode=ConstantCurrent(), modulator=rec) :
-                  SimDiodeLaser(; mode=ConstantPhotocurrent(), max_current=160.0, wa_calibration=224.2, tia_range=1e-3,
+                  SimDiodeLaser(; mode=ConstantPhotocurrent(), max_current=160.0, wa_calibration=TEST_WA_CALIBRATION, tia_range=1e-3,
                                 tec_stabilised=missing, properties=props(), modulator=rec)
             initialize(sim)
             @test rec.opened == 1 && rec.writes == [0.0] && !sim.properties.is_on
@@ -753,7 +754,7 @@ end
             # (b) a per_volt the manual's 3.2x too high.
             l = ready(kind; modulator=modin(kind; scale=3.2)); quiet(() -> setlvl!(l, kind, lv))
             refused(l)
-            #     ... and one too low (cp: 2.85 V is within reach; cc: 8 V is not, and light_on refuses all the same).
+            #     ... and one too low (cp: 3.0 V is within reach; cc: 8 V is not, and light_on refuses all the same).
             if kind === :cp
                 l = ready(kind; modulator=modin(kind; scale=1 / 3.2)); quiet(() -> setlvl!(l, kind, lv))
                 refused(l)
@@ -1163,7 +1164,7 @@ end
         for (name, mk) in (
             "SimLight" => () -> (l = SimLight(modulator=RecordingModulator(id="v1")); (l, x -> setpower(x, 2.0), 2.0)),
             "SimDiodeLaser current" => () -> (l = SimDiodeLaser(modulator=RecordingModulator(id="v2")); (l, x -> setcurrent!(x, 20.0), 20.0)),
-            "SimDiodeLaser power" => () -> (l = SimDiodeLaser(; mode=ConstantPhotocurrent(), max_current=160.0, wa_calibration=224.2,
+            "SimDiodeLaser power" => () -> (l = SimDiodeLaser(; mode=ConstantPhotocurrent(), max_current=160.0, wa_calibration=TEST_WA_CALIBRATION,
                 tia_range=1e-3, tec_stabilised=missing, properties=props(), modulator=RecordingModulator(id="v3"));
                 (l, x -> setoutputpower!(x, 20.0), 20.0)),
         )

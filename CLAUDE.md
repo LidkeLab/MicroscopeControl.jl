@@ -49,7 +49,7 @@ What CI actually runs, deliberately thin (`.github/workflows/CI.yml`):
 Batch fixups into one push rather than pushing each review round separately;
 every push to an open pull request starts a fresh run.
 
-Tests use simulated devices only (`SimCamera`, `SimStage3d`/`SimStage2d`/`SimStage1d`, `SimLight`, `SimDiodeLaser`) plus a fake Kinesis SDK (`test/tcube_fake_sdk.jl`) that the real `TCubeLaser` driver runs against, and a recording NI-DAQmx stand-in (`test/nidaqmx_fake.jl`) that `MicroscopeControl.NIDAQmx` and the `NIdaq` driver run against - no hardware required. GLMakie needs a display: run under `xvfb-run -a` on a headless Linux box (CI does this). Test sets: "Simulated Camera", "Simulated Stage", "Simulated Light Source", "Export State".
+Tests use simulated devices only (`SimCamera`, `SimStage3d`/`SimStage2d`/`SimStage1d`, `SimLight`, `SimDiodeLaser`) plus a fake Kinesis SDK (`test/tcube_fake_sdk.jl`) that the real `TCubeLaser` driver runs against, and a recording NI-DAQmx stand-in (`test/nidaqmx_fake.jl`) that `MicroscopeControl.NIDAQmx` and the `NIdaq` driver run against - no hardware required. A new driver's tests go in their own file under `test/` (for example `test/tcube_laser.jl`, `test/coherent_sapphire.jl`), included from `test/runtests.jl` with one `include` line; a few older sets are still inline there. GLMakie needs a display: run under `xvfb-run -a` on a headless Linux box (CI does this).
 
 ## Architecture
 
