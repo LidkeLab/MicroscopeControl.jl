@@ -1,6 +1,5 @@
 function initialize(stage::MCLStage)
     @info "Initializing stage"
-    stage.id == 0 || return stage.id    # a live handle is kept, not asked for again
     handle = inithandle(stage)
 
     if handle > 0
