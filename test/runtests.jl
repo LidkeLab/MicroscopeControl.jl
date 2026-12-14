@@ -180,18 +180,18 @@ lab_summary("Core") do
     # answers: see CHANGELOG 0.2.3 and 0.2.5, hardware verification NOT DONE.
     @testset "TCube Laser (no hardware)" begin
         TCube = MicroscopeControl.HardwareImplementations.TCubeLaserControl
-        # Open-loop and closed-loop lasers as the rigs would build them. The
-        # closed-loop numbers are the 642 nm rig's measured calibration.
+        # Open-loop and closed-loop lasers as an instrument would build them. The
+        # closed-loop calibration is made up, of the order of a real one.
         cc(; kw...) = TCubeLaser("00000000"; mode=ConstantCurrent(), kw...)
         cp_props() = LightSourceProperties("mW", 0.0, false, 1.0, 70.0)
-        cp(; kw...) = TCubeLaser("00000000"; mode=ConstantPhotocurrent(), wa_calibration=224.2,
+        cp(; kw...) = TCubeLaser("00000000"; mode=ConstantPhotocurrent(), wa_calibration=200.0,
                                  tia_range=1e-3, tec_stabilised=missing, properties=cp_props(), max_current=160.0,
                                  lock_check_s=0.1, ramp_step_s=0.0, kw...) # the shortest allowed (LOCK_CHECK_MIN_S)
 
         @testset "Constructor defaults" begin
             # Closed loop has no default clamp: it is the only real protection.
             cperr = try
-                TCubeLaser("00000000"; mode=ConstantPhotocurrent(), wa_calibration=224.2,
+                TCubeLaser("00000000"; mode=ConstantPhotocurrent(), wa_calibration=200.0,
                            tia_range=1e-3, tec_stabilised=missing, properties=cp_props())
                 nothing
             catch e
@@ -264,7 +264,7 @@ lab_summary("Core") do
             @test laser isa TCubeLaser{ConstantPhotocurrent}
             @test regulation_mode(laser) === ConstantPhotocurrent()
             @test laser.pd isa PhotodiodeLoop
-            @test laser.pd.wa_calibration == 224.2
+            @test laser.pd.wa_calibration == 200.0
             @test laser.pd.tia_range == 1e-3
             @test laser.pd.tec_stabilised === missing
             # Nothing has been programmed or commanded yet.
@@ -281,15 +281,15 @@ lab_summary("Core") do
                 e.msg
             end
             # Every calibration keyword is required, and the message names the absent ones.
-            m = msg(() -> TCubeLaser("00000000"; mode=ConstantPhotocurrent(), wa_calibration=224.2))
+            m = msg(() -> TCubeLaser("00000000"; mode=ConstantPhotocurrent(), wa_calibration=200.0))
             @test occursin("tia_range", m) && occursin("tec_stabilised", m) && occursin("properties", m)
             @test !occursin("wa_calibration,", m)
             # A photodiode calibration on an open-loop laser is a contradiction.
-            @test occursin("ConstantPhotocurrent", msg(() -> cc(; wa_calibration=224.2)))
+            @test occursin("ConstantPhotocurrent", msg(() -> cc(; wa_calibration=200.0)))
             # Only the TLD001's four amplifier ranges exist.
             @test occursin("DIP", msg(() -> cp(; tia_range=2e-3)))
             # A power range the amplifier cannot reach is refused up front:
-            # 224.2 W/A x 1 mA is 224.2 mW of full scale, so 300 mW is not reachable.
+            # 200 W/A x 1 mA is 200 mW of full scale, so 300 mW is not reachable.
             @test occursin("full scale", msg(() -> cp(; properties=LightSourceProperties("mW", 0.0, false, 1.0, 300.0))))
             @test occursin("min_power", msg(() -> cp(; properties=LightSourceProperties("mW", 0.0, false, 5.0, 5.0))))
             # The potentiometer's floor is the controller's readback, which
@@ -333,7 +333,7 @@ lab_summary("Core") do
 
         @testset "Caller ceiling survives the controller's limit" begin
             # The 1b-bis regression: `initialize` used to assign the
-            # controller's limit straight over `max_current`, so a rig that
+            # controller's limit straight over `max_current`, so a caller that
             # asked for 80 mA on a weak diode silently got the controller's
             # 160-220 mA. `record_controller_limit!` is the field-writing half
             # of `initialize` with the SDK read removed.
@@ -404,7 +404,7 @@ lab_summary("Core") do
             # `initialize`, so this runs the real `initialize` against the fake
             # Kinesis SDK. Restoring the old `light.max_current = ...`
             # assignment must fail this testset.
-            # The controller reports a 160 mA limit and the pot follows the rig's
+            # The controller reports a 160 mA limit and the pot follows the controller's
             # scale, so initialize lowers it under the 80 mA ceiling.
             FakeKinesis.reset!()
             FakeKinesis.limit_follows_pot[] = true
@@ -456,7 +456,7 @@ lab_summary("Core") do
             @test laser.drive_current == 30.0
             FakeKinesis.setpoint_readback[] = nothing
             # ... but one code of difference is the controller's own rounding
-            # (the rig read back 10424 for 10425) and is accepted.
+            # (a read-back one code below the code sent) and is accepted.
             FakeKinesis.setpoint_readback[] = TCube.setpoint_code(laser, 25.0) - UInt16(1)
             setcurrent!(laser, 25.0)
             @test laser.drive_current == 25.0
@@ -568,7 +568,7 @@ lab_summary("Core") do
 
         @testset "closed-loop initialize: the protected sequence (fake SDK)" begin
             FakeKinesis.reset!()
-            FakeKinesis.limit_follows_pot[] = true      # the rig controller's pot scale
+            FakeKinesis.limit_follows_pot[] = true      # the controller's pot scale
             FakeKinesis.setpoint_held[] = UInt16(11915) # an open-loop 80 mA left on the controller
             FakeKinesis.setbits!(FakeKinesis.ENABLED)   # ... and its output left on
             laser = cp(; max_current=160.0)
@@ -611,11 +611,11 @@ lab_summary("Core") do
             @test laser.pd.max_current_clamp <= 160.0
             @test laser.controller_max_current == reported
             @test FakeKinesis.bits[] & FakeKinesis.CLOSED != 0
-            @test FakeKinesis.wa[] == Float32(224.2)
+            @test FakeKinesis.wa[] == Float32(200.0)
             @test laser.max_current == 160.0
         end
 
-        @testset "the clamp search, against the rig controller's pot scale (fake SDK)" begin
+        @testset "the clamp search, against the controller's pot scale (fake SDK)" begin
             # Highest position whose REPORTED limit is <= max_current, from any
             # starting position, never trusting the header's position scale.
             best(ceiling) = maximum(p for p in 20:255 if FakeKinesis.limit_mA_for(p) <= ceiling)
@@ -734,7 +734,7 @@ lab_summary("Core") do
         @testset "the ramp starts from what the driver knows; lock detection (fake SDK)" begin
             ready(; kw...) = (FakeKinesis.reset!(); FakeKinesis.limit_follows_pot[] = true;
                               l = cp(; kw...); initialize(l); l)
-            code_for(l, mW) = Int(TCube.photocurrent_code(l, mW / 1000 / 224.2))
+            code_for(l, mW) = Int(TCube.photocurrent_code(l, mW / 1000 / 200.0))
             enabled() = FakeKinesis.bits[] & FakeKinesis.ENABLED != 0
             # (a) Measured 2x the request, output on: refused, and the output is turned off.
             laser = ready()
@@ -762,7 +762,7 @@ lab_summary("Core") do
             laser = ready(; ramp_step_mW=3.0)
             setoutputpower!(laser, 10.0); light_on(laser)
             prev = code_for(laser, 10.0)
-            step = round(Int, 3.0 / 1000 / 224.2 / 1e-3 * 32767)
+            step = round(Int, 3.0 / 1000 / 200.0 / 1e-3 * 32767)
             empty!(FakeKinesis.setpoints)
             setoutputpower!(laser, 50.0)
             @test prev < Int(first(FakeKinesis.setpoints)) <= prev + step
@@ -829,7 +829,7 @@ lab_summary("Core") do
             LSI = MicroscopeControl.HardwareInterfaces.LightSourceInterface
             ready_cp(; kw...) = (FK.reset!(); FK.limit_follows_pot[] = true; l = cp(; kw...); initialize(l); l)
             enabled() = FK.bits[] & FK.ENABLED != 0
-            code50(l) = Int(TCube.photocurrent_code(l, 50.0 / 1000 / 224.2))
+            code50(l) = Int(TCube.photocurrent_code(l, 50.0 / 1000 / 200.0))
             # N5: a photodiode scale drop between two `light_on`s trips `check_lock`.
             l = ready_cp(); setoutputpower!(l, 50.0); light_on(l)
             FK.pd_scale[] = 0.2
@@ -866,9 +866,9 @@ lab_summary("Core") do
             @test_logs (:warn, r"no calibration reference") (:warn, r"before any setpoint") match_mode = :any light_on(l)
             @test "LD_RequestReadings" ∉ FK.calls[findfirst(==("LD_EnableOutput"), FK.calls):end]
             # N11: the floor.
-            @test_throws ArgumentError PhotodiodeLoop(; wa_calibration=224.2, tia_range=1e-3, tec_stabilised=missing, lock_check_s=0.0)
-            @test_throws ArgumentError PhotodiodeLoop(; wa_calibration=224.2, tia_range=1e-3, tec_stabilised=missing, lock_check_s=0.099)
-            @test PhotodiodeLoop(; wa_calibration=224.2, tia_range=1e-3, tec_stabilised=missing, lock_check_s=0.1).lock_check_s == 0.1
+            @test_throws ArgumentError PhotodiodeLoop(; wa_calibration=200.0, tia_range=1e-3, tec_stabilised=missing, lock_check_s=0.0)
+            @test_throws ArgumentError PhotodiodeLoop(; wa_calibration=200.0, tia_range=1e-3, tec_stabilised=missing, lock_check_s=0.099)
+            @test PhotodiodeLoop(; wa_calibration=200.0, tia_range=1e-3, tec_stabilised=missing, lock_check_s=0.1).lock_check_s == 0.1
             @test_throws ArgumentError cp(; lock_check_s=0.0)
             FK.reset!()
         end
@@ -886,7 +886,7 @@ lab_summary("Core") do
             guard = ["LD_RequestStatusBits", "LD_RequestStatusBits", "LD_GetStatusBits",
                      "LD_RequestLaserDiodeMaxCurrentLimit", "LD_RequestLaserDiodeMaxCurrentLimit", "LD_GetLaserDiodeMaxCurrentLimit"]
             lock_tail = ["LD_RequestReadings", "LD_RequestReadings", "LD_GetPhotoCurrentReading", "LD_RequestStatusBits", "LD_RequestStatusBits", "LD_GetStatusBits"]
-            loopkw = (; wa_calibration=224.2, tia_range=1e-3, tec_stabilised=missing)
+            loopkw = (; wa_calibration=200.0, tia_range=1e-3, tec_stabilised=missing)
             # N12: construction.
             @test_throws ArgumentError cp(; ref_current_mA=90.0)
             @test_throws ArgumentError cp(; ref_photocurrent_A=ref90A)
@@ -901,7 +901,7 @@ lab_summary("Core") do
             @test_throws r"max_power" cpr(; ref_photocurrent_A=0.5e-3)   # about 112 mW > 70
             @test cpr().pd.ref_ratio == 1.5 && !cpr().pd.scale_checked
             @test isnan(cp().pd.ref_current_mA)
-            @test SimDiodeLaser(; mode=ConstantPhotocurrent(), max_current=160.0, wa_calibration=224.2, tia_range=1e-3, tec_stabilised=missing,
+            @test SimDiodeLaser(; mode=ConstantPhotocurrent(), max_current=160.0, wa_calibration=200.0, tia_range=1e-3, tec_stabilised=missing,
                                 properties=LightSourceProperties("mW", 0.0, false, 1.0, 70.0),
                                 ref_current_mA=90.0, ref_photocurrent_A=ref90A).pd.ref_photocurrent_A == ref90A
             # N13: a matching reference: the exact sequence, then closed-loop emission.
@@ -911,7 +911,7 @@ lab_summary("Core") do
                                "LD_RequestReadings", "LD_RequestReadings", "LD_GetPhotoCurrentReading", "LD_SetLaserSetPoint", "LD_DisableOutput",
                                "LD_SetClosedLoopMode", "LD_RequestStatusBits", "LD_RequestStatusBits", "LD_GetStatusBits",
                                "LD_EnableOutput", "LD_SetLaserSetPoint", "LD_GetLaserSetPoint", lock_tail...]
-            @test FK.setpoints == UInt16[0, TCube.setpoint_code(l, 90.0), 0, TCube.photocurrent_code(l, 10.0 / 1000 / 224.2)]
+            @test FK.setpoints == UInt16[0, TCube.setpoint_code(l, 90.0), 0, TCube.photocurrent_code(l, 10.0 / 1000 / 200.0)]
             @test length(FK.enable_log) == 2 && last(FK.enable_log) == 0
             @test enabled() && FK.bits[] & FK.CLOSED != 0 && l.properties.is_on && l.pd.scale_checked
             # N14: once per initialize.
@@ -1105,18 +1105,18 @@ lab_summary("Core") do
             @test isempty(FakeKinesis.setpoints)
             @test isnan(laser.pd.output_power_requested)
 
-            # 50 mW -> 50/1000/224.2 A of photocurrent -> a word of 1 mA full scale.
+            # 50 mW -> 50/1000/200.0 A of photocurrent -> a word of 1 mA full scale.
             # With the output off it is recorded only; light_on sends it after enabling.
             empty!(FakeKinesis.calls)
             setoutputpower!(laser, 50.0)
-            i_pd = 50.0 / 1000 / 224.2
+            i_pd = 50.0 / 1000 / 200.0
             # ... after the two fresh reads `require_clamp` makes before emitting.
             @test FakeKinesis.calls == [guard...]
             @test isempty(FakeKinesis.setpoints)
             @test laser.pd.output_power_requested == 50.0
             empty!(FakeKinesis.calls)
             light_on(laser)
-            # The ramp is off by default (jumps were reliable on the rig when last
+            # The ramp is off by default (jumps were reliable on hardware when last
             # tested): enable, read the held setpoint, one write, confirmed.
             @test isinf(laser.pd.ramp_step_mW)
             @test FakeKinesis.calls == [guard..., "LD_EnableOutput", "LD_SetLaserSetPoint", "LD_GetLaserSetPoint",
@@ -1124,7 +1124,7 @@ lab_summary("Core") do
             code = FakeKinesis.setpoints[end]
             @test code == UInt16(floor(i_pd / 1e-3 * 32767))
             @test FakeKinesis.setpoint_held[] == code
-            # With the ramp enabled (the safeguard verified on the rig), the same
+            # With the ramp enabled (the safeguard verified on hardware), the same
             # 0 -> 50 mW is walked in ~3 mW steps: ~16 intermediate sends, then
             # the final one, confirmed. It starts from 0, not from a read-back.
             light_off(laser)
@@ -1138,7 +1138,7 @@ lab_summary("Core") do
                 @test FakeKinesis.calls[end-t] == "LD_GetLaserSetPoint"
                 @test all(==("LD_SetLaserSetPoint"), FakeKinesis.calls[g+2:end-t-1])
                 @test FakeKinesis.setpoints[end] == code
-                step = round(Int, 3.0 / 1000 / 224.2 / 1e-3 * 32767)
+                step = round(Int, 3.0 / 1000 / 200.0 / 1e-3 * 32767)
                 @test 15 <= length(FakeKinesis.setpoints) <= 18
                 @test issorted(FakeKinesis.setpoints)
                 @test all(d -> 0 < d <= step, diff(Int.(FakeKinesis.setpoints)))
@@ -1156,7 +1156,7 @@ lab_summary("Core") do
             setoutputpower!(laser, 10.0)
             @test length(FakeKinesis.setpoints) == 1
             setoutputpower!(laser, 50.0)
-            # 0x8000 is the rig controller's over-range reading: refuse, and report it.
+            # 0x8000 is the controller's over-range reading: refuse, and report it.
             FakeKinesis.photocurrent_raw[] = -32768
             @test_throws "OVER" setoutputpower!(laser, 20.0)
             @test measured_photocurrent(laser) == Inf
@@ -1171,8 +1171,8 @@ lab_summary("Core") do
 
             # The helper's guarantee holds across the range.
             for p in range(1.0, 70.0; length=200)
-                c = TCube.photocurrent_code(laser, p / 1000 / 224.2)
-                @test TCube.photocurrent_from_code(laser, c, 1e-3) <= p / 1000 / 224.2
+                c = TCube.photocurrent_code(laser, p / 1000 / 200.0)
+                @test TCube.photocurrent_from_code(laser, c, 1e-3) <= p / 1000 / 200.0
             end
             @test_throws "DIP" TCube.photocurrent_code(laser, 2e-3)
 
@@ -1186,7 +1186,7 @@ lab_summary("Core") do
             @test laser.pd.output_power_requested == 20.0
             light_on(laser)
             # UNDER range (small signal for the range) warns but is not a refusal:
-            # the rig regulated correctly with it set at 1 mW.
+            # a controller regulated correctly with it set at 1 mW.
             @test_logs (:warn,) match_mode = :any setoutputpower!(laser, 30.0)
             @test laser.pd.output_power_requested == 30.0
             FakeKinesis.setbits!(FakeKinesis.TIA_UNDER; on=false)
@@ -1203,7 +1203,7 @@ lab_summary("Core") do
         end
 
         @testset "light_on / light_off around the setpoint (fake SDK)" begin
-            # The rig's TLD001 ignores setpoints while its output is off. So
+            # The TLD001 ignores setpoints while its output is off. So
             # light_on must send the recorded request right AFTER enabling, and
             # light_off must zero the setpoint BEFORE disabling.
             FakeKinesis.reset!()
@@ -1441,9 +1441,9 @@ lab_summary("Core") do
             # Power mode: scaled over the stated range, and converted at the output.
             FakeKinesis.reset!()
             pl = cp()
-            FakeKinesis.photocurrent_raw[] = 7307
-            @test measured_photocurrent(pl) == 7307 / 32767 * 1e-3
-            @test indicated_output_power(pl) ≈ 7307 / 32767 * 1e-3 * 224.2 * 1000
+            FakeKinesis.photocurrent_raw[] = 8192
+            @test measured_photocurrent(pl) == 8192 / 32767 * 1e-3
+            @test indicated_output_power(pl) ≈ 8192 / 32767 * 1e-3 * 200.0 * 1000
             @test indicated_output_power(pl) ≈ 50.0 rtol = 1e-3
             @test loop_status(pl).photocurrent_A == measured_photocurrent(pl)
             # Every readback is a cache read: no request, no command.
@@ -1651,7 +1651,7 @@ lab_summary("Core") do
             @test a["setpoint_unit"] == "mW"
             @test a["power_reference"] == "laser output"
             @test a["min_output_power_mW"] == 1.0 && a["max_output_power_mW"] == 70.0
-            @test a["wa_calibration_W_per_A"] == 224.2
+            @test a["wa_calibration_W_per_A"] == 200.0
             @test a["tia_range_A"] == 1e-3
             @test a["tec_stabilised"] == "unknown" # `missing` is not HDF5-safe
             @test a["max_current_clamp_mA"] == pl.pd.max_current_clamp
@@ -1678,14 +1678,14 @@ lab_summary("Core") do
     @testset "Simulated Diode Laser" begin
         SimDL = MicroscopeControl.HardwareImplementations.SimulatedDiodeLaser
         sim_cc(; kw...) = SimDiodeLaser(; mode=ConstantCurrent(), kw...)
-        sim_cp(; kw...) = SimDiodeLaser(; mode=ConstantPhotocurrent(), max_current=160.0, wa_calibration=224.2, tia_range=1e-3,
+        sim_cp(; kw...) = SimDiodeLaser(; mode=ConstantPhotocurrent(), max_current=160.0, wa_calibration=200.0, tia_range=1e-3,
                                         tec_stabilised=missing,
                                         properties=LightSourceProperties("mW", 0.0, false, 1.0, 70.0), kw...)
 
         @test sim_cc() isa DiodeLaser
         @test SimDiodeLaser() isa SimDiodeLaser{ConstantCurrent}   # the default, as on TCubeLaser
         @test_throws ArgumentError SimDiodeLaser(; mode=ConstantPhotocurrent())
-        @test_throws "max_current" SimDiodeLaser(; mode=ConstantPhotocurrent(), wa_calibration=224.2, tia_range=1e-3,
+        @test_throws "max_current" SimDiodeLaser(; mode=ConstantPhotocurrent(), wa_calibration=200.0, tia_range=1e-3,
             tec_stabilised=missing, properties=LightSourceProperties("mW", 0.0, false, 1.0, 70.0))
 
         @testset "1. the loop converges on the requested power" begin
@@ -1815,7 +1815,7 @@ lab_summary("Core") do
         end
 
         @testset "export_state matches the hardware driver's attribute names" begin
-            hw = Set(keys(export_state(TCubeLaser("00000000"; mode=ConstantPhotocurrent(), wa_calibration=224.2,
+            hw = Set(keys(export_state(TCubeLaser("00000000"; mode=ConstantPhotocurrent(), wa_calibration=200.0,
                 tia_range=1e-3, tec_stabilised=missing, properties=LightSourceProperties("mW", 0.0, false, 1.0, 70.0), max_current=160.0))[1]))
             simk = Set(keys(export_state(sim_cp())[1]))
             @test issubset(simk, hw)

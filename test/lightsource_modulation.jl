@@ -153,7 +153,7 @@ end
 
 # Closed loop: 10 V is the photodiode's full scale, tia_range x wa_calibration W: 22.42 mW per volt, 3276.7 words per volt.
 # Open loop: 16 mA per volt (a 160 mA limit / 10 V), and the words of 220 mA full scale.
-const CP_PER_VOLT = 1e-3 * 224.2 * 1000 / 10
+const CP_PER_VOLT = 1e-3 * 200.0 * 1000 / 10
 const CP_WORDS_PER_VOLT = 32767 / 10
 const CC_PER_VOLT = 16.0
 const CC_WORDS_PER_VOLT = 16.0 / 220 * 32767
@@ -169,7 +169,7 @@ words_of(kind::Symbol, p) = round(Int, p * (kind === :cp ? CP_WORDS_PER_VOLT / C
 
 props() = LightSourceProperties("mW", 0.0, false, 1.0, 70.0)
 cc(; kw...) = TCubeLaser("00000000"; mode=ConstantCurrent(), max_current=160.0, kw...)
-cp(; kw...) = TCubeLaser("00000000"; mode=ConstantPhotocurrent(), wa_calibration=224.2, tia_range=1e-3,
+cp(; kw...) = TCubeLaser("00000000"; mode=ConstantPhotocurrent(), wa_calibration=200.0, tia_range=1e-3,
                          tec_stabilised=missing, properties=props(), max_current=160.0,
                          lock_check_s=0.1, ramp_step_s=0.0, kw...)
 tcube(kind::Symbol; kw...) = kind === :cp ? cp(; kw...) : cc(; kw...)
@@ -597,7 +597,7 @@ end
             empty!(LSI.MODULATOR_OUTPUTS)
             rec = RecordingModulator(id="sd-$mode")
             sim = mode === :cc ? SimDiodeLaser(; mode=ConstantCurrent(), modulator=rec) :
-                  SimDiodeLaser(; mode=ConstantPhotocurrent(), max_current=160.0, wa_calibration=224.2, tia_range=1e-3,
+                  SimDiodeLaser(; mode=ConstantPhotocurrent(), max_current=160.0, wa_calibration=200.0, tia_range=1e-3,
                                 tec_stabilised=missing, properties=props(), modulator=rec)
             initialize(sim)
             @test rec.opened == 1 && rec.writes == [0.0] && !sim.properties.is_on
@@ -1163,7 +1163,7 @@ end
         for (name, mk) in (
             "SimLight" => () -> (l = SimLight(modulator=RecordingModulator(id="v1")); (l, x -> setpower(x, 2.0), 2.0)),
             "SimDiodeLaser current" => () -> (l = SimDiodeLaser(modulator=RecordingModulator(id="v2")); (l, x -> setcurrent!(x, 20.0), 20.0)),
-            "SimDiodeLaser power" => () -> (l = SimDiodeLaser(; mode=ConstantPhotocurrent(), max_current=160.0, wa_calibration=224.2,
+            "SimDiodeLaser power" => () -> (l = SimDiodeLaser(; mode=ConstantPhotocurrent(), max_current=160.0, wa_calibration=200.0,
                 tia_range=1e-3, tec_stabilised=missing, properties=props(), modulator=RecordingModulator(id="v3"));
                 (l, x -> setoutputpower!(x, 20.0), 20.0)),
         )
