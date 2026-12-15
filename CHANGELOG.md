@@ -372,11 +372,24 @@ source, not observed. Hardware checks are owed at each instrument's repin.
   and its return to the voltages it started from, before moving. An `EOD` has no crystal ceiling of its own; a caller
   who wants one passes explicit DAQ-volt limits. A
   new device reports `NaN` voltages until its first successful write; a write or park that fails partway leaves them
-  `NaN` too, and a failed park throws from `shutdown` after the hardware is released. One lock covers both axis writes
+  `NaN` too. `initialize` and `shutdown` mark them `NaN` before the backend acts and record 0 V only once it
+  returns. A release is one chain of steps that are all attempted: both axes are parked on their own, each NI task
+  is stopped and then cleared, and the Triggerscope is shut down, whichever of them failed. Every failure reaches the
+  caller: the last is thrown and the earlier ones are on `current_exceptions()`, printed as "caused by". An NI
+  failure is NI's own `DAQmxError`, not wrapped, except a task creation whose cleanup also failed, which arrives as
+  `NIDAQmx.TaskNotCleared`. A device whose `shutdown` threw is closed, and a second `shutdown` does nothing: a task
+  NI refused to clear gets one more try, without a stop, from its finalizer when it is garbage collected, and
+  nothing is reported if NI refuses again (`GC.gc()` forces that try before a re-initialize). The pair stays `NaN`
+  until the next successful `setvoltage`, `initialize` or `shutdown`. An NI backend takes a lock over its open and
+  its close, so two devices handed one backend cannot both open it, and a failed open releases only its own tasks;
+  a Triggerscope backend that does not own its board can be opened by two devices. A Triggerscope backend parks
+  each axis on its own, and releases its serial port when the open fails at any point after the port is claimed.
+  `getangle` and `export_state` read the voltages, and `getangle` the calibration, under the device lock, as
+  `getvoltage` does. One lock covers both axis writes
   and the update of the recorded voltages, and a panel slider sends the commanded value for the other axis. The
   Triggerscope backend checks the board's reply to every `RANGE` and `DAC` command (`!` and the command echoed, per the
-  interface specification) and throws on anything else. The NI backend attempts both task clears at `shutdown`, throws
-  if either failed and keeps the task it could not clear, so a second `shutdown` releases it. `export_state` of a
+  interface specification) and throws on anything else. The NI backend refuses to open a second device on the
+  tasks it holds, and releases the tasks it created when an open fails. `export_state` of a
   steerer saves with `save_h5`. The Triggerscope backend sends no `CLEAR_ALL`, so a shared board keeps other devices'
   sequences. Public, not exported (`MicroscopeControl.<name>`): the calibration arithmetic, `checklimits`,
   `resolve_limits`, `gridpoints`, the backend contract (`write_voltages!`, `openbackend!`, `closebackend!`,

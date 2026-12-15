@@ -1,5 +1,5 @@
 # The backend contract: what a SteeringBackend implements. The three required methods
-# throw here; the two optional ones have a default. The BeamSteerer behaviour every device
+# throw here; the one optional method, `backend_limits`, has a default. The BeamSteerer behaviour every device
 # inherits is in shared_methods.jl.
 
 """
@@ -15,8 +15,10 @@ end
 """
     openbackend!(backend::SteeringBackend)
 
-Claim the hardware and park both axes at 0 V. Called by `initialize`. Refuses a backend
-that is already open, and releases whatever it claimed when it fails partway.
+Claim the hardware and park both axes at 0 V. Called by `initialize`. The NI backend refuses a
+backend that is already open (a Triggerscope backend that does not own its board can be opened
+by two devices). It releases whatever it claimed when it fails partway. A failure of
+that release is thrown after the failure of the open, which stays on `current_exceptions()`.
 """
 function openbackend!(backend::SteeringBackend)
     error("openbackend! not implemented for $(typeof(backend))")
@@ -25,25 +27,14 @@ end
 """
     closebackend!(backend::SteeringBackend)
 
-Park both axes at 0 V and release the hardware. Called by `shutdown`. The hardware is
-released even when the park fails, and the park failure is then thrown, since the outputs
-may still hold their last voltage. A release that fails is thrown too, and the backend
-keeps what it could not release (see
-[`backend_claimed`](@ref MicroscopeControl.backend_claimed)) so a second call retries.
+Park both axes at 0 V and release the hardware. Called by `shutdown`. Every step is attempted
+even when an earlier one throws: the hardware is released whether or not the park worked. Each
+failure reaches the caller, the last as the thrown error and the earlier ones on
+`current_exceptions()`. A backend holds nothing once this returns or throws.
 """
 function closebackend!(backend::SteeringBackend)
     error("closebackend! not implemented for $(typeof(backend))")
 end
-
-"""
-    backend_claimed(backend::SteeringBackend)
-
-Whether the backend still holds hardware it claimed, after `openbackend!` or `closebackend!`
-threw. Default `false`: a backend whose release cannot fail partway holds nothing once it
-has thrown. A backend that can fail to release part of what it holds (the NI tasks) answers
-`true` while it does, which keeps the device open so `shutdown` can be called again.
-"""
-backend_claimed(backend::SteeringBackend) = false
 
 """
     backend_limits(backend::SteeringBackend)
