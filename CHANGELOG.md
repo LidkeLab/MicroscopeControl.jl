@@ -49,26 +49,35 @@ source, not observed. Hardware checks are owed at each instrument's repin.
 
 ### Added
 
-- **The helpers one module takes from another are declared `public`, in the module that owns them (26 names).**
+- **The helpers one module takes from another are declared `public`, in the module that owns them (50 names).**
   A driver author may rely on them; none is exported. Each has a docstring that says what it promises. Call them
   qualified, as `HardwareInterfaces.LightSourceInterface.status_snapshot` or `MicroscopeControl.gui_initialize`.
-  - `LightSourceInterface`: `effective_max_current`, `STATUS_BITS`, `TIA_RANGE_BITS`, `tia_range_from_word`,
+  - `LightSourceInterface` (18): `effective_max_current`, `STATUS_BITS`, `TIA_RANGE_BITS`, `tia_range_from_word`,
     `status_snapshot`, `diode_loop_from_keywords`, `check_diode_config` (the diode-laser constructors' shared rules and
     status word); `holds_output`, `holds_resources`, `zero_modulator!`, `propagate_interrupt`, `apply_level!` (the
-    modulator claim and switch-off helpers, beside the already public `open_modulator!` and `close_modulator!`);
-    `power_settings` (what the shared light panel shows).
-  - `StageInterface`: `panel_step`, `export_position`.
-  - `CameraInterface`: `rowmajor_to_yx`, `rowmajor_to_yx!`.
+    modulator claim and switch-off helpers); `open_modulator!`, `close_modulator!`, `output_id`, `RecordingModulator`,
+    `modulation_violations` (the modulator lifecycle, public in `MicroscopeControl` already); `power_settings` (what
+    the shared light panel shows).
+  - `BeamSteeringInterface` (12): `voltage_to_angle`, `angle_to_voltage`, `angle_setpoint_voltage`, `checklimits`,
+    `resolve_limits`, `gridpoints`, `write_voltages!`, `openbackend!`, `closebackend!`, `backend_claimed`,
+    `backend_limits`, `panel_readout`. `BeamSteeringBackends`: `rangelimits`, `min_voltage_step`. `EODControl`:
+    `crystal_limits`, `amplifier_factor`, `tocrystal`, `todaq`. (All but `panel_readout` were public in
+    `MicroscopeControl` already.)
+  - `StageInterface`: `panel_step`, `export_position`. `CameraInterface`: `rowmajor_to_yx`, `rowmajor_to_yx!`.
   - `TrigInterface`: `setoutputvalue`, `setoutputrange`, `getoutputvalue`, `getinputvalue`.
-  - `BeamSteeringInterface`: `panel_readout`. `DAQInterface`: `UnreleasedTask`. `Triggerscope`: `volttooutput`.
-  - `Libraries`: `isavailable`. `MicroscopeControl`: `gui_initialize`.
+  - `NIDAQcard`: `write_line`, `digital_line` (the TTL shutter and the NI-line lights share them).
+  - `DAQInterface`: `UnreleasedTask`. `Triggerscope`: `volttooutput`. `Libraries`: `isavailable`. `MicroscopeControl`:
+    `gui_initialize`.
 
+  `gui_initialize` is public in `MicroscopeControl`, so the manual lists it under "Instruments and systems".
   `StageInterface._export_position` and `LightSourceInterface._power_settings` lost their leading underscore
-  (`export_position`, `power_settings`), since a public name does not start with one; the old names stay as aliases, so a driver outside the package that
-  uses them still works. A new testset, "Package doors" (`test/package_doors.jl`), fails when a package module takes a
-  name from another package module that is neither exported nor public there; the NI-line lights' helpers in
-  `NIDAQcard` are listed in it as expected crossings until the three lights become one module. It needs Julia 1.12 or
-  later and is skipped on 1.11.
+  (`export_position`, `power_settings`), since a public name does not start with one; the old names stay as aliases, so
+  a driver outside the package that uses them still works. A new testset, "Package doors" (`test/package_doors.jl`),
+  fails when a package module takes a name from another package module that the owning module neither exports nor
+  declares `public`. It reads the code of every method of the package (comprehension closures included), the types in
+  signatures, the supertypes and fields of the package's types, and every name a module imports or aliases; it lists the
+  NI-line lights' calls of 12 `NIDAQcard` helpers as expected crossings, by light, until the three lights become one
+  module. It needs Julia 1.12 or later and is skipped on 1.11.
 - **`DaqTrLight(; do_channel)`: a transmitted light with a separate TTL enable line.** For a lamp or lamp driver that
   is not fully dark with 0 V on its analog input, so the analog line alone cannot switch it off: `channel` holds the
   level (AO, volts) and `do_channel` the emission (DO), one digital line (`.../portN/lineK`; a port, a range or a
@@ -461,6 +470,9 @@ source, not observed. Hardware checks are owed at each instrument's repin.
   without padding, and through the DCAM4 fake SDK, replaced ThorCam DCx and CSC SDK calls, and `SimCamera`.
 
 ### Fixed
+
+- `TrigInterface.setoutputrange` on a `Triggerscope4` accepts a `Range` (`ZEROTOFIVE`, say); it threw a `MethodError`.
+  The integer code the shared panel passes still works.
 
 - NI-DAQmx, in the layer moved in from DAQmx.jl (checked against a recording stand-in for NI's library):
   - No Julia memory reaches NI's library through an unrooted pointer. DAQmx.jl passed strings and buffers as

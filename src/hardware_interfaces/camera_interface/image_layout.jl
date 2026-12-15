@@ -10,7 +10,7 @@ row length in elements, `rowbytes` divided by the bytes per pixel; it exceeds `w
 rows, and the padding is dropped. This is where a driver transposes a camera image: a driver calls it, or its in-place
 form [`rowmajor_to_yx!`](@ref MicroscopeControl.HardwareInterfaces.CameraInterface.rowmajor_to_yx!), once, on the
 buffer the SDK filled, and nothing downstream permutes the result. (`AndorSDK3Camera`'s `Mono12Packed` decode, two
-pixels in three bytes, writes `[y, x]` itself.)
+pixels in three bytes, writes `[y, x]` itself.) Public, not exported.
 
 ```julia
 rowmajor_to_yx(UInt16[11, 12, 13, 21, 22, 23], 3, 2)   # [11 12 13; 21 22 23], size (2, 3)
@@ -35,7 +35,7 @@ driver that fills a stack copies each frame once. A `buf` that may share memory 
 two share: written in place, the copy would read `buf` after writing over it. Which separate parts of one array count
 as possibly shared differs between Julia versions (on 1.11, another frame of the same stack); such a pair costs one
 copy of `buf`. A `buf` of its own, as a driver's buffer is, is not copied. Returns `dest`. Throws `DimensionMismatch`
-for a `dest` of another size, and `ArgumentError` as `rowmajor_to_yx` does.
+for a `dest` of another size, and `ArgumentError` as `rowmajor_to_yx` does. Public, not exported.
 """
 function rowmajor_to_yx!(dest::AbstractMatrix, buf::AbstractVector, width::Integer, height::Integer;
                          stride::Integer = width)

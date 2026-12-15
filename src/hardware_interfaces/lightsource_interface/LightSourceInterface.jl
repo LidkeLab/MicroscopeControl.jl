@@ -28,6 +28,7 @@ export regulation_mode, supported_modes
 # exported; `output_id`, `open_modulator!`, `close_modulator!`, `RecordingModulator` and
 # `modulation_violations` are public (MicroscopeControl.<name>), for driver authors and tests.
 export AbstractModulationControl
+public output_id, open_modulator!, close_modulator!, RecordingModulator, modulation_violations
 
 # The helpers one driver takes from the interface by qualified name, or imports, are public in this module, not
 # exported: the diode-laser ones (status word, amplifier range, construction checks, the current ceiling), the modulator

@@ -133,8 +133,9 @@ mode `wa_calibration`, `tia_range`, `tec_stabilised`, `properties` and
 `max_current` are required and the [`PhotodiodeLoop`](@ref) is returned, built
 from them and from whichever of the loop keywords (`ramp_step_mW`, `ramp_step_s`,
 `lock_check_s`, `lock_ratio`, `ref_current_mA`, `ref_photocurrent_A`, `ref_ratio`) were passed. In any other mode passing a loop
-keyword throws and `nothing` is returned. Throws `ArgumentError`s prefixed with
-`name`. Public, not exported.
+keyword throws and `nothing` is returned. The `ArgumentError`s about missing or misplaced keywords are prefixed with
+`name`; a value the [`PhotodiodeLoop`](@ref) constructor refuses (a negative `wa_calibration`, say) throws that
+constructor's own `ArgumentError`, prefixed `PhotodiodeLoop`. Public, not exported.
 """
 function diode_loop_from_keywords(mode::RegulationMode, name; wa_calibration, tia_range,
         tec_stabilised, properties, max_current, ramp_step_mW, ramp_step_s, lock_check_s, lock_ratio,

@@ -202,7 +202,7 @@ Put level `p` on `light.modulator`. For a level setter whose light is on, an `Ar
 before writing) is rethrown and changes nothing; with `darken_argument_errors = true` (an activation, where the light
 is already enabled) it darkens like any other throw. Any other throw, an `InterruptException` included, leaves the
 output unknown: level 0 is written (tried; a failure is logged), `darken!()` switches the light off, and the error is
-rethrown. With `zero_first = false` the caller's `darken!` is run first and is itself responsible for the level-0 write (a
+rethrown. If `darken!()` itself throws, that error is thrown instead of the original one. With `zero_first = false` the caller's `darken!` is run first and is itself responsible for the level-0 write (a
 driver whose off must not wait for a MOD write). Public, not exported.
 """
 function apply_level!(light, p::Float64, darken!; darken_argument_errors::Bool=false, zero_first::Bool=true)

@@ -87,9 +87,14 @@ function single_line(channel::AbstractString)
     return m === nothing ? nothing : tryparse(Int, m.captures[1])
 end
 
-# One short-lived task per command: make it, write `value`, clear it. A failed write throws its own error (the clear is
-# still tried, and a clear that fails too is logged); a failed clear after a good write throws, so no caller records a
-# command whose task was not released.
+"""
+    NIDAQcard.write_line(daq::DAQ, kind::String, channel::String, value::Float64) -> Nothing
+
+One short-lived task per command: `createtask(daq, kind, channel)`, `setvoltage(daq, task, value)`, then `deletetask`.
+`kind` and `channel` are `createtask`'s; for a digital line `value` is `0.0` or `1.0`. A failed write throws its own error
+(the task is still cleared, and a clear that fails too is logged); a failed clear after a good write throws, so a caller
+that records the command after this returns never records one whose task was not released. Public, not exported.
+"""
 function write_line(daq::DAQ, kind::String, channel::String, value::Float64)
     task = createtask(daq, kind, channel)
     try
@@ -106,8 +111,14 @@ function write_line(daq::DAQ, kind::String, channel::String, value::Float64)
     return nothing
 end
 
-# `channel` when it names exactly one digital line; otherwise an `ArgumentError`. A level written to a port, a range
-# or a list is a whole port word (`do_port_word`), driving lines the device does not own.
+"""
+    NIDAQcard.digital_line(channel::AbstractString, who) -> String
+
+`String(channel)` when `channel` names exactly one digital line (`.../portN/lineK`, see [`single_line`](@ref)); otherwise
+an `ArgumentError` whose message starts with `who` and a colon. A level written to a port, a range or a list is a whole port word
+(`do_port_word`), driving lines the device does not own, so a driver that takes a line name checks it with this at
+construction. Public, not exported.
+"""
 function digital_line(channel::AbstractString, who)
     single_line(channel) === nothing && throw(ArgumentError(
         "$who: $(repr(channel)) must name exactly one digital line (.../portN/lineK), not a port, a range or a list"))

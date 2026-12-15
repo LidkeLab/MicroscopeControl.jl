@@ -51,13 +51,15 @@ every push to an open pull request starts a fresh run.
 
 Tests use simulated devices only (`SimCamera`, `SimStage3d`/`SimStage2d`/`SimStage1d`, `SimLight`, `SimDiodeLaser`) plus a fake Kinesis SDK (`test/tcube_fake_sdk.jl`) that the real `TCubeLaser` driver runs against, and a recording NI-DAQmx stand-in (`test/nidaqmx_fake.jl`) that `MicroscopeControl.NIDAQmx` and the `NIdaq` driver run against - no hardware required. A new driver's tests go in their own file under `test/` (for example `test/tcube_laser.jl`, `test/coherent_sapphire.jl`), included from `test/runtests.jl` with one `include` line; a few older sets are still inline there. GLMakie needs a display: run under `xvfb-run -a` on a headless Linux box (CI does this).
 
-A package module may take a name from another package module only when that module exports it or declares it `public`:
-`test/package_doors.jl`'s "Package doors" testset walks the code under `src` and fails on any other reach. The helpers a
-driver author may rely on (for example `LightSourceInterface.status_snapshot`, `CameraInterface.rowmajor_to_yx`,
-`StageInterface.export_position`) are `public` in the module that owns them, not exported, with a docstring that says
-what they promise; a new cross-module helper gets a `public` line and a docstring. The NI-line lights' helpers are listed
-in the testset as expected crossings until the three lights become one module. The walk needs Julia 1.12 or later (it is
-skipped on 1.11).
+A package module may take a name from another package module only when the owning module exports it or declares it `public`
+there (a `public` in an enclosing module does not count): `test/package_doors.jl`'s "Package doors" testset reads the code
+of every method the package defines (the world age `runtests.jl` records right after `using MicroscopeControl`), the types in
+signatures, the supertypes and fields of the package's types, and every name a module imports or aliases, and fails on any
+other reach. The helpers a driver author may rely on (for example `LightSourceInterface.status_snapshot`,
+`CameraInterface.rowmajor_to_yx`, `StageInterface.export_position`) are `public` in the module that owns them, not exported,
+with a docstring that says what they promise; a new cross-module helper gets a `public` line and a docstring. The NI-line
+lights' calls of 12 `NIDAQcard` helpers are listed in the testset, by light, until the three lights become one module. The
+walk needs Julia 1.12 or later (it is skipped on 1.11); the test's header comment says what it cannot see.
 
 ## Architecture
 

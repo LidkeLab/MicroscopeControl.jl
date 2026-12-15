@@ -2,9 +2,12 @@
     LightSourceInterface.power_settings(light::LightSource) -> NamedTuple
 
 What the shared light panel shows and commands, as `(lo, hi, requested, unit)`: the lowest and highest level, the level
-last requested, and the unit label. The fallback reads `properties.min_power`, `max_power`, `power` and `power_unit`.
-A driver whose panel level is not `properties.power` defines a method for its type: the DAQ lights show their
-requested voltage and voltage bounds, independent of a caller's edits to `properties.power`. Public, not exported.
+the panel starts its slider at, and the unit label. The fallback reads `properties.min_power`, `max_power`, `power` and
+`power_unit`, so `requested` is whatever the driver last stored in `properties.power`: usually the level passed to
+`setpower`, but a driver may store a reading instead (the Coherent Sapphire driver stores the setpoint the laser reports,
+rounded to the laser's resolution, and `initialize` stores the laser's existing setpoint). A driver whose panel level is
+not `properties.power` defines a method for its type: the DAQ lights show their requested voltage and voltage bounds,
+independent of a caller's edits to `properties.power`. Public, not exported.
 """
 power_settings(light::LightSource) = (lo=light.properties.min_power, hi=light.properties.max_power,
     requested=light.properties.power, unit=light.properties.power_unit)

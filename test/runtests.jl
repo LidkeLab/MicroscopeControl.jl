@@ -1,6 +1,10 @@
 using MicroscopeControl
 using Test
 
+# The world age after the package is loaded and before any test file: the "Package doors" testset walks the methods the
+# package itself defined, not what a test fake adds to a package module later.
+const PACKAGE_WORLD = Base.get_world_counter()
+
 const HDF5 = MicroscopeControl.HDF5
 
 # Replaces the TCube laser's Kinesis wrappers with a recorder, so the driver's
