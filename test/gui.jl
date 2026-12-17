@@ -241,7 +241,7 @@ end
     @testset "Diode laser panels issue nothing on open" begin
         cp_props() = LightSourceProperties("mW", 0.0, false, 1.0, 70.0)
         sims = (SimDiodeLaser(; mode=ConstantCurrent(), min_current=70.0, max_current=150.0),
-                SimDiodeLaser(; mode=ConstantPhotocurrent(), max_current=160.0, wa_calibration=224.2, tia_range=1e-3,
+                SimDiodeLaser(; mode=ConstantPhotocurrent(), max_current=160.0, wa_calibration=TEST_WA_CALIBRATION, tia_range=1e-3,
                               tec_stabilised=missing, properties=cp_props()))
         for sim in sims
             initialize(sim)
@@ -255,13 +255,48 @@ end
 
         FakeKinesis.reset!()
         for laser in (TCubeLaser("00000000"; mode=ConstantCurrent()),
-                      TCubeLaser("00000000"; mode=ConstantPhotocurrent(), wa_calibration=224.2,
+                      TCubeLaser("00000000"; mode=ConstantPhotocurrent(), wa_calibration=TEST_WA_CALIBRATION,
                                  tia_range=1e-3, tec_stabilised=missing, properties=cp_props(), max_current=160.0,
                                  lock_check_s=0.1))
             gui(laser)
             GLMakie.closeall()
         end
         @test isempty(FakeKinesis.calls)
+    end
+
+    # The beam-steering panel wires its sliders with `on`, so opening it writes nothing;
+    # moving a slider writes both axes, and Zero writes 0 V without the sliders' grid-rounded
+    # values following it out.
+    @testset "Beam steering panel" begin
+        b = RecordingBackend()
+        galvo = Galvo(b; xlimits = (-2.0, 2.0), ylimits = (-1.0, 3.0))
+        eod = EOD(RecordingBackend())
+        for dev in (galvo, eod)
+            initialize(dev)
+            setvoltage(dev, 0.5, 0.25)
+        end
+        n = length(b.writes)
+        fig = gui(galvo)
+        @test length(b.writes) == n
+        @test occursin("crystal", MicroscopeControl.HardwareInterfaces.BeamSteeringInterface.panel_readout(eod))
+        gui(eod)
+
+        sliders = [c for c in fig.content if c isa Slider]
+        @test length(sliders) == 2
+        set_close_to!(sliders[1], 1.0)
+        @test length(b.writes) == n + 1
+        @test b.writes[end][1] ≈ 1.0 atol = 0.01
+        # The axis that was not dragged keeps the device's commanded value, not its slider's grid-rounded one.
+        @test b.writes[end][2] == 0.25
+        # A move made behind the panel's back (a script) is not undone by the next drag of the other axis.
+        setvoltage(galvo, 1.0, -0.5)
+        set_close_to!(sliders[1], 0.5)
+        @test b.writes[end][2] == -0.5
+        buttons = [c for c in fig.content if c isa Button]
+        buttons[1].clicks[] += 1
+        @test b.writes[end] == (0.0, 0.0)
+        @test getvoltage(galvo) == (0.0, 0.0)
+        GLMakie.closeall()
     end
 
     # The toggle's label follows the driver's `is_on`, not the click: a

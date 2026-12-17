@@ -52,15 +52,16 @@ error (`SP_ERR_ARG`), so pass a real `portname`. `initialize` opens the port (se
 sends the acknowledgement test, `shutdown` closes it.
 
 Every command function (`setdac`, `setttl`, `arm`, ...) writes one ASCII command line to the port, sleeps
-`compause`, reads one response line, and returns that line as a `String`, except where its docstring gives a
-`[limitation]` (`progttl` throws after sending its command). If the write or the read throws,
-the port is closed and reopened and an error is raised. The response text is never parsed or checked.
+`compause`, reads one response line, and returns that line as a `String`. If the write or the read throws, the port is closed and reopened and an error is raised that
+names the port and the cause. Each command runs under `scope.lock`, with the serial timeouts re-armed first,
+so `rwtimeout` limits one command. The response text is never parsed or checked.
 
 Fields a caller reads or sets: `portname`, `baudrate`, `rwtimeout` (s, read and write timeout),
 `compause` (s, pause after each write and each read), `dacranges` (the range assumed per DAC channel
 when converting volts), `dacvalues` and `ttlvalues`, `trigmode`. `dacvalues` and `ttlvalues` are a cache, not a
-readback: the panel's `setoutputvalue` updates them before it writes, `progdac` updates `dacvalues`, and `setdac`
-and `setttl` do not touch them; a DAC code computed from an out-of-range voltage can fall outside 0 to 65535. The
+readback: the panel's `setoutputvalue` updates them before it writes, `progdac` updates `dacvalues` after its command is written and `progttl` updates
+`ttlvalues` after the reply, and `setdac` and `setttl` do not touch them; a voltage whose code falls outside 0 to
+65535 throws before anything is sent. `lock` (a `ReentrantLock`) serializes the commands of tasks that share the scope. The
 `outputs` and `inputs` fields feed the generic DAQ GUI.
 """
 mutable struct Triggerscope4 <: TRIG #This is a "Data Aquistion Device
@@ -95,7 +96,18 @@ mutable struct Triggerscope4 <: TRIG #This is a "Data Aquistion Device
     #GUI Interface Fields
     outputs::Vector{Output}
     inputs::Vector{Input}
+
+    # One command and its reply at a time: several devices (attenuators on different DACs, say) and tasks can share
+    # one scope. Every command function holds it across its write and its reply read.
+    lock::ReentrantLock
 end
+
+# The positional form without the lock (the field list before the lock was added) still works.
+Triggerscope4(devicename, portname, baudrate, rwtimeout, compause, sp, dacresolution, dacoutputs, dacvalues, dacranges,
+    ttloutputs, ttlvalues, ttloutputranges, ttlinputs, ttlreadings, ttlinputranges, trigmode, outputs, inputs) =
+    Triggerscope4(devicename, portname, baudrate, rwtimeout, compause, sp, dacresolution, dacoutputs, dacvalues, dacranges,
+        ttloutputs, ttlvalues, ttloutputranges, ttlinputs, ttlreadings, ttlinputranges, trigmode, outputs, inputs,
+        ReentrantLock())
 
 #constructor for the Triggerscope4 object
 
@@ -136,7 +148,7 @@ function Triggerscope4(;
     ) 
     
     #Create a SerialPort object, unopened
-    sp = LibSerialPort.SerialPort(portname)
+    sp = _new_port(portname)
 
     #Create the necessary GUI fields
     outputs = Vector{Output}(undef, 2) #DAC and TTL outputs
@@ -147,7 +159,7 @@ function Triggerscope4(;
     inputs = Vector{Input}(undef, 1) #TTL inputs
     inputs[1] = Input("TTL", Bool, ttlinputs, [false, true], ttlreadings, false)
 
-    return Triggerscope4(devicename, portname, baudrate, rwtimeout, compause, sp, dacresolution, dacoutputs, dacvalues, dacranges, ttloutputs, ttlvalues, ttloutputranges, ttlinputs, ttlreadings, ttlinputranges, trigmode, outputs, inputs)
+    return Triggerscope4(devicename, portname, baudrate, rwtimeout, compause, sp, dacresolution, dacoutputs, dacvalues, dacranges, ttloutputs, ttlvalues, ttloutputranges, ttlinputs, ttlreadings, ttlinputranges, trigmode, outputs, inputs, ReentrantLock())
 end
 
 mutable struct CommandSignal
@@ -163,7 +175,7 @@ A list of DAC and TTL commands plus a trigger mode, the input of [`progarray`](@
 `commands` is a `CommandSignal(commandType::CommandType, channel::Int, value::Union{Float64,Bool})` (not
 exported). `[limitation]` [`progarray`](@ref) as written does not complete, so a `SignalArray` cannot
 presently be programmed onto the device through it. `progdac` and the other program functions can be called
-directly, except `progttl`, which throws after sending its command (see its docstring).
+directly.
 """
 mutable struct SignalArray
     trigMode::TriggerMode

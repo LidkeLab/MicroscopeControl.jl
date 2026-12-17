@@ -9,8 +9,10 @@ logs as the Triggerscope version. Needs an open port.
 """
 function acknowledgetest(scope::Triggerscope4)
     commandstring = "*\n"
-    writecommand(scope, commandstring)
-    return readresponse(scope)
+    return lock(scope.lock) do   # the write and its reply together: several devices and tasks may share one scope
+        writecommand(scope, commandstring)
+        readresponse(scope)
+    end
 end
 
 """
@@ -18,19 +20,24 @@ end
 
 Set DAC channel `dacnum` to `voltvalue` volts and return the response line. The voltage is converted to a
 16-bit code (0 to 65535) with the range held in `scope.dacranges[dacnum]` and sent as `DAC<n>,<code>`.
-`[limitation]` The conversion uses the range stored in the object, not one read from the device, and a
-voltage outside that range is not clamped or checked: the code is sent as computed.
+The conversion uses the range stored in the object, not one read from the device. A voltage that is not finite,
+or whose code falls outside 0 to 65535 on that range, throws an `ArgumentError` before anything is sent (see
+[`volttooutput`](@ref)); it is not clamped.
 """
 function setdac(scope::Triggerscope4, dacnum::Int, voltvalue::Float64)
-    #convert the voltage value to a 16 bit integer value depending on range
-    dacoutput = volttooutput(scope, dacnum, voltvalue)
+    # the range lookup, the encoding, the write and its reply in one transaction: a range change by another task
+    # cannot land between the encoding and the write (a 0-5 V code sent after RANGE..,0-10 V doubles the voltage)
+    return lock(scope.lock) do
+        #convert the voltage value to a 16 bit integer value depending on range
+        dacoutput = volttooutput(scope, dacnum, voltvalue)
 
-    #create the command string
-    commandstring = "DAC" * string(dacnum) * "," * string(dacoutput) * "\n"
+        #create the command string
+        commandstring = "DAC" * string(dacnum) * "," * string(dacoutput) * "\n"
 
-    #write the command to the serial port
-    writecommand(scope, commandstring)
-    return readresponse(scope)
+        #write the command to the serial port
+        writecommand(scope, commandstring)
+        readresponse(scope)
+    end
 end
 
 """
@@ -43,8 +50,10 @@ function focus(scope::Triggerscope4, focusval::Int)
     #create the command string
     #Sets "dac assigned" to focus
     commandstring = "FOCUS," * string(focusval) * "\n"
-    writecommand(scope, commandstring)
-    return readresponse(scope)
+    return lock(scope.lock) do   # the write and its reply together: several devices and tasks may share one scope
+        writecommand(scope, commandstring)
+        readresponse(scope)
+    end
 end
 
 """
@@ -57,25 +66,33 @@ function setttl(scope::Triggerscope4, channel::Int, ttlval::Bool)
     #create the command string
     #Sets ttl output to 0 or 1 "True or false"
     commandstring = "TTL" *string(channel) * "," * string(Int(ttlval)) * "\n"
-    writecommand(scope, commandstring)
-    return readresponse(scope)
+    return lock(scope.lock) do   # the write and its reply together: several devices and tasks may share one scope
+        writecommand(scope, commandstring)
+        readresponse(scope)
+    end
 end
 
 """
     setrange(scope::Triggerscope4, dacchannel::Int, range::Range) -> String
 
 Set the output range of DAC channel `dacchannel` by sending `RANGE<channel>,<code>` (the integer value of
-`range`) and return the response line. `scope.dacranges[dacchannel]` is updated before the command is sent,
-so it changes even if the write then fails. Later voltage conversions use the new range.
+`range`) and return the response line. `scope.dacranges[dacchannel]` is updated only after the write and its
+reply succeed, so a failed command leaves the stored range, and the board, as they were. Later voltage
+conversions use the new range.
 """
 function setrange(scope::Triggerscope4, dacchannel::Int, range::Range)
-    #create the command string
-    scope.dacranges[dacchannel] = range  # Update the range in the scope object
-    commandstring = "RANGE" * string(dacchannel) * "," * string(Int(scope.dacranges[dacchannel])) * "\n"
+    # the range-cache update, the write and its reply in one transaction, so no DAC code is encoded against a
+    # range the board does not have
+    return lock(scope.lock) do
+        #create the command string
+        commandstring = "RANGE" * string(dacchannel) * "," * string(Int(range)) * "\n"
 
-    #write the command to the serial port
-    writecommand(scope, commandstring)
-    return readresponse(scope)
+        #write the command to the serial port
+        writecommand(scope, commandstring)
+        reply = readresponse(scope)
+        scope.dacranges[dacchannel] = range  # the board has the new range only once the command went through
+        reply
+    end
 end
 
 """
@@ -86,8 +103,10 @@ Send `STAT?` and return the response line, unparsed.
 function getstatus(scope::Triggerscope4)
     #create the command string
     commandstring = "STAT?\n"
-    writecommand(scope, commandstring)
-    return readresponse(scope)
+    return lock(scope.lock) do   # the write and its reply together: several devices and tasks may share one scope
+        writecommand(scope, commandstring)
+        readresponse(scope)
+    end
 end
 
 """
@@ -99,8 +118,10 @@ the vendor, not by this code.
 function runtest(scope::Triggerscope4)
     #create the command string
     commandstring = "TEST?\n"
-    writecommand(scope, commandstring)
-    return readresponse(scope)
+    return lock(scope.lock) do   # the write and its reply together: several devices and tasks may share one scope
+        writecommand(scope, commandstring)
+        readresponse(scope)
+    end
 end
 
 """
@@ -112,8 +133,10 @@ module for that reason.
 function Base.reset(scope::Triggerscope4)
     #create the command string
     commandstring = "RESET\n"
-    writecommand(scope, commandstring)
-    return readresponse(scope)
+    return lock(scope.lock) do   # the write and its reply together: several devices and tasks may share one scope
+        writecommand(scope, commandstring)
+        readresponse(scope)
+    end
 end
 
 """
@@ -125,6 +148,8 @@ by this code.
 function savesettings(scope::Triggerscope4)
     #create the command string
     commandstring = "SAVESETTINGS\n"
-    writecommand(scope, commandstring)
-    return readresponse(scope)
+    return lock(scope.lock) do   # the write and its reply together: several devices and tasks may share one scope
+        writecommand(scope, commandstring)
+        readresponse(scope)
+    end
 end

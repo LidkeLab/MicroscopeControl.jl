@@ -48,26 +48,21 @@ marks the one fact that group checks.
 
 ## Before anything: depending on MicroscopeControl
 
-**[limitation, reported on an instrument PC before 0.2.4; not checked in an empty depot]** Pinning
-MicroscopeControl is not enough. It depends on the unregistered `DAQmx.jl`, and whether Pkg reads MicroscopeControl's
-own `[sources]` entry for it depends on the Julia version and on how MicroscopeControl was added (traced from Pkg's
-`Operations.jl` in 1.11.9, 1.12.7 and 1.13.0). On 1.11 and 1.12, a package added by URL has its `[sources]` ignored
-(CHANGELOG 0.2.4), so on an environment that has never resolved `DAQmx` a `Pkg.instantiate` can fail with `DAQmx has
-no known versions`; a package developed by path has its own environment loaded (`collect_developed!`), and its URL
-and path sources with it. On 1.13, adding a package by URL or path also collects its dependencies' `[sources]`
-(`collect_fixed!`, and the `toml-files` documentation). Where MicroscopeControl's entry is used, it follows `DAQmx`'s
-`main`; a source in the active project wins over it (1.13). Either way, add `DAQmx` by URL, pinned, **before**
-MicroscopeControl, with the instrument's own project active (`julia --project` in its repo, or `Pkg.activate` on
-it):
+**[guarantee, 0.3.0-DEV]** MicroscopeControl has no unregistered dependency: NI's NI-DAQmx C API is part of it, as
+`MicroscopeControl.NIDAQmx`, and loading it makes no call into NI's library, so it loads on a computer without
+NI-DAQmx. Add it by URL, pinned, with the instrument's own project active (`julia --project` in its repo, or
+`Pkg.activate` on it):
 
 ```julia
 using Pkg
-Pkg.add(url="https://github.com/LidkeLab/DAQmx.jl.git", rev="039003306bf34047678e9dc229b6dc035c880fe6")
 Pkg.add(url="https://github.com/LidkeLab/MicroscopeControl.jl.git", rev="<the tag or commit, below>")
 ```
 
-Pin both. `DAQmx.jl` has no tags, so its pin is a commit: the one above was the
-head of its `main` (version 0.1.0) when these skills were checked.
+An instrument moving its pin from a release before 0.3.0 removes `DAQmx` from its own `Project.toml` (`[deps]`,
+`[sources]` and `[compat]`), raises its MicroscopeControl pin and `[compat]` bound together, and writes
+`MicroscopeControl.NIDAQmx` where it wrote `DAQmx` (or `import MicroscopeControl.NIDAQmx as DAQmx`); the CHANGELOG's
+0.3.0 entry lists the rest, including the few names that changed.
+
 Which pin MicroscopeControl takes depends on the `Installed from` line at the end
 of this file, which carries the version only:
 
@@ -91,21 +86,7 @@ What `Pkg.add(url=...)` writes depends on the Julia version (traced from Pkg's
 `write_env` in Julia 1.11.9, 1.12.7 and 1.13.0): on 1.13 it writes both the
 `[deps]` and the `[sources]` entry; on 1.11 and 1.12 it writes the `[deps]`
 entry and records the URL and revision in `Manifest.toml` only, so commit the
-Manifest or write `[sources]` by hand. By hand, both entries are needed:
-`[sources]` alone is rejected with `Sources for DAQmx not listed in deps or
-extras section`:
-
-```toml
-[deps]
-DAQmx = "bc903ccc-f951-4f60-9748-ff64248ad6aa"
-
-[sources]
-DAQmx = {url = "https://github.com/LidkeLab/DAQmx.jl.git", rev = "039003306bf34047678e9dc229b6dc035c880fe6"}
-```
-
-It surfaces on an environment that has not already resolved `DAQmx`, which is
-why it appears on a fresh instrument PC rather than on the box where the system
-was written.
+Manifest or write `[sources]` by hand.
 
 ## Where to go
 
@@ -153,10 +134,12 @@ Two qualifications:
    instrument's.
 2. **[guarantee, 0.2.7-DEV]** (since 0.2.7) `CrystaLaser`, `VortranLaser` and `DaqTrLight`
    accept `daq::DAQ` (default `NIdaq()`) and named channels: `channel` for the
-   single-line lights, `ao_channel` and `do_channel` for Vortran. Named outputs
-   skip discovery. **[limitation, 0.2.7-DEV]** without names the legacy enumeration still
+   single-line lights, `ao_channel` and `do_channel` for Vortran; a `DaqTrLight` may
+   also take `do_channel`, one digital line that enables emission apart from the AO level
+   **[guarantee, 0.3.0-DEV]**. Named outputs skip discovery. **[limitation, 0.2.7-DEV]** without names the legacy enumeration still
    applies: device 1 for Crysta/Vortran, `device_index=2` for DaqTrLight; AO
-   index 1 for the single-line lights, AO index 2 and DO index 12 for Vortran.
+   index 1 for the single-line lights (and a `DaqTrLight` with `do_channel`, which throws if it
+   finds none), AO index 2 and DO index 12 for Vortran.
    **[policy]** pass physical channel names and a shared dependency explicitly;
    verify the instrument's wiring before enabling a light.
 
@@ -193,8 +176,9 @@ field `::DiodeLaser` when the system needs readback (`loop_status`,
 
 **[guarantee, 0.2.7-DEV]** (since 0.2.7) The DAQ voltage lights (`CrystaLaser`,
 `VortranLaser`, `DaqTrLight`) take volts in `setpower` and keep the request in
-`level_requested`; the two single-line lights stage a request made while off
-for the next `light_on`, writing nothing. What each command writes, records and
+`level_requested`; the single-line lights (`CrystaLaser`, and `DaqTrLight` without
+`do_channel`) stage a request made while off for the next `light_on`, writing nothing. `VortranLaser`
+and a `DaqTrLight` with `do_channel` write the level whether on or off. What each command writes, records and
 throws, including what a failed off or `shutdown` leaves in `is_on`, is in
 `references/driver-caveats.md`, "DAQ voltage-light state", and only there.
 

@@ -10,6 +10,29 @@ the next version with `-DEV`).
 
 ## [Unreleased]
 
+**Breaking: the NI-DAQmx API moved into this package (0.3.0-DEV).** `MicroscopeControl.NIDAQmx` carries all of NI's
+NI-DAQmx C API and the Julia layer that was DAQmx.jl's, and the `NIdaq` driver runs on it; DAQmx.jl is no longer a
+dependency. Nothing in it has run against NI's driver here: it was checked against a recording stand-in for NI's
+library. What an instrument changes when it repins:
+
+- Remove `DAQmx` from its own `Project.toml`: `[deps]`, `[sources]` and `[compat]`.
+- Raise its MicroscopeControl pin (the tag in `[sources]` or in its install line) and its `[compat]` bound for
+  MicroscopeControl together, to `0.3`, then `Pkg.resolve()`.
+- Write `MicroscopeControl.NIDAQmx.x` where it wrote `DAQmx.x`, or `import MicroscopeControl.NIDAQmx as DAQmx` and
+  leave the code as it is; `NIDAQcard.DAQmx` is now `NIDAQcard.NIDAQmx`. Raw calls made with
+  `ccall((:DAQmx..., DAQmx.libnidaq), ...)` can call `NIDAQmx.DAQmx...(...)` instead (`NIDAQmx.libnidaq` remains).
+- `DAQmx.Task` is `NIDAQmx.DAQTask`; `AITask` ... `COTask` keep their names. An `import Base: Task` (or
+  qualifying `Base.Task`) to get past DAQmx.jl's exported `Task` is no longer needed. `AbstractChannel` is
+  `DAQChannel`.
+- Names DAQmx.jl had that NIDAQmx does not, and what to write instead: `cached_library_version()` is
+  `library_version()`, which asks the driver each time and throws if it cannot (DAQmx.jl's answered from a value
+  read at load, or `nothing`); `Bool32` is `NIDAQmx.bool32` (`UInt32`); `DAQmx_TRUE` and `DAQmx_FALSE` are
+  `UInt32(1)` and `UInt32(0)` (a raw wrapper also takes `true` and `false` for a `bool32`); `dType` is `Cchar`.
+  `TriggerType`, which nothing used, is gone.
+- Errors are `NIDAQmx.DAQmxError` (was `DAQmx.DAQmxError`), with the same `code` and `message` fields.
+- `showdevices`, `showchannels` and the layer's device, channel and line lists throw NI's error when NI refuses
+  the query; DAQmx.jl's answered an empty list. Code that took an empty list to mean "no card" catches `DAQmxError`.
+
 DAQ light failure reporting, voltage metadata and off-state level writes changed (#94). None of the DAQ light
 changes has run on hardware: they ran against a recording fake DAQ, and a real failed write was read from DAQmx.jl's
 source, not observed. Hardware checks are owed at each instrument's repin.
@@ -26,6 +49,55 @@ source, not observed. Hardware checks are owed at each instrument's repin.
 
 ### Added
 
+- **`DaqTrLight(; do_channel)`: a transmitted light with a separate TTL enable line.** For a lamp or lamp driver that
+  is not fully dark with 0 V on its analog input, so the analog line alone cannot switch it off: `channel` holds the
+  level (AO, volts) and `do_channel` the emission (DO), one digital line (`.../portN/lineK`; a port, a range or a
+  list throws `ArgumentError`). With `do_channel`, an AO channel that discovery does not find throws `ArgumentError`
+  at construction instead of leaving `channel` empty. It behaves as `VortranLaser` does, sharing its
+  implementation, now in NIDAQcard's `voltage_lights.jl` (`_enable_line_*`): `setpower` writes the level whether on
+  or off, `light_on`/`light_off` drive the line, `initialize` drives it low, `shutdown` attempts the line low and
+  0 V and reports every failure, and a failed write to the line records possible emission. `export_state` adds
+  `do_channel`. Without the keyword (`nothing`, the default) nothing changes: one AO line, as before. The field is
+  appended to the struct. Tested against the recording DAQ; hardware verification is recorded by the downstream repo that pins the tag.
+- **`VortranLaser(; do_channel)` checks its named line.** A named `do_channel` that is a port, a range, a list or `""`
+  throws `ArgumentError` at construction; before, a port name was accepted and a write to it was a whole port word,
+  driving lines the laser does not own. A script that named a port and worked because the laser was the only thing on
+  line 0 of that port now names the line (`.../port0/line0`). A line found by discovery is not checked.
+- **`CoherentSapphire`**: a `LightSource` driver for the Coherent Sapphire 561 nm laser over its serial port
+  (`initialize` opens it, 19200 baud). It does not trust an acknowledgement: `light_on`/`light_off` read `?L` back
+  before recording `is_on`, `setpower` reads `?SP` back, and a query's reply must be one complete line that parses
+  as a number, so a silent or refusing laser throws, naming the command. `initialize` reads `?STA`, `?L` and `?SP`,
+  throws if any is missing, and closes a port it opened. Each command and its reply hold a lock. `query`, `status`
+  and `getpower` are not exported; call them through `CoherentSapphireControl` (in `HardwareImplementations`).
+  `min_power` and `max_power` default to `nothing`: `setpower` checks no bound the caller did not pass, and a
+  setpoint the laser refuses throws when `?SP` does not read it back.
+- **`MicroscopeControl.NIDAQmx`**: all of National Instruments' NI-DAQmx C API. A public submodule, not exported:
+  `using MicroscopeControl.NIDAQmx`, or `import MicroscopeControl.NIDAQmx as DAQmx`; `using MicroscopeControl` adds
+  none of its names.
+  - Raw wrappers generated by Clang.jl from NI's `NIDAQmx.h` for NI-DAQmx 26.8 (a superset of 23.5's): one function
+    per C function (3438, the 41 variadic `...Attribute` functions included) under NI's name, and every macro
+    constant (`DAQmx_Val_*`, attribute ids, `DAQmxError*`, `DAQmxWarning*`). Public, not exported. Arguments are
+    untyped, so `ccall` converts and keeps alive the `String`, `Vector` or `Ref` passed. The generator and its own
+    environment are in `gen/nidaqmx/`; NI's header is not in the repository.
+  - The Julia layer moved in from DAQmx.jl: tasks (`DAQTask{K}`, `AITask` ... `COTask`), analog, digital and counter
+    channels, timing and triggers, reads and writes, device queries, a property table, `DAQmxError`.
+  - Counter-input channels take the input terminal they measure: `terminal` on `add_ci_count_edges!`,
+    `add_ci_pulse_width!`, `add_ci_period!` and `add_ci_freq!`, `first_terminal`/`second_terminal` on
+    `add_ci_two_edge_sep!`, `a_terminal`/`b_terminal`/`z_terminal` on the encoders; counter-output channels take
+    their output `terminal`. Each is set with NI's `DAQmxSetCI...Term`/`DAQmxSetCOPulseTerm` after the channel is
+    made; empty keeps NI's default.
+  - Loading makes no NI call. The library (`nicaiu.dll` on Windows, `libnidaqmx.so` on Linux) is opened by the first
+    NI call, so the package loads on a computer without NI-DAQmx, and a function newer than the installed driver
+    fails only when it is called. `library_version()` asks the driver when a caller wants it.
+- **`ShutterTTL`**: a TTL-triggered shutter driven by one digital output line of an NI card, through `NIdaq`: high
+  opens it, low closes it. `ShutterTTL(channel; unique_id, daq)` takes one line (`"Dev1/port0/line3"`; a port, a range
+  or a list is an `ArgumentError`) and writes nothing; `initialize` closes it, and `open_shutter`, `close_shutter` and
+  `shutdown` command the line. The shutter has no readback: `is_open_requested` is the state of the last completed
+  command, `nothing` before the first, set once the write returned and its task cleared, under a lock so two tasks
+  cannot record out of order (a task that fails to clear throws and
+  the state keeps its previous value; a failed write throws its own error and leaves the state). `unique_id` defaults to a name that includes the
+  channel. `gui(shutter)` opens a panel with Open and Close buttons and the requested state. It belongs to no
+  interface yet, so `test/contract.jl` checks it from a short explicit list of such devices.
 - **`ProScanStage` and `NanoScanZStage`**: two `Stage` drivers on the `PriorScientific` link, for Prior Scientific's
   ProScan II x-y stage controller (an H107 stage; two axes, um) and NanoScanZ NZ100 piezo focus controller (one axis,
   `x`, um). Constructors are pure and take keywords (`ProScanStage(; range_x, range_y, ...)`, `NanoScanZStage(;
@@ -308,6 +380,38 @@ source, not observed. Hardware checks are owed at each instrument's repin.
 - DAQ voltage lights accept `daq::DAQ=NIdaq()` and named outputs: `channel`
   for `CrystaLaser`/`DaqTrLight`, `ao_channel`/`do_channel` for `VortranLaser`.
   Named outputs skip discovery; no-argument construction retains legacy enumeration.
+- **Beam steering**: a `BeamSteerer` interface for two-axis devices that deflect a beam with one voltage per axis, with
+  `Galvo` and `EOD` devices over a `TriggerscopeBackend` (a DAC pair) or a `DAQmxBackend` (an NI analog-output pair).
+  Exported: those types, `SteeringBackend`, `AngleCalibration` (a 2×2 mrad/V map and a zero-angle offset), `setvoltage`,
+  `getvoltage`, `setangle`, `getangle`, `zeroaxes`, `gridscan`, and an `EOD`'s `setcrystalvoltage` and
+  `getcrystalvoltage`; a `gui` panel. Every command is range-checked before any write; `initialize` and `shutdown`
+  park both axes at 0 V whatever the limits. An explicit limit outside the backend's range throws, and one inside it is
+  stored as given (a DAC backend's nearest code can lie up to half a step past it). `gridscan` checks its whole grid,
+  and its return to the voltages it started from, before moving. An `EOD` has no crystal ceiling of its own; a caller
+  who wants one passes explicit DAQ-volt limits. A
+  new device reports `NaN` voltages until its first successful write; a write or park that fails partway leaves them
+  `NaN` too. `initialize` and `shutdown` mark them `NaN` before the backend acts and record 0 V only once it
+  returns. A release is one chain of steps that are all attempted: both axes are parked on their own, each NI task
+  is stopped and then cleared, and the Triggerscope is shut down, whichever of them failed. Every failure reaches the
+  caller: the last is thrown and the earlier ones are on `current_exceptions()`, printed as "caused by". An NI
+  failure is NI's own `DAQmxError`, not wrapped, except a task creation whose cleanup also failed, which arrives as
+  `NIDAQmx.TaskNotCleared`. A device whose `shutdown` threw is closed, and a second `shutdown` does nothing: a task
+  NI refused to clear gets one more try, without a stop, from its finalizer when it is garbage collected, and
+  nothing is reported if NI refuses again (`GC.gc()` forces that try before a re-initialize). The pair stays `NaN`
+  until the next successful `setvoltage`, `initialize` or `shutdown`. An NI backend takes a lock over its open and
+  its close, so two devices handed one backend cannot both open it, and a failed open releases only its own tasks;
+  a Triggerscope backend that does not own its board can be opened by two devices. A Triggerscope backend parks
+  each axis on its own, and releases its serial port when the open fails at any point after the port is claimed.
+  `getangle` and `export_state` read the voltages, and `getangle` the calibration, under the device lock, as
+  `getvoltage` does. One lock covers both axis writes
+  and the update of the recorded voltages, and a panel slider sends the commanded value for the other axis. The
+  Triggerscope backend checks the board's reply to every `RANGE` and `DAC` command (`!` and the command echoed, per the
+  interface specification) and throws on anything else. The NI backend refuses to open a second device on the
+  tasks it holds, and releases the tasks it created when an open fails. `export_state` of a
+  steerer saves with `save_h5`. The Triggerscope backend sends no `CLEAR_ALL`, so a shared board keeps other devices'
+  sequences. Public, not exported (`MicroscopeControl.<name>`): the calibration arithmetic, `checklimits`,
+  `resolve_limits`, `gridpoints`, the backend contract (`write_voltages!`, `openbackend!`, `closebackend!`,
+  `backend_limits`), `rangelimits`, `min_voltage_step`, and the EOD amplifier conversions.
 
 - **Light-source modulators**: a light can put its level on an analogue input through an `AbstractModulationControl`,
   which holds the scale. `TCubeLaser`, `SimDiodeLaser` and `SimLight` take `modulator::Union{Nothing,AbstractModulationControl}`
@@ -369,12 +473,64 @@ source, not observed. Hardware checks are owed at each instrument's repin.
 
 ### Fixed
 
+- NI-DAQmx, in the layer moved in from DAQmx.jl (checked against a recording stand-in for NI's library):
+  - No Julia memory reaches NI's library through an unrooted pointer. DAQmx.jl passed strings and buffers as
+    `pointer(...)` with nothing keeping the object alive for the call; strings, buffers and out-parameters now go to
+    `ccall` as `String`, `Vector` and `Ref`.
+  - No exported name collides with `Base`: DAQmx.jl exported `Task` and `AbstractChannel`, so after `using DAQmx`
+    neither name could be used unqualified.
+  - `add_ci_pulse_width!` (and the other counter, counter-output and window-trigger functions given a units or
+    similar constant) no longer throws a `MethodError`: an `Int64` constant reached a wrapper typed `int32`.
+  - A counter input can be told which terminal to count (the `terminal` keywords above); before, nothing set it.
+  - A failed size query of a channel, line or range list throws NI's error instead of answering an empty list.
+  - A device's channel, line and terminal lists expand NI's range syntax (`Dev1/ai0:3`, `Dev1/port0/line7:0`), so
+    each entry is one channel, as NI's own bindings return them. So does a task's `channel_names` (`gate0:1` is
+    `gate0` and `gate1`), so `physical_channel_names` looks up each virtual channel on its own.
+  - A string or range query whose value grows between NI's answer of its size and the read (NI's "buffer too small"
+    error, or its warning that the string was truncated) is asked once more; if it grew again, it throws instead of
+    returning part of a name.
+  - Array reads. `samples_per_channel = -1` is resolved to a count before NI is called, as NI's Python API does: 1 for
+    an untimed task, the task's samples per channel for a finite one (the samples waiting now if its
+    `DAQmx_Read_ReadAllAvailSamp` is set), the samples waiting now for a continuous one.
+    DAQmx.jl passed -1 with room for 1024 samples. A read is sized and shaped by the channels it covers
+    (`DAQmx_Read_NumChans`, which counts only the channels `DAQmx_Read_ChannelsToRead` selects), not by the task's
+    channel count. Multi-channel reads are samples x channels whichever fill mode NI is asked for: an interleaved
+    read was reshaped as if grouped by channel, and a channel-grouped read shorter than the array is now taken with
+    each channel's samples together, as NI packs them.
+  - An error NI reports after part of a read or write says in its message how many samples per channel had moved.
+    The read samples are not returned.
+  - Writes take samples x channels in either layout. A vector written to a multi-channel task is refused instead of
+    letting NI read past its end.
+  - `add_ai_thermocouple!` sends NI's values for `cjc_source = :ConstVal` and `:Chan`.
+  - The convenience constructors (`AITask(channel)`, ...) clear the task they made when NI refuses the channel. When
+    NI refuses the clear too, they throw `TaskNotCleared`, which carries the task and both errors, instead of losing
+    the task.
+- `NIdaq`: `readvoltage` on a single-line digital input task returns the line's level, 0 or 1, as documented.
+  Digital scalar reads are port format, like writes, so a high line 3 read as 8. Port-wide tasks still return the port
+  word. Not yet checked on hardware.
+- `NIdaq`: an array written with `setvoltage` to a single-line digital output task puts each level in that line's bit,
+  as the scalar write does, in `UInt32` words; DAQmx.jl's driver wrote 0 and 1 as bytes, which drove line 0 whatever
+  the task's line, and a byte has no bit for line 8 and up. Port-wide tasks still take port words. A matrix gives each
+  column to its channel the same way.
+- `NIdaq`: a digital task on a line given a name of its own reads and writes that line: the driver asks NI for the
+  physical channel (`physical_channel_names`) instead of refusing the name.
+- `NIdaq`: a digital channel on several lines grouped into one channel (a range `.../line0:3` or a list) reads and
+  writes the port word, scalar, array or matrix column alike, since NI's data for such a channel is port format. Only
+  a channel on exactly one line takes a level, 0 or 1; the list `.../line0,.../line3` was read as its last line, so a
+  written 1 became 8. Line names match in any case, as NI's do: `Dev1/Port0/Line0:1` gets a channel per line, as
+  `Dev1/port0/line0:1` does.
+- `NIdaq`: `createtask` and `addchannel!` on a whole digital port (`Dev1/port0`) make one channel for all its lines, as
+  NI requires for a port; DAQmx.jl's driver asked for a channel per line, which NI expands into several channels.
+- `NIdaq`: every `createtask` path clears the task it made when NI refuses the channel, the unranged and digital ones
+  included, and throws `DAQInterface.UnreleasedTask` with the task when NI refuses the clear too.
+- `NIdaq`: `readvoltage` stops the task when the read throws, and keeps the read's error if the stop fails too.
 - `DCAM4Camera` checks exposure and ROI read-back failures and throws before accepting failed-read zeros.
 - CSC `getlastframe` returns `nothing` on timeout; capture/sequences throw. Default timeouts follow exposure;
   explicit timeouts are kept, and refused timeout writes preserve the cache.
 - `save_h5` snapshots state and writes in place. Failures log and rethrow, removing new targets (keeping symlinks)
   or truncating existing files to zero bytes; cleanup failures log separately without hiding the original error.
-- `MCLStage` rejects negative Madlib position and calibration returns without replacing cached values;
+- `MCLStage` rejects Madlib error codes (negative whole numbers) from position reads and any negative calibration
+  without replacing cached values; a position read slightly below zero is a position;
   failed writes throw before changing the accepted target.
 - Stage exports read the current position without moving. Disconnected stages and failed reads warn once
   and export the last-read position, so a save during acquisition can continue.
@@ -390,7 +546,8 @@ source, not observed. Hardware checks are owed at each instrument's repin.
   All stage step boxes accept only finite, positive numbers.
 - `CrystaLaser`, `VortranLaser` and `DaqTrLight` write before recording state,
   throw on missing channels or failed commands, and always attempt task cleanup
-  after a write. A per-light lock serializes each write and state update.
+  after a write (when the write and its cleanup both fail, the write's error is the one thrown and the cleanup's is
+  logged; `shutdown` still attempts every line and reports every failure). A per-light lock serializes each write and state update.
   Crysta and DaqTrLight stage `setpower` while off without writing; the next
   successful `light_on` applies that request and clears `level_staged`.
   Without a staged request, each enable writes and records 1.0 V clamped to
@@ -526,9 +683,35 @@ Answers to the camera and laser items in 0.2.6's "Known issues" are marked "Answ
   `initializesdk` takes the vendor parameters as keywords (defaults unchanged; `regional_lut` = a file path or
   `nothing`), still prints the board count and the constructor's flag, and now also returns them as
   `(; n_boards_found, constructed_ok)`. Checked without the DLL against the binding's lowered `foreigncall`.
+- `Triggerscope4`: the serial read and write timeouts are set before every command. LibSerialPort's timeout is a
+  budget that every read spends, and set once at `openport`, the 10 s budget ran out after a few thousand commands:
+  then a command failed, the port was reset, and a DAC write was lost. `rwtimeout` is now the limit of one command.
+- `Triggerscope4` has a per-scope lock (`scope.lock`, a `ReentrantLock`), held by every command function across its
+  write and its reply read, so tasks sharing one scope (two attenuators on different DACs, say) can no longer take
+  each other's replies. `setdac`, `progdac`, `progwave`, `setrange` and the DAC output and range setters also read
+  or update the cached range and encode the voltage inside that transaction: a range change by another task can no
+  longer land between a code's encoding and its write (5 V encoded on 0-5 V, then `RANGE` to 0-10 V, put out 10 V).
+  `setrange` and the panel's range setter record the new range only after the `RANGE` command succeeds, so a failed
+  command leaves the stored range, and the encoding of later voltages, matching the board. The positional constructor
+  without the lock still works.
+- `volttooutput` (and so `setdac`, `progdac`, `progwave` and the DAC output setter) throws an `ArgumentError` for a
+  voltage that is not finite or whose rounded code falls outside 0-65535, before anything is sent; such a code used
+  to be sent. Every voltage that gave a valid code before gives the same code (a value a hair past an end still
+  rounds to the end code). New exported `dac_range_volts(range)` gives a range's span. A failed serial command's
+  error names the port and the cause.
+- `progttl` no longer throws a `MethodError` after sending its command: it wrote the value into `ttloutputs` (the TTL
+  channel count); it now stores it in `ttlvalues`, after the reply.
 
 ### Changed
 
+- **Breaking:** `createtask(::NIdaq, ...)` returns an `NIDAQmx.DAQTask` (`NIDAQmx.AITask`, `AOTask`, `DITask` or
+  `DOTask`) instead of a `DAQmx.Task`, and `NIdaq`'s methods dispatch on those types.
+- **Breaking:** `NIdaq` failures throw `NIDAQmx.DAQmxError` instead of `DAQmx.DAQmxError`; its message is NI's
+  extended error information for the call.
+- **Breaking:** the NI-DAQmx names an instrument used from DAQmx.jl are `MicroscopeControl.NIDAQmx`'s; the task type is
+  `DAQTask`, not `Task`, and the channel descriptors' supertype is `DAQChannel`, not `AbstractChannel`. See the top
+  of this section for the repin.
+- **Breaking:** `NIdaq` `readvoltage` on a single-line digital input task returns 0 or 1, not the port word (see Fixed).
 - The simulated stages (`SimStage1d`, `SimStage2d`, `SimStage3d`) log their per-call status lines through `@debug` instead of
   printing them to stdout, so by default calling a simulated stage writes nothing to stdout or stderr. Debug logging
   shows them (through the logger, on stderr), for example with `JULIA_DEBUG=MicroscopeControl`. Other output is
@@ -578,11 +761,15 @@ Answers to the camera and laser items in 0.2.6's "Known issues" are marked "Answ
 
 ### Removed
 
+- `DAQmx` (DAQmx.jl) is no longer a dependency, so MicroscopeControl has no unregistered dependency and installs
+  with a single `Pkg.add`. The README's and the `mc-system-design` skill's recipe for adding it by hand are gone.
 - `ImageView` is no longer a dependency. No source file loaded it, and its `__init__` needs a display, so a
   downstream package's checks that load every dependency needed `xvfb` for it.
 
 ### Documentation
 
+- An NI-DAQmx page documents `MicroscopeControl.NIDAQmx`'s Julia layer and how to call its raw wrappers; the module
+  docstring lists what the suite tests and what it does not.
 - The documentation site has one API page per device class (cameras, stages, light sources, DAQ and FPGA boards,
   attenuators, spatial light modulators, Triggerscope), each with the interface, the simulated device and every
   driver, then the driver internals. Every docstring in the package is on a page: after building, `docs/make.jl`
@@ -627,7 +814,7 @@ Answers to the camera and laser items in 0.2.6's "Known issues" are marked "Answ
   - `ThorcamDCXCamera`'s `getdata` does not wait for a sequence and does not check its buffer copies, so a stack
     read too early has frames that were never exposed.
   - The stage control panel reads a `stagelabel` field the simulated stages do not have, so `gui` throws on them.
-  - Triggerscope sequence programming: `progttl` throws after sending its command, and `progarray` cannot complete.
+  - Triggerscope sequence programming: `progarray` cannot complete.
   - `genblazed!` with its default `blaze_end` throws `UndefVarError`.
 
 ## [0.2.6] - 2026-10-01

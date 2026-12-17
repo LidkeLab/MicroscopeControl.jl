@@ -54,6 +54,9 @@ include("nidaq/NIDAQcard.jl")
 include("simulated_light/SimulatedLight.jl")
 @reexport using .SimulatedLight
 
+include("coherent_sapphire_561/CoherentSapphire.jl")
+@reexport using .CoherentSapphireControl
+
 include("tcube_laser/TCubeLaserControl.jl")
 @reexport using .TCubeLaserControl
 
@@ -62,6 +65,9 @@ include("simulated_diode_laser/SimulatedDiodeLaser.jl")
 
 include("daq_transmission_light/TransmissionDaqControl.jl")
 @reexport using .TransmissionDaqControl
+
+include("shutter_ttl/ShutterTTL.jl")
+@reexport using .ShutterTTLControl
 
 include("crysta_laser_561/CrystaLaserControl.jl")
 @reexport using .CrystaLaserControl
@@ -88,6 +94,17 @@ include("meadowlark_slm/Meadowlark.jl")
 # FPGA DAC implementation
 include("xem_dac/XEM_DAC.jl")
 @reexport using .XEM_DAC
+
+# Beam steering (depends on Triggerscope): the backends first, then the devices
+# built on top of them.
+include("beam_steering_backends/BeamSteeringBackends.jl")
+@reexport using .BeamSteeringBackends
+
+include("galvo_mirrors/GalvoControl.jl")
+@reexport using .GalvoControl
+
+include("eod_deflector/EODControl.jl")
+@reexport using .EODControl
 
 # Work in progress - uncomment when ready
 # include("mcl_micro_positioner/MCLMicroPositioner.jl")

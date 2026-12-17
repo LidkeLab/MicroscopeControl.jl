@@ -22,8 +22,9 @@ mutable struct RecordingDAQ <: DAQ
     devices::Vector{String}
     reserved::Dict{String,Int}
     finalizer_fails::Bool
+    clear_hook::Any
 end
-RecordingDAQ(; devices=["Fake1", "Fake2"]) = RecordingDAQ("recording DAQ", Dict(), [], Set(), [], 0, nothing, nothing, devices, Dict(), false)
+RecordingDAQ(; devices=["Fake1", "Fake2"]) = RecordingDAQ("recording DAQ", Dict(), [], Set(), [], 0, nothing, nothing, devices, Dict(), false, nothing)
 function fail!(daq, stage, channel, error=ErrorException("$stage failed on $channel"); voltage=nothing)
     push!(daq.failures, (stage, channel, error, voltage))
     return error
@@ -49,7 +50,7 @@ function MC.createtask(daq::RecordingDAQ, kind::String, channel::String; min_val
     push!(daq.open_tasks, daq.next_id)
     task = RecordedTask(daq.next_id, kind, channel)
     finalizer(task) do t
-        # After explicit clear fails, DAQmx.Task retries clear on GC.
+        # After explicit clear fails, an NIDAQmx.DAQTask retries clear on GC.
         if t.id in daq.open_tasks && !daq.finalizer_fails
             push!(daq.calls, (:finalize, t.kind, t.channel))
             delete!(daq.open_tasks, t.id)
@@ -71,6 +72,7 @@ end
 function MC.deletetask(daq::RecordingDAQ, task::RecordedTask)
     @assert task.id in daq.open_tasks
     push!(daq.calls, (:delete, task.kind, task.channel))
+    daq.clear_hook === nothing || daq.clear_hook(task)
     try
         maybe_fail!(daq, :delete_reserved, task.channel)
     catch
@@ -105,6 +107,12 @@ panel_figure(result) = result isa PanelScreen ? result.figure : result
 make_light(T, daq=RecordingDAQ(); kwargs...) = T === VortranLaser ?
     T(; daq, ao_channel=AO, do_channel=DO, kwargs...) : T(; daq, channel=AO, kwargs...)
 enable_channel(T) = T === VortranLaser ? DO : AO
+# The lights whose emission is a separate DO line: the Vortran, and a DaqTrLight given a `do_channel`
+# (a lamp whose controller needs a TTL to switch fully off). They share one implementation.
+const ENABLE_LINE_MAKERS = (
+    "VortranLaser" => (daq -> make_light(VortranLaser, daq)),
+    "DaqTrLight with do_channel" => (daq -> DaqTrLight(; daq, channel=AO, do_channel=DO)),
+)
 writes(daq) = filter(c -> first(c) == :write, daq.calls)
 function caught(f)
     try
@@ -206,9 +214,9 @@ end
         end
     end
 
-    @testset "Vortran level and enable are separate" begin
+    @testset "Level and enable are separate: $name" for (name, make) in ENABLE_LINE_MAKERS
         daq = RecordingDAQ()
-        light = make_light(VortranLaser, daq)
+        light = make(daq)
         initialize(light)
         @test writes(daq) == [(:write, "DO", DO, 0.0)]
         @test isnan(light.level_requested) && !haskey(daq.lines, AO)
@@ -219,8 +227,109 @@ end
         light_on(light)
         @test daq.lines[DO] == 1.0 && daq.lines[AO] == 2.5
         @test light.level_requested == 2.5
+        light_off(light)
+        @test !light.properties.is_on && daq.lines[DO] == 0.0 && daq.lines[AO] == 2.5   # off is the line
         initialize(light)
         @test !light.properties.is_on && daq.lines[DO] == 0.0 && daq.lines[AO] == 2.5
+        @test isempty(daq.open_tasks)
+    end
+
+    @testset "DaqTrLight with a do_channel: construction and export" begin
+        daq = RecordingDAQ()
+        lamp = DaqTrLight(; daq, unique_id="lamp", channel=AO, do_channel=DO)
+        @test lamp.channel == AO && lamp.do_channel == DO && lamp.channelsDO == [DO]
+        @test isempty(daq.calls)                                   # named channels: no discovery
+        @test MC.HardwareImplementations.TransmissionDaqControl.has_enable_line(lamp)
+        attributes = export_state(lamp)[1]
+        @test attributes["channel"] == AO && attributes["do_channel"] == DO
+        one_line = DaqTrLight(; daq, channel=AO)
+        @test one_line.do_channel == "" && !haskey(export_state(one_line)[1], "do_channel")
+        @test !MC.HardwareImplementations.TransmissionDaqControl.has_enable_line(one_line)
+        @test_throws ArgumentError DaqTrLight(; daq, channel=AO, do_channel=" ")
+    end
+
+    @testset "DaqTrLight do_channel names exactly one line" begin
+        for bad in ("Named/port0", "Named/port0/line0:3", "Named/port0/line0,Named/port0/line1", "Named/ao0", "")
+            daq = RecordingDAQ()
+            @test_throws ArgumentError DaqTrLight(; daq, channel=AO, do_channel=bad)
+            @test isempty(daq.calls)
+        end
+        @test DaqTrLight(; daq=RecordingDAQ(), channel=AO, do_channel="Named/Port0/Line3").do_channel == "Named/Port0/Line3"
+    end
+
+    @testset "Every named digital line is exactly one line" begin
+        makers = (ShutterTTL => ((daq, ch) -> ShutterTTL(ch; daq)),
+                  DaqTrLight => ((daq, ch) -> DaqTrLight(; daq, channel=AO, do_channel=ch)),
+                  VortranLaser => ((daq, ch) -> VortranLaser(; daq, ao_channel=AO, do_channel=ch)))
+        for (T, make) in makers
+            for bad in ("Named/port0", "Named/port0/line0:3", "Named/port0/line0,Named/port0/line1", "")
+                daq = RecordingDAQ()
+                @test_throws ArgumentError make(daq, bad)
+                @test isempty(daq.calls)
+            end
+            @test make(RecordingDAQ(), "Named/port0/line3") isa T
+        end
+        # With no AO channel given, construction would run discovery: a bad line is refused before any DAQ call.
+        for T in (DaqTrLight, VortranLaser), bad in ("Named/port0", "Named/port0/line0:3", "")
+            daq = RecordingDAQ()
+            @test_throws ArgumentError T(; daq, do_channel=bad)
+            @test isempty(daq.calls)
+        end
+        # A line number that does not fit an Int is not a line.
+        daq = RecordingDAQ()
+        @test_throws ArgumentError ShutterTTL("Dev1/port0/line9223372036854775808"; daq)
+        @test MC.NIDAQcard.single_line("Dev1/port0/line9223372036854775808") === nothing
+    end
+
+    @testset "A VortranLaser with an AO channel and no DO line from discovery" begin
+        for command in (light_on, light_off, initialize, shutdown)
+            daq = RecordingDAQ(; devices=String[])
+            v = @test_logs (:warn, r"not available") VortranLaser(; daq, ao_channel=AO, unique_id="no DO")
+            @test_throws r"no DO.*missing do_channel" command(v)
+            @test writes(daq) == (command in (light_off, shutdown) ? [(:write, "AO", AO, 0.0)] : [])
+        end
+    end
+
+    @testset "The write's error is the one thrown and the clear's is logged when both fail" begin
+        for T in TYPES
+            daq = RecordingDAQ()
+            light = make_light(T, daq)
+            write_error = fail!(daq, :write, enable_channel(T); voltage=1.0)
+            fail!(daq, :delete, enable_channel(T), ErrorException("clear failed"))
+            e = @test_logs (:error, r"clearing the .* task on .* failed.*may not have been released") caught(() -> light_on(light))
+            @test e === write_error
+        end
+    end
+
+    @testset "Two shutter commands cannot record out of order" begin
+        daq = RecordingDAQ()
+        sh = ShutterTTL("Named/port0/line3"; daq)
+        yielded = Ref(false)
+        daq.clear_hook = _ -> (yielded[] || (yielded[] = true; yield()))
+        a = @async open_shutter(sh)
+        b = @async close_shutter(sh)
+        wait(a); wait(b)
+        @test sh.is_open_requested === false
+        @test [c[4] for c in writes(daq)] == [1.0, 0.0]
+    end
+
+    @testset "DaqTrLight with do_channel needs an AO channel" begin
+        # One enumerated device and the default device_index = 2: discovery warns and finds no AO channel.
+        daq = RecordingDAQ(devices=["Fake1"])
+        @test_logs (:warn, r"not available") @test_throws ArgumentError DaqTrLight(; daq, do_channel=DO)
+        @test isempty(writes(daq))
+        # A discovery failure leaves it empty too.
+        daq = RecordingDAQ()
+        fail!(daq, :discovery, "AO")
+        @test_logs (:warn, r"discovery failed") @test_throws ArgumentError DaqTrLight(; daq, do_channel=DO)
+        # A resolved AO channel builds the light, with the named DO line.
+        daq = RecordingDAQ()
+        lamp = DaqTrLight(; daq, do_channel=DO)
+        @test lamp.channel == "Fake2/ao0" && lamp.do_channel == DO && lamp.channelsDO == [DO]
+        # Without do_channel nothing changes: the empty channel is still built, and still throws at the first command.
+        daq = RecordingDAQ(devices=["Fake1"])
+        light = @test_logs (:warn, r"not available") DaqTrLight(; daq)
+        @test light.channel == "" && !MC.HardwareImplementations.TransmissionDaqControl.has_enable_line(light)
     end
 
     @testset "Validation and truthful voltage metadata" begin
@@ -273,7 +382,7 @@ end
             fail!(daq, stage, enable_channel(T))
             @test caught(() -> command(light)) isa Exception
             @test light.properties.is_on
-            @test isempty(daq.open_tasks) # also checks finally on failed setvoltage
+            @test isempty(daq.open_tasks) # also checks the clear after a failed setvoltage
         end
     end
 
@@ -316,10 +425,10 @@ end
         end
     end
 
-    @testset "Vortran off fallback and independent shutdown attempts" begin
+    @testset "Off fallback and independent shutdown attempts: $name" for (name, make) in ENABLE_LINE_MAKERS
         for ao_fails in (false, true)
             daq = RecordingDAQ()
-            light = make_light(VortranLaser, daq)
+            light = make(daq)
             setpower(light, 2.5)
             light_on(light)
             empty!(daq.calls)
@@ -332,7 +441,7 @@ end
         end
         for stage in (:create, :write, :delete), do_fails in (false, true), ao_fails in (false, true)
             daq = RecordingDAQ()
-            light = make_light(VortranLaser, daq)
+            light = make(daq)
             setpower(light, 2.5)
             light_on(light)
             empty!(daq.calls)
@@ -368,10 +477,6 @@ end
         daq = RecordingDAQ()
         no_ao = VortranLaser(; daq, ao_channel="", do_channel=DO, unique_id="no AO")
         @test_throws r"no AO.*missing ao_channel" setpower(no_ao, 2.5)
-        no_do = VortranLaser(; daq, ao_channel=AO, do_channel="", unique_id="no DO")
-        for command in (light_on, light_off, initialize, shutdown)
-            @test_throws r"no DO.*missing do_channel" command(no_do)
-        end
         @test !haskey(daq.lines, "")
     end
 
@@ -433,10 +538,10 @@ end
         # A failed real driver in the middle does not strand either neighboring driver.
         daq = RecordingDAQ()
         a = CrystaLaser(; daq, channel="a")
-        b = VortranLaser(; daq, ao_channel="b-AO", do_channel="b-DO", unique_id="488 middle")
+        b = VortranLaser(; daq, ao_channel="b-AO", do_channel="b/port0/line1", unique_id="488 middle")
         c = DaqTrLight(; daq, channel="c")
         foreach(light_on, (a, b, c))
-        fail!(daq, :write, "b-DO")
+        fail!(daq, :write, "b/port0/line1")
         e = caught(() -> lights_off((a, b, c)))
         @test e isa MC.LightsOffError
         @test !a.properties.is_on && b.properties.is_on && !c.properties.is_on

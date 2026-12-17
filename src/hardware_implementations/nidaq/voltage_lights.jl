@@ -1,15 +1,3 @@
-# One short-lived task per command. Cleanup is part of the write: a failed
-# deletion must not let a caller record the command as successful.
-function _write_voltage(daq::DAQ, kind::String, channel::String, voltage::Float64)
-    task = createtask(daq, kind, channel)
-    try
-        setvoltage(daq, task, voltage)
-    finally
-        deletetask(daq, task)
-    end
-    return nothing
-end
-
 # Keep the legacy discovery order, including a partially discovered AO list.
 # A supplied channel bypasses discovery for that kind of output.
 function _light_channels(daq::DAQ, name, device_index; ao=nothing, do_line=nothing)
@@ -59,7 +47,7 @@ end
 function _darken_after_failure!(light, kind, channel)
     try
         isempty(strip(channel)) && error("$(light.unique_id): missing darkening channel")
-        _write_voltage(light.daq, kind, channel, 0.0)
+        write_line(light.daq, kind, channel, 0.0)
         light.properties.is_on = false
     catch
         light.properties.is_on = true # off cannot be claimed
@@ -73,7 +61,7 @@ function _single_line_setpower!(light, voltage::Float64)
         _check_voltage(light, voltage)
         if light.line_enabled
             try
-                _write_voltage(light.daq, "AO", channel, voltage)
+                write_line(light.daq, "AO", channel, voltage)
             catch
                 light.line_enabled = false
                 _darken_after_failure!(light, "AO", channel)
@@ -92,7 +80,7 @@ function _single_line_on!(light)
         voltage = light.level_staged ? light.level_requested : clamp(1.0, light.min_voltage, light.max_voltage)
         try
             channel = _light_channel(light, :channel)
-            _write_voltage(light.daq, "AO", channel, voltage)
+            write_line(light.daq, "AO", channel, voltage)
         catch
             _darken_after_failure!(light, "AO", light.channel)
             rethrow()
@@ -111,7 +99,7 @@ function _single_line_off!(light; clear_stage=false)
         clear_stage && (light.level_staged = false)
         try
             channel = _light_channel(light, :channel)
-            _write_voltage(light.daq, "AO", channel, 0.0)
+            write_line(light.daq, "AO", channel, 0.0)
         catch
             light.properties.is_on = true # off cannot be claimed
             rethrow()
@@ -151,4 +139,103 @@ function _voltage_light_state(light; separate_enable=false)
         return attributes, light.daq
     end
     return attributes, nothing, Dict{String,Any}("daq" => export_state(daq))
+end
+
+# ---- a level on an AO channel and emission on a separate DO line ---------------------------------
+# Shared by `VortranLaser` and a `DaqTrLight` built with a `do_channel`. `ao` names the light's field
+# holding the AO channel (`:ao_channel` on the Vortran, `:channel` on the DaqTrLight); the DO line is
+# always `do_channel`. The DO line alone decides emission: DO low is dark whatever the AO holds.
+
+function _enable_line_initialize!(light)
+    lock(light.lock) do
+        try
+            channel = _light_channel(light, :do_channel)
+            write_line(light.daq, "DO", channel, 0.0)
+        catch
+            light.properties.is_on = true
+            rethrow()
+        end
+        light.properties.is_on = false
+    end
+    return nothing
+end
+
+function _enable_line_setpower!(light, voltage::Float64, ao::Symbol)
+    lock(light.lock) do
+        channel = _light_channel(light, ao)
+        _check_voltage(light, voltage)
+        try
+            write_line(light.daq, "AO", channel, voltage)
+        catch
+            if light.properties.is_on
+                _darken_after_failure!(light, "DO", light.do_channel)
+            end
+            rethrow()
+        end
+        _record_level!(light, voltage)
+    end
+    return nothing
+end
+
+function _enable_line_on!(light)
+    lock(light.lock) do
+        channel = _light_channel(light, :do_channel)
+        try
+            write_line(light.daq, "DO", channel, 1.0)
+        catch
+            _darken_after_failure!(light, "DO", channel)
+            rethrow()
+        end
+        light.properties.is_on = true
+    end
+    return nothing
+end
+
+function _enable_line_off!(light, ao::Symbol)
+    lock(light.lock) do
+        try
+            channel = _light_channel(light, :do_channel)
+            write_line(light.daq, "DO", channel, 0.0)
+        catch
+            light.properties.is_on = true
+            # DO is enabled or unknown. AO 0 lowers output but does not
+            # extinguish it; preserve the DO error and possible-emission report.
+            try
+                channel = _light_channel(light, ao)
+                write_line(light.daq, "AO", channel, 0.0)
+                _record_level!(light, 0.0)
+            catch
+                # The original switch-off failure must still reach the caller.
+            end
+            rethrow()
+        end
+        light.properties.is_on = false
+    end
+    return nothing
+end
+
+function _enable_line_shutdown!(light, ao::Symbol)
+    lock(light.lock) do
+        failures = Pair{String,Any}[]
+        try
+            channel = _light_channel(light, :do_channel)
+            write_line(light.daq, "DO", channel, 0.0)
+            light.properties.is_on = false
+        catch e
+            light.properties.is_on = true
+            push!(failures, "DO" => e)
+        end
+        try
+            channel = _light_channel(light, ao)
+            write_line(light.daq, "AO", channel, 0.0)
+            _record_level!(light, 0.0)
+        catch e
+            push!(failures, "AO" => e)
+        end
+        if !isempty(failures)
+            error("$(light.unique_id) shutdown failed: " *
+                join(("$line: $(sprint(showerror, cause))" for (line, cause) in failures), "; "))
+        end
+    end
+    return nothing
 end

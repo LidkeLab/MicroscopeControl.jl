@@ -6,8 +6,10 @@ CurrentModule = MicroscopeControl
 
 A DAQ card is a subtype of `DAQ`. Its interface creates a task on a named channel (`createtask`), writes or reads a
 voltage through that task (`setvoltage`, `readvoltage`) and deletes it (`deletetask`); `showdevices` and
-`showchannels` list what the driver finds. `NIdaq` is the National Instruments driver, through DAQmx.jl, and
-`NIDAQModulator` drives a light's analog input from one of its outputs.
+`showchannels` list what the driver finds. `NIdaq` is the National Instruments driver; it runs on
+[`MicroscopeControl.NIDAQmx`](@ref), the whole NI-DAQmx C API (see [NI-DAQmx](nidaqmx.md)), whose task types
+`createtask` returns and whose `DAQmxError` it throws. `NIDAQModulator` drives a light's analog input from one of its
+outputs.
 
 The Opal Kelly XEM boards are not `DAQ`s and have no abstract type: `XEM` controls an FPGA board whose exposure
 timing is selected through NI DAQ outputs, and `XEM_dac` uses one as a four-channel DAC.
@@ -24,6 +26,17 @@ Filter = t -> Main.mc_public(t)
 
 ```@autodocs
 Modules = [HardwareImplementations.NIDAQcard]
+Order = [:module, :type, :function, :constant, :macro]
+Filter = t -> Main.mc_public(t)
+```
+
+## TTL shutter on an NI line
+
+`ShutterTTL` is a shutter switched by one digital output line of an NI card, high to open and low to close. It
+belongs to no interface; it has no readback, so what it reports is the state of the last completed command (`is_open_requested`).
+
+```@autodocs
+Modules = [HardwareImplementations.ShutterTTLControl]
 Order = [:module, :type, :function, :constant, :macro]
 Filter = t -> Main.mc_public(t)
 ```
@@ -47,7 +60,7 @@ Filter = t -> Main.mc_public(t)
 ## DAQ internals
 
 ```@autodocs
-Modules = [HardwareInterfaces.DAQInterface, HardwareImplementations.NIDAQcard, HardwareImplementations.OK_XEM,
-           HardwareImplementations.XEM_DAC]
+Modules = [HardwareInterfaces.DAQInterface, HardwareImplementations.NIDAQcard, HardwareImplementations.ShutterTTLControl,
+           HardwareImplementations.OK_XEM, HardwareImplementations.XEM_DAC]
 Filter = t -> Main.mc_internal(t)
 ```

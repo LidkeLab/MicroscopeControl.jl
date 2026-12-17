@@ -25,6 +25,12 @@ include("hardware_interfaces/HardwareInterfaces.jl")
 using .HardwareInterfaces.LightSourceInterface: LightsOffError
 public LightsOffError
 
+# NI's NI-DAQmx C API, all of it (generated from NI's header), and a Julia layer over it. A public submodule, not
+# exported, and none of its names are brought into this module: `using MicroscopeControl.NIDAQmx`. Defined before
+# the hardware implementations because the NI card driver (`NIdaq`) runs on it.
+include("hardware_implementations/nidaq/nidaqmx/NIDAQmx.jl")
+public NIDAQmx
+
 # Hardware implementations (concrete device drivers)
 include("hardware_implementations/HardwareImplementations.jl")
 @reexport using .HardwareImplementations
@@ -33,6 +39,17 @@ include("hardware_implementations/HardwareImplementations.jl")
 # exported. For driver authors and for downstream tests of a light that takes a `modulator`.
 using .HardwareInterfaces.LightSourceInterface: output_id, open_modulator!, close_modulator!, RecordingModulator, modulation_violations
 public output_id, open_modulator!, close_modulator!, RecordingModulator, modulation_violations
+
+# Beam steering: only the device API is exported. The calibration arithmetic, the limit helpers, the backend contract
+# (for backend authors and fakes) and the amplifier conversions are public, not exported.
+using .HardwareInterfaces.BeamSteeringInterface: voltage_to_angle, angle_to_voltage, angle_setpoint_voltage,
+    checklimits, resolve_limits, gridpoints, write_voltages!, openbackend!, closebackend!,
+    backend_limits
+using .HardwareImplementations.BeamSteeringBackends: rangelimits, min_voltage_step
+using .HardwareImplementations.EODControl: crystal_limits, amplifier_factor, tocrystal, todaq
+public voltage_to_angle, angle_to_voltage, angle_setpoint_voltage, checklimits, resolve_limits, gridpoints,
+    write_voltages!, openbackend!, closebackend!, backend_limits,
+    rangelimits, min_voltage_step, crystal_limits, amplifier_factor, tocrystal, todaq
 
 # HDF5 file saving utilities
 include("h5_file_saving.jl")
