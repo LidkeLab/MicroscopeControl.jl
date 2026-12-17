@@ -43,8 +43,9 @@ task_call_names(t) = first.(task_calls(t))
         end
         @test N.to_c_type(UInt32) === UInt32 && N.to_c_type(Float32) === Float64 && N.to_c_type(Int64) === Int64
         # The generated file says how it was made, and the generator's environment pins the Clang.jl that made it.
-        stamp = first(read(joinpath(pkgdir(MC), "src", "hardware_implementations", "nidaq", "nidaqmx", "libnidaqmx.jl"),
-                           String), 2000)
+        # Line endings normalized: a Windows checkout with core.autocrlf reads the sources with CRLF.
+        stamp = first(replace(read(joinpath(pkgdir(MC), "src", "hardware_implementations", "nidaq", "nidaqmx",
+                                            "libnidaqmx.jl"), String), "\r\n" => "\n"), 2000)
         m = match(r"(?m)^#   command:  julia --project=gen/nidaqmx gen/nidaqmx/generator\.jl (\S+NIDAQmx\.h) version=(\S+)",
                   stamp)
         @test m !== nothing && occursin(m.captures[2], m.captures[1])
@@ -83,7 +84,7 @@ task_call_names(t) = first.(task_calls(t))
         dir = joinpath(pkgdir(MC), "src", "hardware_implementations", "nidaq", "nidaqmx")
         for f in readdir(dir; join = true)
             (endswith(f, ".jl") && basename(f) != "libnidaqmx.jl") || continue
-            text = read(f, String)
+            text = replace(read(f, String), "\r\n" => "\n")   # CRLF on a Windows checkout with core.autocrlf
             @test (basename(f), occursin(r"\bpointer\(", text)) == (basename(f), false)
             unsafe = [m.match for m in eachmatch(r"(?m)^(?!\s*#)[^\n]*unsafe_convert[^\n]*", text)]
             @test (basename(f), unsafe) == (basename(f), basename(f) == "types.jl" ?
