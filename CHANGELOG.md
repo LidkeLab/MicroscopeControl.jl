@@ -49,6 +49,17 @@ source, not observed. Hardware checks are owed at each instrument's repin.
 
 ### Added
 
+- **`IDSPeakCamera`**: a driver for IDS USB3 Vision cameras through the IDS peak comfortC library
+  (`ids_peak_comfort_c.dll`, IDS peak 26.06.2, library 1.16.0), opened by serial number, written by Ali Kazemi against
+  a U3-3040CP-M-GL. `capture`, `live`, `sequence`, `abort`, `getlastframe`, `getdata`, `export_state` and the shared
+  control panel; exposure, frame rate, region (`CameraROI`, counted from 1), internal, software and external trigger
+  (line and edge), pixel formats Mono8, Mono10, Mono12 and the packed Mono10p/Mono12p, analog and digital gain, and
+  any further GenICam feature by name through `features =` at construction and the module functions
+  `IDSPeak.getfeature`/`IDSPeak.setfeature!` (not exported), with `IDSPeak.list_cameras` and `IDSPeak.temperature`.
+  The library's path comes from `MICROSCOPECONTROL_LIBIDSPEAK`, else the installer's `IDS_PEAK_COMFORT_SDK_PATH`.
+  Vendor facts the driver relies on are in `src/hardware_implementations/ids_camera/BINDING.md`. Tested against a
+  recording fake of the library (`test/ids_peak_fake.jl`), which nothing replaces globally: the camera holds it as a
+  value. Hardware verification is recorded by the downstream repo that pins the tag.
 - **`DaqTrLight(; do_channel)`: a transmitted light with a separate TTL enable line.** For a lamp or lamp driver that
   is not fully dark with 0 V on its analog input, so the analog line alone cannot switch it off: `channel` holds the
   level (AO, volts) and `do_channel` the emission (DO), one digital line (`.../portN/lineK`; a port, a range or a
@@ -473,6 +484,8 @@ source, not observed. Hardware checks are owed at each instrument's repin.
 
 ### Fixed
 
+- Two NI-DAQmx tests that read source files as text failed on a Windows checkout with `core.autocrlf`: a regex
+  capture ended in `"\r"`. They now normalize line endings before matching.
 - NI-DAQmx, in the layer moved in from DAQmx.jl (checked against a recording stand-in for NI's library):
   - No Julia memory reaches NI's library through an unrooted pointer. DAQmx.jl passed strings and buffers as
     `pointer(...)` with nothing keeping the object alive for the call; strings, buffers and out-parameters now go to
