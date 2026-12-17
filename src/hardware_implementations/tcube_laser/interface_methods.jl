@@ -528,6 +528,22 @@ function read_photocurrent_word(light::TCubeLaser)
 end
 
 """
+    settled_photocurrent_word(light) -> (settled::Bool, last::Int, previous::Int)
+
+Read the photocurrent word until two successive readings differ by at most `REFERENCE_SETTLE_TOL` of the larger, at
+most `REFERENCE_MAX_READS` reads (see [`REFERENCE_DWELL_S`](@ref)). `last` is the last reading either way.
+"""
+function settled_photocurrent_word(light::TCubeLaser)
+    previous = read_photocurrent_word(light)
+    for k in 2:REFERENCE_MAX_READS
+        last = read_photocurrent_word(light)
+        settled = abs(last - previous) <= REFERENCE_SETTLE_TOL * max(abs(last), abs(previous))
+        (settled || k == REFERENCE_MAX_READS) && return (settled = settled, last = last, previous = previous)
+        previous = last
+    end
+end
+
+"""
     SETPOINT_CONFIRM_TIMEOUT_S, SETPOINT_READBACK_TOLERANCE
 
 How long [`send_setpoint`](@ref) waits for the polled setpoint to show the code
@@ -676,14 +692,23 @@ function check_lock(light::TCubeLaser{ConstantPhotocurrent}, code)
 end
 
 """
-    REFERENCE_DWELL_S
+    REFERENCE_DWELL_S, REFERENCE_SETTLE_TOL, REFERENCE_MAX_READS
 
-How long the calibration-reference re-check holds the diode at `ref_current_mA` before it reads the photodiode.
-Fixed and short, so the reference emission does not grow with `lock_check_s`. The diode current settles far faster.
+How the calibration-reference re-check reads the photodiode at `ref_current_mA`: it waits `REFERENCE_DWELL_S[]`
+seconds after the setpoint, then reads (each read is a fresh `LD_RequestReadings` pair, about `2 x REQUEST_WAIT_S`)
+until two successive readings differ by at most `REFERENCE_SETTLE_TOL` of the larger, and compares the last. If no
+two successive readings of the first `REFERENCE_MAX_READS` agree, the check refuses. Not tied to `lock_check_s`.
 
-`[limitation]` unvalidated on hardware (rig check R2).
+Why it waits for agreement: on the 642 nm SLM-path TLD001 (64865766, 2026-12-17), the photodiode passes through a
+switch-on transient. Stepped from off to 85 mA in open loop, it read 6.9 uA (current not yet up), then 59.9 uA, then
+settled to 46.7 uA about 0.6 s after the setpoint; another switch-on overshot to 52.8 uA. A single read 0.1 s after
+the setpoint, as this check made before, fell inside it: it refused at 152 % of the reference after an overnight
+cold start (2026-12-17) and at 63 % (2026-12-04), while the settled readings matched the calibration to within 5 %.
+See the tcube_laser `CALIBRATION.md`.
 """
-const REFERENCE_DWELL_S = 0.1
+const REFERENCE_DWELL_S = Ref(0.3)
+const REFERENCE_SETTLE_TOL = 0.02
+const REFERENCE_MAX_READS = 15
 
 """
     check_scale!(light::TCubeLaser{ConstantPhotocurrent})
@@ -699,13 +724,15 @@ the current ceiling (nothing is sent if that throws), zeroes and disables the ou
 enters open loop ([`set_open_loop!`](@ref), which confirms it from a fresh status read
 before the enable), enables, sends the setpoint for `ref_current_mA` (after the enable: a
 setpoint sent with the output off is ignored), waits [`REFERENCE_DWELL_S`](@ref), reads the
-photocurrent, zeroes and disables again, and restores closed loop
-([`set_closed_loop!`](@ref)). It then compares the reading, decoded with `pd.tia_range`,
+photocurrent until two successive readings agree (the switch-on transient passes first),
+zeroes and disables again, and restores closed loop
+([`set_closed_loop!`](@ref)). It then compares the last reading, decoded with `pd.tia_range`,
 with `pd.ref_photocurrent_A`: it passes iff the reading is within a factor
-`pd.ref_ratio` of it, either way. The output is off afterwards, and `light_on` continues
-with its own enable.
+`pd.ref_ratio` of it, either way. Readings that never agree refuse, as a mismatch does. The
+output is off afterwards, and `light_on` continues with its own enable.
 
-Any failure inside the re-check (a `set_open_loop!` refusal, a command error, or a mismatch)
+Any failure inside the re-check (a `set_open_loop!` refusal, a command error, a reading that
+does not settle, or a mismatch)
 latches the refusal until the next `initialize`: `scale_refused` is set before the check
 starts and cleared only on a pass, so every later `light_on` refuses at once, without
 lighting the diode again. A command failure is also cleaned up
@@ -719,11 +746,13 @@ The reference is in amps, decoded with `tia_range`. A range the reading does not
 or a `tia_range` relabelled with W/A kept (the 642 nm rig's fact 6), fails the re-check. A
 correct range change, where the words do follow, passes.
 
-`[limitation]` the reference emission (open loop at `ref_current_mA` for about
-`REFERENCE_DWELL_S + 2 x REQUEST_WAIT_S` plus the setpoint confirm, no longer tied to
-`lock_check_s`) happens before the user's request at the first `light_on`.
+`[limitation]` the reference emission (open loop at `ref_current_mA` for
+`REFERENCE_DWELL_S` plus at least two reads of about `2 x REQUEST_WAIT_S` each, up to
+`REFERENCE_MAX_READS` of them, plus the setpoint confirm; about 1 s on the 642 nm rig,
+not tied to `lock_check_s`) happens before the user's request at the first `light_on`.
 
-`[limitation]` unvalidated on hardware.
+`[limitation]` the settling read is validated on one TLD001 (the 642 nm SLM-path cube,
+2026-12-17, at 85 mA); `REFERENCE_SETTLE_TOL` and `REFERENCE_MAX_READS` are not tuned beyond it.
 """
 check_scale!(light::TCubeLaser{ConstantCurrent}) = nothing
 function check_scale!(light::TCubeLaser{ConstantPhotocurrent})
@@ -746,8 +775,8 @@ function check_scale!(light::TCubeLaser{ConstantPhotocurrent})
         light.properties.is_on = true
         enable_output!(light)                     # (without a modulator exactly `LD_EnableOutput`)
         send_setpoint(light, setpoint_code(light, pd.ref_current_mA))   # after the enable: a setpoint sent with the output off is ignored
-        sleep(REFERENCE_DWELL_S)
-        w = read_photocurrent_word(light)
+        sleep(REFERENCE_DWELL_S[])
+        w = settled_photocurrent_word(light)      # the switch-on transient passes first (REFERENCE_DWELL_S)
         zero_then_disable(light)                  # off, and stored setpoint 0, before the mode command
         set_closed_loop!(light)
         w
@@ -755,6 +784,12 @@ function check_scale!(light::TCubeLaser{ConstantPhotocurrent})
         disable_after_failure(light, "the calibration-reference re-check")
         rethrow()
     end
+    word.settled || error(
+        "TCubeLaser $serialNo: light_on refused: at the calibration reference, $(pd.ref_current_mA) mA in open loop, the photodiode did not settle: " *
+        "no two successive readings of $(REFERENCE_MAX_READS) agreed within $(round(Int, 100 * REFERENCE_SETTLE_TOL)) % " *
+        "(the last: $(photocurrent_from_raw(light, word.previous, pd.tia_range)) A, then $(photocurrent_from_raw(light, word.last, pd.tia_range)) A). " *
+        "The output is off. Call initialize to try again.")
+    word = word.last
     measured = photocurrent_from_raw(light, word, pd.tia_range)
     ref = pd.ref_photocurrent_A
     if !(ref / pd.ref_ratio <= measured <= ref * pd.ref_ratio)
@@ -1045,8 +1080,9 @@ controller reports its current limit reached (`0x400`) or the photocurrent is be
 
 The first power-mode `light_on` after each `initialize` also runs the calibration-reference
 re-check ([`check_scale!`](@ref)): with a reference it drives the diode in open loop at
-`ref_current_mA` for about `REFERENCE_DWELL_S + 2 x REQUEST_WAIT_S` plus the setpoint
-confirm (not tied to `lock_check_s`), reads the photodiode and refuses on a mismatch,
+`ref_current_mA` until the photodiode reading settles (about 1 s on the 642 nm rig; see
+[`REFERENCE_DWELL_S`](@ref)), not tied to `lock_check_s`, and refuses on a mismatch or a
+reading that does not settle,
 leaving the output off; a mismatch latches until the next `initialize`, and later
 `light_on` calls refuse without lighting the diode again. Without a reference it warns
 once and carries on.

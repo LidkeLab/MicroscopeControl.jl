@@ -735,10 +735,11 @@
         @test SimDiodeLaser(; mode=ConstantPhotocurrent(), max_current=160.0, wa_calibration=TEST_WA_CALIBRATION, tia_range=1e-3, tec_stabilised=missing,
                             properties=LightSourceProperties("mW", 0.0, false, 1.0, 70.0),
                             ref_current_mA=90.0, ref_photocurrent_A=ref90A).pd.ref_photocurrent_A == ref90A
-        # N13: a matching reference: the exact sequence, then closed-loop emission.
+        # N13: a matching reference: the exact sequence (two agreeing reads), then closed-loop emission.
         l = readyr(); light_on(l)
         @test FK.calls == [guard..., "LD_SetLaserSetPoint", "LD_DisableOutput", "LD_SetOpenLoopMode", "LD_RequestStatusBits", "LD_RequestStatusBits", "LD_GetStatusBits",
                            "LD_EnableOutput", "LD_SetLaserSetPoint", "LD_GetLaserSetPoint",
+                           "LD_RequestReadings", "LD_RequestReadings", "LD_GetPhotoCurrentReading",
                            "LD_RequestReadings", "LD_RequestReadings", "LD_GetPhotoCurrentReading", "LD_SetLaserSetPoint", "LD_DisableOutput",
                            "LD_SetClosedLoopMode", "LD_RequestStatusBits", "LD_RequestStatusBits", "LD_GetStatusBits",
                            "LD_EnableOutput", "LD_SetLaserSetPoint", "LD_GetLaserSetPoint", lock_tail...]
@@ -763,6 +764,21 @@
         l = readyr(); FK.pd_scale[] = 2.0
         @test_throws r"calibration reference" light_on(l)
         @test !enabled()
+        # N16a: a switch-on transient is read through, not compared. The 642 nm SLM-path cube overshot after a cold
+        # start (2026-12-17); its first reading, 1.52x, refused under the old single read. Five reads here: 1.52 1.28
+        # 1.05 1.00 1.00, the last two agree.
+        l = readyr(); append!(FK.pd_transient, [1.52, 1.28, 1.05, 1.0]); empty!(FK.calls)
+        light_on(l)
+        @test enabled() && l.pd.scale_checked && isempty(FK.pd_transient)
+        @test count(==("LD_GetPhotoCurrentReading"), FK.calls[1:findfirst(==("LD_SetClosedLoopMode"), FK.calls)]) == 5
+        # N16b: readings that never agree refuse, off and in closed loop, latched until `initialize`.
+        l = readyr(); append!(FK.pd_transient, repeat([1.0, 1.1], 20))
+        @test_throws r"did not settle" light_on(l)
+        @test !enabled() && FK.bits[] & FK.CLOSED != 0 && !l.properties.is_on && l.pd.scale_refused
+        @test count(==("LD_GetPhotoCurrentReading"), FK.calls) >= TCube.REFERENCE_MAX_READS
+        @test_throws r"not lit again" light_on(l)
+        empty!(FK.pd_transient); initialize(l); light_on(l)
+        @test enabled() && l.pd.scale_checked
         # N17: a command failure during the re-check is cleaned up, and the laser needs `initialize`.
         l = readyr(); FK.setpoint_readback[] = UInt16(3)
         @test_logs (:error, r"calibration-reference re-check") match_mode = :any @test_throws ErrorException light_on(l)
