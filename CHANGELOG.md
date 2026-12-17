@@ -484,6 +484,15 @@ source, not observed. Hardware checks are owed at each instrument's repin.
 
 ### Fixed
 
+- **`TCubeLaser` in `ConstantPhotocurrent`: the calibration-reference check no longer refuses a healthy laser at
+  switch-on.** It read the photodiode once, 0.1 s after setting `ref_current_mA`, which falls inside the
+  photocurrent's switch-on transient: on quickbeam's SLM-path cube (64865766) the reading rises, overshoots by up to
+  about 30 % and settles within about 0.8 s. The check refused at 152 % of the reference after an overnight cold start
+  and at 63 % on another day, with the settled readings matching the calibration. It now waits `REFERENCE_DWELL_S`
+  (0.3 s, a `Ref`), then reads until two successive readings agree within 2 % (`REFERENCE_SETTLE_TOL`), at most
+  `REFERENCE_MAX_READS` (15) reads, and compares the last; readings that never agree refuse with their own message,
+  latched until `initialize` as a mismatch is. The reference emission at the first `light_on` is longer: about 1 s
+  on that cube, from about 0.4 s. The transient is recorded in the tcube_laser `CALIBRATION.md`.
 - Two NI-DAQmx tests that read source files as text failed on a Windows checkout with `core.autocrlf`: a regex
   capture ended in `"\r"`. They now normalize line endings before matching.
 - NI-DAQmx, in the layer moved in from DAQmx.jl (checked against a recording stand-in for NI's library):

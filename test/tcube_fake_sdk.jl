@@ -115,6 +115,12 @@ const current_raw = Ref{Union{Nothing,Int}}(nothing)
 
 "Raw photocurrent reading (`LD_GetPhotoCurrentReading`): an override of the photodiode model; `nothing` uses the model."
 const photocurrent_raw = Ref{Union{Nothing,Int}}(nothing)
+"""
+A switch-on transient: while not empty and the output is enabled, each `LD_GetPhotoCurrentReading` multiplies the
+photocurrent by the next factor (consumed). The 642 nm SLM-path cube read 0.15x, 1.28x, 1.05x, 1.02x, 1.01x of its settled value
+after a step from off to 85 mA (2026-12-17).
+"""
+const pd_transient = Float64[]
 
 "What each kind's getters return (set by its requests), and the state captured at its last request."
 const answered = Dict{Symbol,Any}()
@@ -276,6 +282,7 @@ function reset!(; limit_raw::Integer=23830, stored::Integer=0)
     stale_bits[] = nothing
     current_raw[] = nothing
     photocurrent_raw[] = nothing
+    empty!(pd_transient)
     empty!(answered)
     empty!(pending)
     pd_scale[] = 1.0
@@ -428,7 +435,9 @@ end
     end
     function LD_GetPhotoCurrentReading(serialNo)
         Main.FakeKinesis.record!("LD_GetPhotoCurrentReading")
-        return Main.FakeKinesis.answer(:readings).photocurrent
+        word = Main.FakeKinesis.answer(:readings).photocurrent
+        t = Main.FakeKinesis.pd_transient   # one factor per reading taken
+        return (Main.FakeKinesis.enabled() && !isempty(t)) ? round(Int, popfirst!(t) * word) : word
     end
     function LD_RequestStatusBits(serialNo)
         Main.FakeKinesis.stale_bits[] = nothing
@@ -490,4 +499,5 @@ end
 MicroscopeControl.HardwareImplementations.TCubeLaserControl.REQUEST_WAIT_S[] = 0.0
 MicroscopeControl.HardwareImplementations.TCubeLaserControl.CLAMP_WAIT_S[] = 0.0
 MicroscopeControl.HardwareImplementations.TCubeLaserControl.SETPOINT_CONFIRM_TIMEOUT_S[] = 0.05
+MicroscopeControl.HardwareImplementations.TCubeLaserControl.REFERENCE_DWELL_S[] = 0.0
 MicroscopeControl.HardwareImplementations.TCubeLaserControl.MOD_SETTLE_S[] = 0.0   # the fake has no MOD IN settle window
