@@ -78,6 +78,17 @@ source, not observed. Hardware checks are owed at each instrument's repin.
   signatures, the supertypes and fields of the package's types, and every name a module imports or aliases; it lists the
   NI-line lights' calls of 12 `NIDAQcard` helpers as expected crossings, by light, until the three lights become one
   module. It needs Julia 1.12 or later and is skipped on 1.11.
+- **`IDSPeakCamera`**: a driver for IDS USB3 Vision cameras through the IDS peak comfortC library
+  (`ids_peak_comfort_c.dll`, IDS peak 26.06.2, library 1.16.0), opened by serial number, written by Ali Kazemi against
+  a U3-3040CP-M-GL. `capture`, `live`, `sequence`, `abort`, `getlastframe`, `getdata`, `export_state` and the shared
+  control panel; exposure, frame rate, region (`CameraROI`, counted from 1), internal, software and external trigger
+  (line and edge), pixel formats Mono8, Mono10, Mono12 and the packed Mono10p/Mono12p, analog and digital gain, and
+  any further GenICam feature by name through `features =` at construction and the module functions
+  `IDSPeak.getfeature`/`IDSPeak.setfeature!` (not exported), with `IDSPeak.list_cameras` and `IDSPeak.temperature`.
+  The library's path comes from `MICROSCOPECONTROL_LIBIDSPEAK`, else the installer's `IDS_PEAK_COMFORT_SDK_PATH`.
+  Vendor facts the driver relies on are in `src/hardware_implementations/ids_camera/BINDING.md`. Tested against a
+  recording fake of the library (`test/ids_peak_fake.jl`), which nothing replaces globally: the camera holds it as a
+  value. Hardware verification is recorded by the downstream repo that pins the tag.
 - **`DaqTrLight(; do_channel)`: a transmitted light with a separate TTL enable line.** For a lamp or lamp driver that
   is not fully dark with 0 V on its analog input, so the analog line alone cannot switch it off: `channel` holds the
   level (AO, volts) and `do_channel` the emission (DO), one digital line (`.../portN/lineK`; a port, a range or a
@@ -218,6 +229,24 @@ source, not observed. Hardware checks are owed at each instrument's repin.
   The link has run on both real controllers with a stage attached, including moves. The link as merged, with the
   settle before each command and its tail wait, has run on both without motion: listing, opening, single-line and
   multi-line answers, and 20 back-to-back exchanges. The overflow rule has not fired on a controller.
+- **`IDSPeakCamera`**: a driver for IDS USB3 Vision cameras through the IDS peak comfortC library
+  (`src/hardware_implementations/ids_camera/`, module `IDSPeak`), written on a U3-3040CP-M-GL Rev.2.2. The camera is
+  opened by serial number in `initialize` (the constructor is pure) and reset to its defaults there. It has `capture`,
+  `sequence` with `getdata(camera)` / `getdata(camera, n)`, `live` with `getlastframe`, `abort`, `setexposuretime!`,
+  `setroi!`, `settriggermode!`, `export_state`, and the module functions `IDSPeak.list_cameras`, `IDSPeak.temperature`,
+  `IDSPeak.getfeature` and `IDSPeak.setfeature!` (not exported). Frames are `Matrix{UInt16}`, `(height, width)`, in
+  `Mono8`, `Mono10`, `Mono12`, `Mono10p` or `Mono12p` (`pixel_format`); `roi` counts sensor pixels from 1.
+  `trigger_mode` is `IDSPeak.INTERNAL`, `EXTERNAL` (one frame per edge on input line `trigger_line`, `trigger_edge`) or
+  `EXTERNAL_EXPOSURE` (the line's level sets the exposure); an external trigger requires `frame_timeout_s`. Other
+  camera settings (an output line's source, the black level) are an ordered `features` list or `setfeature!`. The
+  driver owns the frame buffers and checks the camera's own frame count, so a lost frame stops the sequence with an
+  error that says how many were lost and why. The library is found through `IDS_PEAK_COMFORT_SDK_PATH`, which the IDS
+  installer sets, or `MICROSCOPECONTROL_LIBIDSPEAK`. The vendor facts the driver relies on are in the folder's
+  `BINDING.md`. Ran on the real camera: every pixel format against the camera's ramp test pattern, regions,
+  sequences read in bundles and late, lost-frame detection, live view, features, `abort` from another task, the
+  trigger configuration read back on each line, and full-frame sequences at up to 252 Hz. Not run on hardware: an
+  actual trigger pulse (no source was wired), the control panel, and Linux. The suite runs the driver against a
+  recording fake of the library (`test/ids_peak_fake.jl`).
 - **`AndorSDK3Camera`**: a driver for Andor cameras through the SDK3 library (the Zyla 4.2 PLUS and its family), opened
   by serial number in `initialize` (the constructor is pure), with `capture`, `abort`, `setexposuretime!`, `setroi!`,
   `settriggermode!`, `export_state`, the shared control panel, and the module functions `AndorSDK3.list_cameras`,
@@ -401,11 +430,24 @@ source, not observed. Hardware checks are owed at each instrument's repin.
   and its return to the voltages it started from, before moving. An `EOD` has no crystal ceiling of its own; a caller
   who wants one passes explicit DAQ-volt limits. A
   new device reports `NaN` voltages until its first successful write; a write or park that fails partway leaves them
-  `NaN` too, and a failed park throws from `shutdown` after the hardware is released. One lock covers both axis writes
+  `NaN` too. `initialize` and `shutdown` mark them `NaN` before the backend acts and record 0 V only once it
+  returns. A release is one chain of steps that are all attempted: both axes are parked on their own, each NI task
+  is stopped and then cleared, and the Triggerscope is shut down, whichever of them failed. Every failure reaches the
+  caller: the last is thrown and the earlier ones are on `current_exceptions()`, printed as "caused by". An NI
+  failure is NI's own `DAQmxError`, not wrapped, except a task creation whose cleanup also failed, which arrives as
+  `NIDAQmx.TaskNotCleared`. A device whose `shutdown` threw is closed, and a second `shutdown` does nothing: a task
+  NI refused to clear gets one more try, without a stop, from its finalizer when it is garbage collected, and
+  nothing is reported if NI refuses again (`GC.gc()` forces that try before a re-initialize). The pair stays `NaN`
+  until the next successful `setvoltage`, `initialize` or `shutdown`. An NI backend takes a lock over its open and
+  its close, so two devices handed one backend cannot both open it, and a failed open releases only its own tasks;
+  a Triggerscope backend that does not own its board can be opened by two devices. A Triggerscope backend parks
+  each axis on its own, and releases its serial port when the open fails at any point after the port is claimed.
+  `getangle` and `export_state` read the voltages, and `getangle` the calibration, under the device lock, as
+  `getvoltage` does. One lock covers both axis writes
   and the update of the recorded voltages, and a panel slider sends the commanded value for the other axis. The
   Triggerscope backend checks the board's reply to every `RANGE` and `DAC` command (`!` and the command echoed, per the
-  interface specification) and throws on anything else. The NI backend attempts both task clears at `shutdown`, throws
-  if either failed and keeps the task it could not clear, so a second `shutdown` releases it. `export_state` of a
+  interface specification) and throws on anything else. The NI backend refuses to open a second device on the
+  tasks it holds, and releases the tasks it created when an open fails. `export_state` of a
   steerer saves with `save_h5`. The Triggerscope backend sends no `CLEAR_ALL`, so a shared board keeps other devices'
   sequences. Public, not exported (`MicroscopeControl.<name>`): the calibration arithmetic, `checklimits`,
   `resolve_limits`, `gridpoints`, the backend contract (`write_voltages!`, `openbackend!`, `closebackend!`,
@@ -474,6 +516,8 @@ source, not observed. Hardware checks are owed at each instrument's repin.
 - `TrigInterface.setoutputrange` on a `Triggerscope4` accepts a `Range` (`ZEROTOFIVE`, say); it threw a `MethodError`.
   The integer code the shared panel passes still works.
 
+- Two NI-DAQmx tests that read source files as text failed on a Windows checkout with `core.autocrlf`: a regex
+  capture ended in `"\r"`. They now normalize line endings before matching.
 - NI-DAQmx, in the layer moved in from DAQmx.jl (checked against a recording stand-in for NI's library):
   - No Julia memory reaches NI's library through an unrooted pointer. DAQmx.jl passed strings and buffers as
     `pointer(...)` with nothing keeping the object alive for the call; strings, buffers and out-parameters now go to

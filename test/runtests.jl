@@ -29,6 +29,9 @@ include("nidaqmx_fake.jl")
 # holds it as a value (`sdk = fake`), so it can be included anywhere and several can exist at once.
 include("andor_sdk3_fake.jl")
 
+# The recording fake of the IDS peak comfortC library, held by `IDSPeakCamera` as a value in the same way.
+include("ids_peak_fake.jl")
+
 # The recording fake of the operating system under the Prior controllers' HID link; a value the link holds, so it can
 # be included anywhere and several can exist at once.
 include("prior_fake.jl")
@@ -294,6 +297,7 @@ lab_summary("Core") do
     include("lightsource_modulation.jl")
     include("daq_lights.jl")
     include("andor_sdk3.jl")
+    include("ids_peak.jl")
     include("prior_link.jl")
     include("prior_proscan.jl")
     include("prior_nanoscanz.jl")
