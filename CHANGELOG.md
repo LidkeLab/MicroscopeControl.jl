@@ -727,7 +727,8 @@ Answers to the camera and laser items in 0.2.6's "Known issues" are marked "Answ
   channel count); it now stores it in `ttlvalues`, after the reply.
 - `PIStage`'s `initialize` passed the whole enumeration buffer, a `Vector{UInt8}`, to `PI_ConnectUSB`, so with more than one
   controller enumerated the library received all their descriptions as one string; it now passes the first
-  description as a `String`, as the N-472 driver does.
+  description as a `String`, as the N-472 driver does. With one controller the library now receives the description
+  without a line break that may have followed it in the buffer. Not tried on a controller.
 - `gui` of `SimStage1d`, `SimStage2d` and `SimStage3d` no longer throws: the stage panel read a `stagelabel` field
   they do not have. It now titles its window with `StageInterface.panel_title(stage)`, a new public function that
   returns `stagelabel` unless the stage type has its own method; the simulated stages' method returns `label`.
