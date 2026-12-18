@@ -30,6 +30,10 @@ decides how a voltage becomes a 16-bit DAC code (0 to 65535 spans the whole rang
     PLUSMINUS2_5 = 5
 end
 
+# A `Range` passes through, so a caller that already holds one (`setoutputrange` takes either the enum or its code)
+# need not convert it.
+Range(r::Range) = r
+
 """
     CommandType
 

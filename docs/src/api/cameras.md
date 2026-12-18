@@ -75,7 +75,7 @@ Filter = t -> Main.mc_public(t)
 ## Camera internals
 
 Helpers the interface and the drivers define but do not export: the shared GUI loop, the row-major conversion
-the drivers call, and each driver's SDK bindings.
+the drivers call (public in `CameraInterface`, not exported), and each driver's SDK bindings.
 
 ```@autodocs
 Modules = [HardwareInterfaces.CameraInterface, HardwareImplementations.SimulatedCamera,

@@ -205,7 +205,7 @@ If the controller or any exported channel is disconnected, or a read throws, war
 the last-read position; a save is not interrupted. Reads still query any connected channels.
 """
 function export_state(stage::MCS2Stage)
-    position, position_fresh = StageInterface._export_position(stage, copy(stage.pos_pm)) do
+    position, position_fresh = StageInterface.export_position(stage, copy(stage.pos_pm)) do
         position = getposition!(stage)
         (length(stage.channel_ids) == length(position) && all(stage.connected[eachindex(position)])) ||
             error("Not all exported SmarAct channels are connected")

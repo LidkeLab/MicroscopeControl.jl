@@ -134,7 +134,7 @@ successful GCS2 read. If disconnected or the read fails or throws, warn once wit
 last-read position; an acquisition save is not interrupted.
 """
 function export_state(stage::N472)
-    position, position_fresh = StageInterface._export_position(stage, copy(stage.pos)) do
+    position, position_fresh = StageInterface.export_position(stage, copy(stage.pos)) do
         StageInterface.getposition(stage) == TRUE || error("N472 position read failed (GCS error $(PI_GetError(stage.id)))")
         copy(stage.pos)
     end

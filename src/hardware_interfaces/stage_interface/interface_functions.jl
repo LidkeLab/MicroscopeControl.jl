@@ -168,9 +168,16 @@ function driftcorrection(stage::Stage, xtoggle::Bool, ytoggle::Bool, ztoggle::Bo
 end
 
 
-# Snapshot the cached position before invoking the driver's read. A save must survive a
-# disconnected stage or a failed read, including a read that updated only some axes.
-function _export_position(read_position, stage::Stage, cached)
+"""
+    StageInterface.export_position(read_position, stage::Stage, cached) -> (position, fresh::Bool)
+
+The position a driver's `export_state` records. `read_position` is a function of no arguments that reads the device and
+returns the position (the `do` block form works); `cached` is a snapshot of the position the driver last read, taken
+before the call, so a read that updated only some axes cannot leave a mixed value. Returns `(read_position(), true)`.
+When the stage is not connected (`stage.connectionstatus` is `false`) or the read throws, it logs a warning and returns
+`(cached, false)`, so a save survives a disconnected stage. Public, not exported.
+"""
+function export_position(read_position, stage::Stage, cached)
     try
         stage.connectionstatus || error("Stage is not connected")
         return read_position(), true
@@ -180,12 +187,15 @@ function _export_position(read_position, stage::Stage, cached)
     end
 end
 
+# The name before `export_position` was public, kept so a driver outside the package that calls it still works.
+const _export_position = export_position
+
 
 """
     StageInterface.panel_step(stage::Stage) -> Float64
 
 The step the shared control panels start every axis with, and show as the step boxes' placeholder: 0.1 in the stage's
 units. A driver whose smallest move is larger defines a method for its type (`ProScanStage` uses 1.0, because it moves
-in whole um). Not exported.
+in whole um). Public, not exported.
 """
 panel_step(stage::Stage) = 0.1

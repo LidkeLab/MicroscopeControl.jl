@@ -22,6 +22,7 @@ import ...MicroscopeControl: initialize, shutdown
 
 # `rangelimits` and `min_voltage_step` are public, not exported (`MicroscopeControl.<name>`).
 export TriggerscopeBackend, DAQmxBackend
+public rangelimits, min_voltage_step
 
 include("types.jl")
 include("backend_methods.jl")

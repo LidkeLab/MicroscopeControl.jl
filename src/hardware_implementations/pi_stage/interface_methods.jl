@@ -75,7 +75,7 @@ only when this read succeeds. If disconnected or the read throws, warn once with
 last-read position; an acquisition save is not interrupted.
 """
 function export_state(stage::PIStage)
-    position, position_fresh = StageInterface._export_position(stage, (stage.real_x, stage.real_y)) do
+    position, position_fresh = StageInterface.export_position(stage, (stage.real_x, stage.real_y)) do
         StageInterface.getposition(stage)
         (stage.real_x, stage.real_y)
     end

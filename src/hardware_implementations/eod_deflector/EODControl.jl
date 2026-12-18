@@ -20,6 +20,7 @@ import ...MicroscopeControl.HardwareInterfaces.BeamSteeringInterface: angle_setp
 # (`MicroscopeControl.<name>`).
 export EOD
 export setcrystalvoltage, getcrystalvoltage
+public crystal_limits, amplifier_factor, tocrystal, todaq
 
 include("types.jl")
 include("interface_methods.jl")

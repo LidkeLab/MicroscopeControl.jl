@@ -12,6 +12,9 @@ import ...MicroscopeControl.HardwareInterfaces.LightSourceInterface: AbstractMod
 
 export NIdaq, gui, showdevices, showchannels, createtask, setvoltage, readvoltage, deletetask #, export_state
 export NIDAQModulator
+# Helpers the TTL shutter and the NI-line lights share, public and not exported: one NI line write, and the check that a
+# channel names one digital line.
+public digital_line, write_line
 
 
 include("types.jl")

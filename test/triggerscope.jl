@@ -244,6 +244,19 @@ end
         @test [e[2][2] for e in Fake.events() if e[1] === :send] == ["DAC2,$(round(Int, 65535 / 2))\n"]
     end
 
+    @testset "setoutputrange takes a Range, as the panel's integer code does" begin
+        for range in (TS.ZEROTOFIVE, Int(TS.ZEROTOFIVE))
+            scope = newscope()
+            scope.dacranges[1] = TS.ZEROTOTEN
+            scope.outputs[1].ranges[1] = TS.ZEROTOTEN
+            Fake.reset!()
+            TS.TrigInterface.setoutputrange(scope, scope.outputs[1], 1, range)
+            @test [e[2][2] for e in Fake.events() if e[1] === :send] == ["RANGE1,1\n"]
+            @test scope.dacranges[1] == TS.ZEROTOFIVE
+            @test scope.outputs[1].ranges[1] == TS.ZEROTOFIVE
+        end
+    end
+
     @testset "a failed RANGE command leaves the stored range as it was" begin
         for set_range in ((s) -> TS.setrange(s, 1, TS.ZEROTOFIVE),
                           (s) -> TS.TrigInterface.setoutputrange(s, s.outputs[1], 1, Int(TS.ZEROTOFIVE)))   # the panel passes the code

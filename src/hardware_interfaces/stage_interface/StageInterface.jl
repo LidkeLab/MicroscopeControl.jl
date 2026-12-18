@@ -18,4 +18,7 @@ module StageInterface
     # `Dimensions` was exported but never defined anywhere in the codebase
     # (stage dimensionality is just the `dimensions::Int` field); dropped.
     export Stage
+    # Helpers a driver takes from the interface, public and not exported: the step the shared panels start with and
+    # the cached-position guard of `export_state`.
+    public panel_step, export_position
 end
