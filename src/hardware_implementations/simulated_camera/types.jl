@@ -28,7 +28,8 @@ Every frame is `(roi.height, roi.width)` indexed `[y, x]`, and a sequence's stac
 - `initialize` and `shutdown` do nothing.
 - `live` and `sequence` set `is_running`; a sequence clears it after `sequence_length * exposure_time` on an
   `@async` task, and `abort` clears it at once. The task of a sequence that `abort`, `live` or a later `sequence`
-  has since replaced still runs to its end but leaves `is_running` alone.
+  has since replaced still runs to its end but leaves `is_running` alone (for calls made from one thread: `SimCamera`
+  takes no lock).
 - `getdata` returns at once, without waiting for a running sequence: a stack in `SEQUENCE` mode, one frame
   otherwise.
 - `[limitation]` `capture` only switches to `SINGLE_FRAME` mode and returns no frame, unlike the hardware drivers;

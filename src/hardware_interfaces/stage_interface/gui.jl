@@ -20,8 +20,8 @@
         - Servo Control Button (if servo is present)
         - Drift Correction Control Button (if drift correction is present)
 
-The window title is the stage's `stagelabel` field, or its `label` field on a stage that has no `stagelabel`
-(the simulated stages and `StageFormat`).
+The window title is [`StageInterface.panel_title`](@ref)`(stage)`: the stage's `stagelabel` field, unless the stage
+type defines its own method (the simulated stages, which keep their name in `label`).
 """
 function gui(stage::Stage)
     #This funcion will create a GUI for the stage, calling the correct GUI function based on the stage dimensions
@@ -903,6 +903,6 @@ function gui3d(stage::Stage)
 end
 
 function _show_stage_panel(fig, stage::Stage)
-    GLMakie.activate!(title=hasproperty(stage, :stagelabel) ? stage.stagelabel : stage.label)
+    GLMakie.activate!(title=panel_title(stage))
     return display(GLMakie.Screen(), fig)
 end

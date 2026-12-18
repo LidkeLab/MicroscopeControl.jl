@@ -83,10 +83,10 @@ lab_summary("Core") do
         cam.sequence_length = 500
         later = sequence(cam)
         @test cam.is_running == true
-        wait(old)
+        @test fetch(old) === 0                   # the task's result is 0 whether or not it cleared the flag
         @test cam.is_running == true             # the aborted sequence's timer did not clear the later flag
         cam.exposure_time = 0.001                # the later timer reads this again for each exposure
-        wait(later)
+        @test fetch(later) === 0
         @test cam.is_running == false            # the latest sequence still clears its own flag
 
         # A sequence replaced by a later one, without an abort between them.
@@ -113,6 +113,14 @@ lab_summary("Core") do
         @test cam.is_running == true
         abort(cam)
         @test cam.is_running == false
+
+        # A live view started over a running sequence, without an abort between them.
+        replaced = sequence(cam)
+        yield()
+        live(cam)
+        wait(replaced)
+        @test cam.is_running == true
+        abort(cam)
     end
 
     @testset "Simulated Stage" begin

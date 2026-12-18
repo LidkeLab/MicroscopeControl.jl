@@ -717,15 +717,17 @@ Answers to the camera and laser items in 0.2.6's "Known issues" are marked "Answ
 - `PIStage`'s `initialize` passed the whole enumeration buffer, a `Vector{UInt8}`, to `PI_ConnectUSB`, so with more than one
   controller enumerated the library received all their descriptions as one string; it now passes the first
   description as a `String`, as the N-472 driver does.
-- `gui` of `SimStage1d`, `SimStage2d` and `SimStage3d` no longer throws: the stage panel titles its window with
-  `stagelabel`, or with `label` on a stage that has no `stagelabel` (the simulated stages and `StageFormat`).
+- `gui` of `SimStage1d`, `SimStage2d` and `SimStage3d` no longer throws: the stage panel read a `stagelabel` field
+  they do not have. It now titles its window with `StageInterface.panel_title(stage)`, a new public function that
+  returns `stagelabel` unless the stage type has its own method; the simulated stages' method returns `label`.
 - `gui` of a `ThorCamCSCCamera` no longer throws on its `Vector{UInt8}` `unique_id`: the panel shows it as text up to
   the first NUL, as `export_state` reports it.
 - `genblazed!` with its default `blaze_end = -1` no longer throws `UndefVarError`: a negative `blaze_end`, or one
   past the axis length (which threw the same way), covers the whole axis to its end.
 - `SimCamera`: the timer of an aborted sequence, or of one replaced by `live` or a later `sequence`, no longer clears
-  `is_running` of the later acquisition. `SimCamera` has a new field, `capture_generation` (the name `DCAM4Camera`
-  uses for the same count), set by the constructor; the 12-argument positional constructor still works.
+  `is_running` of the later acquisition, for calls made from one thread (`SimCamera` takes no lock). `SimCamera` has
+  a new field, `capture_generation` (the name `DCAM4Camera` uses for the same count), set by the constructor; the
+  12-argument positional constructor still works.
 
 ### Changed
 

@@ -731,8 +731,9 @@ end
         stage = T()
         @test stage.dimensions == dims && stage.range_x == (0.0, 100.0) && stage.connectionstatus == false
         @test hasfield(T, :label) && !hasfield(T, :stagelabel)
+        @test MC.HardwareInterfaces.StageInterface.panel_title(stage) == stage.label   # the Sim stages' own method
         screen = gui(stage)
-        @test screen.config.title == stage.label                                       # the panel titles itself with `label`
+        @test screen.config.title == stage.label                                       # so the panel is titled with `label`
         GLMakie.closeall()
     end
     stage = SimStage3d()
@@ -761,9 +762,18 @@ end
 end
 @testset "testing: the shared panels open" begin
     for T in (SimCamera, SimLight, PIStage, MCLStage, MCS2Stage)
-        @test gui(T()) isa GLMakie.Screen                                               # a window, not a no-op
+        dev = T()
+        screen = gui(dev)
+        @test screen isa GLMakie.Screen                                                 # a window, not a no-op
+        hasfield(T, :stagelabel) && @test screen.config.title == dev.stagelabel         # a hardware stage: its `stagelabel`
         GLMakie.closeall()
     end
+    CSC = MC.HardwareImplementations.ThorCamCSC                                         # built positionally: no SDK call
+    csc = CSC.ThorCamCSCCamera(C_NULL, 3_000_000, Cint(1000), UInt8[0x31, 0x32, 0x33, 0x00, 0x7a], Cint(5),
+        CameraFormat(8, 6, 1, 0, "CMOS"), Cint(2), Cint(0), Cint(1), Cint(30),
+        CameraROI(3, 2, 4, 3), 3, CSC.SEQUENCE, CSC.SOFTWARE_TRIGGER, Cint(9), Cint(7), 0)
+    @test gui(csc).config.title == "123"                                                # its byte id, up to the first NUL
+    GLMakie.closeall()
 end
 @testset "testing: SimDiodeLaser" begin
     SDL = MC.HardwareImplementations.SimulatedDiodeLaser
@@ -1155,6 +1165,24 @@ wait(old_timer)
 stale.exposure_time = 0.001
 wait(later_timer)
 @test stale.is_running == false                                                 # the latest one still clears its own flag
+stale.exposure_time = 0.01
+stale.sequence_length = 2
+replaced = sequence(stale)
+yield()
+stale.sequence_length = 500
+later_timer = sequence(stale)                                                   # replaces it, with no abort between
+wait(replaced)
+@test stale.is_running == true                                                  # a replaced sequence's timer leaves it alone
+stale.exposure_time = 0.001
+wait(later_timer)
+stale.exposure_time = 0.01
+stale.sequence_length = 2
+replaced = sequence(stale)
+yield()
+live(stale)                                                                     # a live view over a running sequence
+wait(replaced)
+@test stale.is_running == true                                                  # and so does one replaced by `live`
+abort(stale)
 struct UnknownCam <: Camera end
 @test_throws r"^no sequence reader for UnknownCam; write one \(see mc-acquire\)$" read_sequence(UnknownCam(), 1)
 @test camera_ok(UnknownCam()) == false

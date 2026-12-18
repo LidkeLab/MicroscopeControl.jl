@@ -121,6 +121,10 @@ function create_display(camera, display_function; on_close=nothing)
     return display_task
 end
 
+# A camera's `unique_id` as the panel shows it: text as it is, and an SDK's NUL-terminated bytes up to the first NUL.
+_idtext(id::AbstractString) = id
+_idtext(id::AbstractVector{UInt8}) = String(first(split(String(copy(id)), '\0')))
+
 """
     gui(camera::Camera)
 
@@ -161,9 +165,7 @@ function gui(camera::Camera)
         create_button(control_fig, index + 5, 1, label, action, camera)
     end
 
-    # A driver that keeps the id as the SDK's NUL-terminated bytes shows it as text up to the first NUL.
-    id = camera.unique_id isa AbstractVector{UInt8} ?
-         String(first(split(String(copy(camera.unique_id)), '\0'))) : camera.unique_id
+    id = _idtext(camera.unique_id)
 
     # Display the unique_id string in the window
     id_label = Label(control_fig[1, 1], "Unique ID: " * id)

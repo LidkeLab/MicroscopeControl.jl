@@ -613,8 +613,8 @@ function read_sequence(cam::SimCamera, n::Integer)
 end
 function stop_camera!(cam::SimCamera)
     with_stop(cam) do
-        abort(cam)                               # clears is_running; a timer still running keeps sleeping (it no longer
-        t = get(SIM_TIMER, cam, nothing)         # clears a later acquisition's flag): wait for it, bounded
+        abort(cam)                               # clears is_running; a timer still running keeps sleeping. Wait for it,
+        t = get(SIM_TIMER, cam, nothing)         # bounded: camera_ok says stopped only with no timer left
         if t !== nothing
             timedwait(() -> istaskdone(t), cam.sequence_length * cam.exposure_time + 1) === :ok ||
                 error("SimCamera: its sequence timer did not end")
@@ -651,9 +651,11 @@ live_started(cam::DCAM4Camera) = cam.last_error == DCAM4.DCAMERR_SUCCESS && cam.
 **[guarantee, suite: camera]** for `SimCamera`, the fallback, `join_task`, the two wrappers, `attempt_stop!` and the
 unknown mark: `read_sequence(SimCamera(...), 5)` takes at least five exposures and returns `(32, 64, 5)` with
 `camera_ok` true; two reads of one finished sequence differ, and so do two sequences; while the timer still runs,
-`getdata` returns at once and two reads differ; `abort` clears `is_running` and leaves the timer running, though that timer, like one a later `live` or `sequence`
-replaces, never changes `is_running` of the later acquisition; and `camera_ok` is true only with `is_running` clear and no timer entry left (a camera with `is_running` set and no timer
-entry is not `camera_ok`), which `stop_camera!`'s wait (or the read's own join) removes, and the stop then returns true;
+`getdata` returns at once and two reads differ; `abort` clears `is_running` and leaves the timer running, though
+that timer, like one a later `live` or `sequence` replaces, does not change `is_running` of the later acquisition
+(for calls made from one thread: `SimCamera` takes no lock); and `camera_ok` is true only with `is_running` clear and
+no timer entry left (a camera with `is_running` set and no timer entry is not `camera_ok`), which `stop_camera!`'s
+wait (or the read's own join) removes, and the stop then returns true;
 that wait is bounded (a timer that never ends makes `stop_camera!` throw within its bound), and that throw marks the
 camera, so a `read_sequence` on the same camera is refused and leaves it unstarted; a read that throws (a negative
 length, an `ArgumentError`) marks the camera; a camera type with no method is refused with the message above and is

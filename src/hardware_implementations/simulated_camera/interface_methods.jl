@@ -54,6 +54,7 @@ function CameraInterface.sequence(camera::SimCamera)
         end
         # Only the latest acquisition clears the flag: an aborted or replaced sequence must not stop a later one.
         camera.capture_generation == gen && (camera.is_running = 0)
+        0   # the task's result, as before, whether or not it cleared the flag
     end
 end
 

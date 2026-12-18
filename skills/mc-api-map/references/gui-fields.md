@@ -18,7 +18,7 @@ Dispatches on `stage.dimensions` (1, 2 or 3; anything else throws) to
 |---|---|---|
 | `dimensions::Int` | the dispatch | always |
 | `connectionstatus::Bool` | connect/disconnect toggle and status text | always |
-| `stagelabel::String`, or `label::String` | the window title, `GLMakie.activate!(title=...)` at the end of each panel: `stagelabel` if the type has it, else `label` | one of the two **[guarantee, suite: testing]** |
+| `stagelabel::String` | the window title: each panel ends with `GLMakie.activate!(title=StageInterface.panel_title(stage))`, and `panel_title` returns `stagelabel` unless the type has its own method | always, or a `panel_title` method in its place **[guarantee, suite: testing]** |
 | `targ_x`, `real_x`, `range_x` | 1d, 2d, 3d panels | always |
 | `targ_y`, `real_y`, `range_y` | 2d, 3d panels | `dimensions >= 2` |
 | `targ_z`, `real_z`, `range_z` | 3d panel | `dimensions == 3` |
@@ -44,7 +44,7 @@ catches and logs refused moves and restores its previous target display.
 
 | Device | Missing GUI fields | Panel opens (no hardware)? |
 |---|---|---|
-| `SimStage1d/2d/3d` | `stagelabel` (they have `label`, which titles the window) | yes **[guarantee, suite: testing]** |
+| `SimStage1d/2d/3d` | `stagelabel` (they have `label`, which their `panel_title` method returns) | yes **[guarantee, suite: testing]** |
 | `PIStage` (2d) | `driftcorrectionstatus` (guarded); z fields unused | yes |
 | `MCLStage` | `servostatus`, `driftcorrectionstatus` (both guarded) | yes |
 | `MCS2Stage` | `driftcorrectionstatus` (guarded) | yes |
@@ -56,7 +56,7 @@ catches and logs refused moves and restores its previous target display.
 
 | Field | Read by | Notes |
 |---|---|---|
-| `unique_id` | the "Unique ID" label and the window title | a `String`, or a `Vector{UInt8}` (as `ThorCamCSCCamera` keeps it), shown as text up to the first NUL **[guarantee, suite: testing]** |
+| `unique_id` | the "Unique ID" label and the window title | a `String`, or a `Vector{UInt8}` (as `ThorCamCSCCamera` keeps it), shown as text up to the first NUL (the title: **[guarantee, suite: testing]**) |
 | `exposure_time` | textbox, `parse(Float64, text)` assigned back | `Float64` on Sim, DCAM4, DCX, Andor SDK3; `Clonglong` on `ThorCamCSCCamera`, where assigning a non-integer parsed value is an `InexactError` |
 | `roi::CameraROI` | textbox reads and assigns `roi.x_start, roi.y_start, roi.width, roi.height`; display sized from `roi.height`, `roi.width` | MC's `CameraROI`, or a type with those four `Int` fields |
 | `capture_mode` | dropdown built from `instances(typeof(camera.capture_mode))` | must be an `Enum` |

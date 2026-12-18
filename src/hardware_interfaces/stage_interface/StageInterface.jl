@@ -18,4 +18,5 @@ module StageInterface
     # `Dimensions` was exported but never defined anywhere in the codebase
     # (stage dimensionality is just the `dimensions::Int` field); dropped.
     export Stage
+    public panel_title
 end

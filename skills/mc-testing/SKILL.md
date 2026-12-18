@@ -27,7 +27,7 @@ the `testing` group.
 | the saved record names what is missing | a child whose `export_state` throws, through `save_h5`, read back | that hardware attributes are readbacks rather than cached requests |
 | array shapes and the `(H, W, N)` convention survive to the file | `SimCamera` with a non-square `roi` (`CameraROI(1, 1, 64, 32)` gives `(32, 64)`) | that the vendor buffer was converted correctly: test `CameraInterface.rowmajor_to_yx` on a non-square array whose values encode row and column, with and without a stride wider than the width (`mc-acquire`); `SimCamera` returns random pixels, so its shape is all it can show |
 | ordering and units of a z-stack | `SimStage3d` (`move` writes `targ_*`, `getposition` copies to `real_*`) | motion time, settling, range limits, direction sign |
-| the shared panels open for every device | `gui(dev)` under `xvfb-run -a` for cameras and lights | **[limitation, 0.2.7-DEV]** cannot be written for the Sim stages today, see below |
+| the shared panels open for every device | `gui(dev)` under `xvfb-run -a` for cameras, lights and stages, the Sim stages included (see below) | that a button's command does on hardware what the panel shows |
 
 ## What bites first: the load needs a display
 
@@ -278,9 +278,11 @@ when debug logging is enabled for `MicroscopeControl` (`JULIA_DEBUG=MicroscopeCo
 ## GUI smoke tests: possible for the Sim cameras, lights and stages
 
 **[guarantee, suite: testing]**: `gui(SimStage1d())`, `gui(SimStage2d())` and `gui(SimStage3d())` open a window
-titled with the stage's `label` (the shared stage panel takes its title from `stagelabel`, or from `label` on a type
-without that field), and `gui(ThorCamCSCCamera(...))` opens with its byte-vector `unique_id` shown as text up to the
-first NUL. Each `gui` call returns a `GLMakie.Screen`, whose `config.title` is the window title. So an "every panel
+titled with the stage's `label` (the shared stage panel takes its title from `StageInterface.panel_title(stage)`, which
+returns `stagelabel` unless the type has its own method, as the Sim stages do), and `gui` of a `ThorCamCSCCamera`
+opens titled with its byte-vector `unique_id` as text up to the first NUL. Build that camera positionally for such a
+test: its keyword constructor opens the Thorlabs SDK and a camera.
+Each `gui` call returns a `GLMakie.Screen`, whose `config.title` is the window title. So an "every panel
 opens" smoke test can be written against the simulated stages, `gui(SimCamera())` and `gui(SimLight())`, as well as
 `gui(PIStage())`, `gui(MCLStage())` and `gui(MCS2Stage())` with no hardware attached, because those
 constructors are pure. **Fixed in 0.2.1:** `gui(::LightSource)` used to call

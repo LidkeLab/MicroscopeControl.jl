@@ -49,6 +49,15 @@
             @test F.connect_args == ["first-ctrl"]
             @test F.connect_args[1] isa String
             @test stage.connectionstatus
+
+            # One controller: the description ends at the first NUL, without the line break before it.
+            F.reset!()
+            F.enum_bytes[] = UInt8[codeunits("only-ctrl\n")..., 0x00, codeunits("left over")...]
+            F.enum_count[] = 1
+            push!(F.connect_ids, 5)
+            initialize(PIStage())
+            @test F.connect_args == ["only-ctrl"]
+            @test F.connect_args[1] isa String
         end
 
         @testset "initialize starts the targets at the stage's position" begin
