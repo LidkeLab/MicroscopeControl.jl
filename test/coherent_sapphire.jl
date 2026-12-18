@@ -252,6 +252,15 @@ end # module FakeSapphire
         @test CS.query(l, "?L") == "0"
     end
 
+    @testset "a set acknowledged with an empty line ends at the line, not at the deadline" begin
+        # the laser's acknowledgement of a set is an empty line; the wait ends a short silence after it
+        p = Port(:ok)
+        l = laser(p)
+        t = @elapsed CS._exchange(l, "L=0", 2.0)
+        @test t < 1.0
+        @test wire(p)[end] == "L=0"
+    end
+
     @testset "a set keeps listening while the laser is still sending" begin
         # the echo of a set arrives at 0.21 s and an acknowledgement at 0.27 s, past the 0.25 s settle time; the
         # next command's reply comes 0.06 s after it is sent, so an acknowledgement left unread would be taken as it

@@ -134,12 +134,13 @@ function _first_line(buf::Vector{UInt8})
     return nothing
 end
 
-# The one exchange with the laser: discard unread input, write `cmd`, and collect what comes back until a complete
-# non-empty line has been followed by `quiet` seconds of silence, or until `deadline` seconds have passed. The
-# discard keeps a late reply to an earlier command from being read as this one's. With `hard` the deadline ends the
-# wait at once, as a query's timeout does; without it the wait goes on while bytes arrived within the last `quiet`
-# seconds, so a set's reply that is still coming at the deadline is read whole, not left to be taken as the next
-# reply. The caller holds the lock.
+# The one exchange with the laser: discard unread input, write `cmd`, and collect what comes back until the reply is
+# complete and `quiet` seconds of silence have followed it, or until `deadline` seconds have passed. The discard
+# keeps a late reply to an earlier command from being read as this one's. A query (`hard`) is complete at a non-empty
+# line, and its deadline ends the wait at once, as a query's timeout does. A set's acknowledgement is not relied on:
+# it is complete at any line end, an empty line included, and past the deadline the wait goes on while bytes arrived
+# within the last `quiet` seconds, so an acknowledgement that is still coming is read whole, not left to be taken as
+# the next reply. The caller holds the lock.
 function _exchange(light::CoherentSapphire, cmd::AbstractString, deadline::Real; quiet::Real = QUIET,
     hard::Bool = false)
     io = _port(light)
@@ -152,7 +153,7 @@ function _exchange(light::CoherentSapphire, cmd::AbstractString, deadline::Real;
         if n > 0
             append!(buf, read(io, n))
             tlast = time()
-        elseif _first_line(buf) !== nothing && time() - tlast > quiet
+        elseif (hard ? _first_line(buf) !== nothing : UInt8('\n') in buf) && time() - tlast > quiet
             break
         else
             sleep(0.005)
