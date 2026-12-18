@@ -484,6 +484,17 @@ source, not observed. Hardware checks are owed at each instrument's repin.
 
 ### Fixed
 
+- `MCLStage` keeps one table of the stages that hold a Madlib handle, because the library's handles belong to the
+  process. Only taking and releasing a handle write `id`. `releasehandle` and `shutdown` release the handle `id`
+  names, as before, so one the caller took with its own library call and put in `id` is still released.
+  `shutdown` clears `id` as well as `connectionstatus` and releases nothing the second time; an `initialize` whose
+  reads fail releases the handle it holds before it throws, so a retry can take it; a second `initialize` on a
+  stage that holds a handle does not ask the library again, and reads the range and position again. When no stage is
+  found, `initialize` and `inithandle` set `id` to 0 and `connectionstatus` to false, as before. `releaseallhandles`
+  calls the library's release-all once and clears `id` and `connectionstatus` on every `MCLStage` that held a
+  handle, not only the one passed. `inithandle` returns `Cint` on every path.
+- `MCLStage.monitorZ` throws on a Madlib error code, as the other reads do, and no longer stores the code as a
+  position. The unexported `monitor`, which threw `UndefVarError` on axes 2 and 3, is removed.
 - Two NI-DAQmx tests that read source files as text failed on a Windows checkout with `core.autocrlf`: a regex
   capture ended in `"\r"`. They now normalize line endings before matching.
 - NI-DAQmx, in the layer moved in from DAQmx.jl (checked against a recording stand-in for NI's library):
@@ -717,6 +728,8 @@ Answers to the camera and laser items in 0.2.6's "Known issues" are marked "Answ
 
 ### Changed
 
+- `MCLStage`: `singleread`, `singlewrite` and `getcalibration` throw `ArgumentError` for an axis outside 1 to 3.
+  They logged an error and returned `false`.
 - **Breaking:** `createtask(::NIdaq, ...)` returns an `NIDAQmx.DAQTask` (`NIDAQmx.AITask`, `AOTask`, `DITask` or
   `DOTask`) instead of a `DAQmx.Task`, and `NIdaq`'s methods dispatch on those types.
 - **Breaking:** `NIdaq` failures throw `NIDAQmx.DAQmxError` instead of `DAQmx.DAQmxError`; its message is NI's

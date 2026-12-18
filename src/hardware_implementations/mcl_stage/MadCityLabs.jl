@@ -3,7 +3,7 @@ This is the stage implementation for the Mad City Labs NanoDrive XYZ stage.
 
 types and interface methods will be interacted with by the gui function in the Stage Interface
 
-handle_methods.jl, standard_device_movement.jl, waveform_aquisition.jl, and device_information.jl will contain C language calls to the MCL DLL
+handle_management.jl, standard_device_movement.jl and device_information.jl hold the C language calls to the MCL DLL, one private one-line function per call
 =#
 """
 The driver for Mad City Labs Nano-Drive piezo stages: [`MCLStage`](@ref), its `Stage` interface methods, and

@@ -1,14 +1,19 @@
 function initialize(stage::MCLStage)
     @info "Initializing stage"
-    # Initialize stage
     handle = inithandle(stage)
 
-    if handle > 0 
-        # Set stage range
-        StageInterface.getrange(stage)
-        # Start the targets at where the stage is: the panel's step buttons move to (targ_x, targ_y, targ_z),
-        # so a target left at 0.0 would drive the other two axes there on the first step.
-        stage.targ_x, stage.targ_y, stage.targ_z = StageInterface.getposition(stage)
+    if handle > 0
+        # Madlib keeps a handle until it is released, so one taken here is released if the reads below fail.
+        try
+            # Set stage range
+            StageInterface.getrange(stage)
+            # Start the targets at where the stage is: the panel's step buttons move to (targ_x, targ_y, targ_z),
+            # so a target left at 0.0 would drive the other two axes there on the first step.
+            stage.targ_x, stage.targ_y, stage.targ_z = StageInterface.getposition(stage)
+        catch
+            releasehandle(stage)
+            rethrow()
+        end
     else
         @error "Stage failed to initialize"
     end
@@ -18,7 +23,6 @@ end
 
 function shutdown(stage::MCLStage)
     @info "Shutting down stage"
-    # Shutdown stage
     releasehandle(stage)
     return nothing
 end
@@ -26,8 +30,6 @@ end
 function StageInterface.move(stage::MCLStage, x::Float64, y::Float64, z::Float64)
     @info "Stage moving to position: " * string(x) * ", " * string(y) * ", " * string(z)
 
-    # Move stage to position
-    
     errcodex = singlewrite(stage, 1, x)
     errcodey = singlewrite(stage, 2, y)
     errcodez = singlewrite(stage, 3, z)
@@ -45,11 +47,7 @@ an `ErrorException` naming the Madlib error.
 function move_to_z(stage::MCLStage, z::Float64)
     @info "Z stage moving to position: " * string(z)
 
-    # Move Z stage to position
-    # errcodez = singlewriteZ(stage, z)
-    errcodez = singlewrite(stage, 3, z)
-
-    return errcodez
+    return singlewrite(stage, 3, z)
 end
 
 """
@@ -61,20 +59,13 @@ throws an `ErrorException` naming the Madlib error.
 function get_z_position(stage::MCLStage)
     @info "Getting Z stage position"
 
-    # Get Z stage position
-    # z = singlereadZ(stage)
-    z = singleread(stage, 3)
-
-    return z
+    return singleread(stage, 3)
 end
 
 function StageInterface.home(stage::MCLStage)
     @info "Homing stage"
 
-    # Home stage
-    errcodes = StageInterface.move(stage, 0.0, 0.0, 0.0)
-
-    return errcodes
+    return StageInterface.move(stage, 0.0, 0.0, 0.0)
 end
 
 function StageInterface.stopmotion(stage::MCLStage)
@@ -126,9 +117,9 @@ function export_state(stage::MCLStage)
         "target_x" => stage.targ_x,
         "target_y" => stage.targ_y,
         "target_z" => stage.targ_z,
-        "range_x" => isa(stage.range_x, Tuple) ? collect(stage.range_x) : stage.range_x,
-        "range_y" => isa(stage.range_y, Tuple) ? collect(stage.range_y) : stage.range_y,
-        "range_z" => isa(stage.range_z, Tuple) ? collect(stage.range_z) : stage.range_z
+        "range_x" => collect(stage.range_x),
+        "range_y" => collect(stage.range_y),
+        "range_z" => collect(stage.range_z)
     )
     
     data = nothing
