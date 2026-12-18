@@ -3,7 +3,7 @@
 # test is the barrier. A "reach" is any of these, resolved to the module that owns the binding:
 #
 #   - a global or a `Module.name` in the lowered code of a method, including the closures a comprehension or a
-#     generator lowers to, and `getfield`, `getglobal` and `getproperty` of a constant module and symbol;
+#     generator lowers to;
 #   - a type in a method's signature, through `UnionAll`, `Union` and type parameters, which also covers a method or a
 #     constructor added to another module's function or type;
 #   - the supertype and the field types of each type a package module defines;
@@ -16,7 +16,9 @@
 # defined when `runtests.jl` finished loading it (`PACKAGE_WORLD`), so a method a test fake adds to a package module is
 # not counted, and the original it replaces is still walked. Tests reach insides on purpose and are not checked.
 #
-# What it cannot see: a module or a symbol chosen at run time; `@eval` or `Core.eval` of interpolated values; code
+# What it cannot see: a module or a symbol chosen at run time; a `getfield`, `getglobal` or `getproperty` call written
+# out on a module (`getfield(Mod, :name)`), whose callee Julia lowers through a local; `@eval` or `Core.eval` of
+# interpolated values; code
 # that another module's `@eval` writes into a module (its methods belong to the module they are written into); a
 # function reached through a `const` alias of it (the alias resolves to the function's own name, so the old names
 # `StageInterface._export_position` and `LightSourceInterface._power_settings` look like their public targets); and
