@@ -3,11 +3,13 @@ _mcl_init() = @ccall libmadlib.MCL_InitHandle()::Cint
 _mcl_release(id::Int) = @ccall libmadlib.MCL_ReleaseHandle(id::Cint)::Cvoid
 _mcl_release_all() = @ccall libmadlib.MCL_ReleaseAllHandles()::Cvoid
 
-# Madlib's handles belong to the process, not to one stage, so the stages that hold one are kept in one table: a stage
-# holds a handle exactly when it is in `_holders`. `inithandle` is the only function that puts a stage in it, and
-# `_forget_handle` is the only one that takes a stage out. These two alone write `stage.id`, which is nonzero exactly
-# while the stage holds a handle, and set `stage.connectionstatus`, which `isdeviceattached` refreshes with the
-# device's answer while the handle is held.
+# Madlib's handles belong to the process, not to one stage, so the stages that took one through `inithandle` are kept
+# in one table. `inithandle` is the only function that puts a stage in `_holders`, and `_forget_handle` is the only
+# one that takes a stage out; in the driver these two alone write `stage.id` and set `stage.connectionstatus`, which
+# `isdeviceattached` refreshes with the device's answer. The table answers what `id` cannot: whether `inithandle` may
+# keep the handle it has (a nonzero `id` a caller wrote is not one the library gave this stage), and which stages a
+# release-all leaves without a handle. Releasing goes by `id`, so a handle the caller took with a library call of its
+# own (by serial number, say) and put in `stage.id` is released like any other.
 const _holders = WeakKeyDict{MCLStage,Nothing}()
 
 function _forget_handle(stage::MCLStage)
@@ -59,11 +61,11 @@ Closes the connection to a given stage
 - `stage::MCLStage`: The stage whose handle is to be released.
 
 # Description
-This function is responsible for releasing the handle for the stage. It clears `stage.id` and sets the connection status of the stage to false. A stage that holds no handle releases nothing, so releasing twice releases once.
+This function is responsible for releasing the handle for the stage. It clears `stage.id` and sets the connection status of the stage to false. A stage whose `id` is 0 releases nothing, so releasing twice releases once. The handle released is the one `stage.id` names, whether `inithandle` took it or the caller put it there.
 
 """
 function releasehandle(stage::MCLStage)
-    haskey(_holders, stage) && _mcl_release(stage.id)
+    stage.id == 0 || _mcl_release(stage.id)
     _forget_handle(stage)
 end
 
@@ -72,7 +74,8 @@ end
     releaseallhandles(stage::MCLStage) -> nothing
 
 Release every Nano-Drive handle this process holds (`MCL_ReleaseAllHandles`) and clear `id` and `connectionstatus`
-of `stage` and of every other `MCLStage` that held a handle, since the library no longer knows any of them.
+of `stage` and of every other `MCLStage` that took a handle through `inithandle`, since the library no longer knows
+any of them. A stage whose `id` the caller wrote itself is not known here and keeps it.
 [`releasehandle`](@ref) releases only `stage.id`.
 """
 function releaseallhandles(stage::MCLStage)

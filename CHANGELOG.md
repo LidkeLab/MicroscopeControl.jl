@@ -485,7 +485,8 @@ source, not observed. Hardware checks are owed at each instrument's repin.
 ### Fixed
 
 - `MCLStage` keeps one table of the stages that hold a Madlib handle, because the library's handles belong to the
-  process. Only taking and releasing a handle write `id`, which is nonzero exactly while the stage holds one.
+  process. Only taking and releasing a handle write `id`. `releasehandle` and `shutdown` release the handle `id`
+  names, as before, so one the caller took with its own library call and put in `id` is still released.
   `shutdown` clears `id` as well as `connectionstatus` and releases nothing the second time; an `initialize` whose
   reads fail releases the handle it holds before it throws, so a retry can take it; a second `initialize` on a
   stage that holds a handle does not ask the library again, and reads the range and position again. When no stage is

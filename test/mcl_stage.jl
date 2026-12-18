@@ -280,6 +280,22 @@ end
     @test FakeMCL.bad_releases[] == 0
     @test FakeMCL.calls() == [:release_all, :init, :release]
 
+    # A handle the caller took with a library call of its own and put in `id` (the driver wraps no by-serial call)
+    # is released by shutdown, once; a release-all by another stage does not know it and leaves its id alone.
+    FakeMCL.reset!(2)
+    own = MCL.MCLStage(id=Int(FakeMCL.init()))
+    other = held_stage()
+    MCL.releaseallhandles(other)
+    @test (own.id, other.id) == (1, 0)
+    FakeMCL.reset!()
+    own = MCL.MCLStage(id=Int(FakeMCL.init()))
+    @test MCL.singleread(own, 1) == 10.0
+    shutdown(own)
+    @test isempty(FakeMCL.held) && own.id == 0
+    shutdown(own)
+    @test FakeMCL.calls() == [:init, :release]
+    @test FakeMCL.bad_releases[] == 0
+
     # Two stages hold two different handles, and each releases its own.
     FakeMCL.reset!(2)
     a, b = held_stage(), held_stage()
