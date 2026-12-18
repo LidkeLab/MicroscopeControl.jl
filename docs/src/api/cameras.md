@@ -6,7 +6,7 @@ CurrentModule = MicroscopeControl
 
 A camera is a subtype of `Camera`. Exposure time and region of interest live in the camera's `exposure_time` and
 `roi::CameraROI` fields. Where a driver defines them, the setters (`setexposuretime!`, `setroi!`,
-`settriggermode!`) push those fields to the hardware, and the generic setter throws elsewhere. `DCAM4Camera` and `AndorSDK3Camera` have all
+`settriggermode!`) push those fields to the hardware, and the generic setter throws elsewhere. `DCAM4Camera`, `AndorSDK3Camera` and `IDSPeakCamera` have all
 three; `ThorcamDCXCamera` has `setexposuretime!` and `setroi!`; `ThorCamCSCCamera` has only
 `setexposuretime!(camera, value)`, which takes the value (it crops its ROI in Julia); `SimCamera` has none. Every frame is a
 `(height, width)` array indexed `[y, x]`, and a sequence is `(height, width, frames)` (see [Image layout](@ref)).
@@ -48,6 +48,14 @@ Order = [:module, :type, :function, :constant, :macro]
 Filter = t -> Main.mc_public(t)
 ```
 
+## IDS cameras (IDS peak)
+
+```@autodocs
+Modules = [HardwareImplementations.IDSPeak]
+Order = [:module, :type, :function, :constant, :macro]
+Filter = t -> Main.mc_public(t)
+```
+
 ## Thorlabs scientific cameras (CS series)
 
 ```@autodocs
@@ -71,8 +79,8 @@ the drivers call, and each driver's SDK bindings.
 
 ```@autodocs
 Modules = [HardwareInterfaces.CameraInterface, HardwareImplementations.SimulatedCamera,
-           HardwareImplementations.DCAM4, HardwareImplementations.AndorSDK3, HardwareImplementations.ThorCamCSC,
-           HardwareImplementations.ThorCamDCx]
+           HardwareImplementations.DCAM4, HardwareImplementations.AndorSDK3, HardwareImplementations.IDSPeak,
+           HardwareImplementations.ThorCamCSC, HardwareImplementations.ThorCamDCx]
 Filter = t -> Main.mc_internal(t) && t !== HardwareInterfaces.CameraInterface.rowmajor_to_yx &&
              t !== HardwareInterfaces.CameraInterface.rowmajor_to_yx!
 ```

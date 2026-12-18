@@ -15,7 +15,7 @@ costs nothing.
 """
 module Libraries
 
-export libdcam, libmadlib, libatcore
+export libdcam, libmadlib, libatcore, libidspeak
 
 """
     libdcam::String
@@ -51,6 +51,19 @@ empty string.
 """
 global libatcore::String = ""
 
+"""
+    libidspeak::String
+
+Name or path of the IDS peak comfortC library the `IDSPeakCamera` driver calls. It is empty until the module's
+`__init__` runs, then set to the environment variable `MICROSCOPECONTROL_LIBIDSPEAK` if defined; else, on Windows,
+`api\\lib\\x86_64\\ids_peak_comfort_c.dll` under the folder IDS's installer names in `IDS_PEAK_COMFORT_SDK_PATH`
+(`C:\\Program Files\\IDS\\ids_peak\\comfort_sdk` when that variable is not set); else the unversioned
+`"libids_peak_comfort_c.so"` on Linux, left to the loader's path; else `""` on any other system. The full path matters
+on Windows: the library's own dependencies sit beside it and are found from there. Read it at call time; a copy taken
+during precompilation would hold the empty string.
+"""
+global libidspeak::String = ""
+
 _pick(key, win, linux) = get(ENV, "MICROSCOPECONTROL_" * uppercase(key),
     Sys.iswindows() ? win :
     Sys.islinux()   ? linux :
@@ -65,6 +78,10 @@ function __init__()
     global libatcore = _pick("libatcore",
         raw"C:\Program Files\Andor SDK3\atcore.dll",
         "libatcore.so")
+    global libidspeak = _pick("libidspeak",
+        joinpath(get(ENV, "IDS_PEAK_COMFORT_SDK_PATH", raw"C:\Program Files\IDS\ids_peak\comfort_sdk"),
+                 "api", "lib", "x86_64", "ids_peak_comfort_c.dll"),
+        "libids_peak_comfort_c.so")
 end
 
 """

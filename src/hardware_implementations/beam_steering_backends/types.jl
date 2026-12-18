@@ -73,11 +73,12 @@ mutable struct DAQmxBackend <: SteeringBackend
     vmax::Float64
     x_task::Union{Nothing,AOTask}
     y_task::Union{Nothing,AOTask}
+    lock::ReentrantLock     # held over an open and a close: two devices can share one backend
 end
 
 function DAQmxBackend(x_channel::String, y_channel::String; vmin::Real=-10.0, vmax::Real=10.0)
     vmin < vmax || throw(ArgumentError("vmin ($vmin) must be below vmax ($vmax)"))
     x_channel == y_channel &&
         throw(ArgumentError("x_channel and y_channel must differ, both are \"$x_channel\""))
-    return DAQmxBackend(x_channel, y_channel, Float64(vmin), Float64(vmax), nothing, nothing)
+    return DAQmxBackend(x_channel, y_channel, Float64(vmin), Float64(vmax), nothing, nothing, ReentrantLock())
 end

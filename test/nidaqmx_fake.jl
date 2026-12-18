@@ -154,6 +154,7 @@ function reset!()
     empty!(grouping)
     empty!(terminals)
     empty!(collect_during)
+    empty!(before)
     empty!(fail_after)
     empty!(timing)
     empty!(read_channels)
@@ -200,6 +201,9 @@ function convert_args(name::Symbol, args)
     end
     return seen, bare, task_passed
 end
+
+"Wrapper name => a function the stand-in runs, once, before it answers that wrapper's next call (to pause a task or set a failure)."
+const before = Dict{Symbol,Function}()
 
 "Wrappers during which the stand-in runs the garbage collector, as a long NI call would let it run."
 const collect_during = Set{Symbol}()
@@ -458,6 +462,8 @@ failed!(name, code) = (extended[] = give_extended[] ? "Fake NI-DAQmx: $name fail
 "Run a replaced wrapper: convert, log, answer, return its status."
 function call!(name::Symbol, args...)
     seen, bare, task_passed = convert_args(name, args)
+    hook = pop!(before, name, nothing)
+    hook === nothing || hook()
     if name === :DAQmxClearTask && !(seen[1] in live)
         # A task from before the last reset! (its finalizer, as a rule): not this test's call.
         push!(stale_clears, seen[1])
