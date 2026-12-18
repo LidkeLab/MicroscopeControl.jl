@@ -1,22 +1,22 @@
+_mcl_device_attached(wait_ms::Int, id::Int) = @ccall libmadlib.MCL_DeviceAttached(wait_ms::Cint, id::Cint)::Cint
+_mcl_print_device_info(id::Int) = @ccall libmadlib.MCL_PrintDeviceInfo(id::Cint)::Cvoid
+_mcl_serial_number(id::Int) = @ccall libmadlib.MCL_GetSerialNumber(id::Cint)::Cint
+_mcl_commanded_position(x::Ref{Cdouble}, y::Ref{Cdouble}, z::Ref{Cdouble}, id::Int) =
+    @ccall libmadlib.MCL_GetCommandedPosition(x::Ptr{Cdouble}, y::Ptr{Cdouble}, z::Ptr{Cdouble}, id::Cint)::Cvoid
+_mcl_calibration(axis::Int, id::Int) = @ccall libmadlib.MCL_GetCalibration(axis::Cint, id::Cint)::Cdouble
+
 """
     isdeviceattached(stage::MCLStage) -> Bool
 
 Ask the Madlib library whether the Nano-Drive with handle `stage.id` is attached (`MCL_DeviceAttached`, waiting
 up to 500 ms), set `stage.connectionstatus` to the answer, log it, and return it. It does not throw when the
-device is absent. It uses the handle already in `stage.id`, so call it after `initialize`.
+device is absent, and it does not take or release the handle: `stage.id` is unchanged. It uses the handle already in
+`stage.id`, so call it after `initialize`.
 """
 function isdeviceattached(stage::MCLStage)
     #Waits max 500 miliseconds
-    isattached = @ccall libmadlib.MCL_DeviceAttached(Cint(500)::Cint, stage.id::Cint)::Cint
-
-    if isattached == 1
-        @info "Device Attached"
-        stage.connectionstatus = true
-    else
-        @error "Device Not Attached"
-        stage.connectionstatus = false
-    end
-
+    stage.connectionstatus = _mcl_device_attached(500, stage.id) == 1
+    stage.connectionstatus ? (@info "Device Attached") : (@error "Device Not Attached")
     return stage.connectionstatus
 end
 
@@ -27,7 +27,7 @@ Have the Madlib library print the device information of handle `stage.id` (`MCL_
 is written by the library, not returned to Julia, so it may not appear in a Julia session's output.
 """
 function printdeviceinfo(stage::MCLStage)
-    @ccall libmadlib.MCL_PrintDeviceInfo(stage.id::Cint)::Cvoid
+    _mcl_print_device_info(stage.id)
     return nothing
 end
 
@@ -37,10 +37,7 @@ end
 Return the serial number of the Nano-Drive with handle `stage.id` (`MCL_GetSerialNumber`) as the library
 reports it. The value is not checked, so a library error code comes back as a number, not a throw.
 """
-function getserialnumber(stage::MCLStage)
-    serialnumber = @ccall libmadlib.MCL_GetSerialNumber(stage.id::Cint)::Cint
-    return serialnumber
-end
+getserialnumber(stage::MCLStage) = _mcl_serial_number(stage.id)
 
 """
     getcommandedposition(stage::MCLStage) -> (x, y, z)
@@ -51,30 +48,23 @@ position rather than a measured one, and it does not update `real_x`, `real_y`, 
 The call's status is not checked.
 """
 function getcommandedposition(stage::MCLStage)
-    x_commanded = Ref{Cdouble}(0.0)
-    y_commanded = Ref{Cdouble}(0.0)
-    z_commanded = Ref{Cdouble}(0.0)
-
-    @ccall libmadlib.MCL_GetCommandedPosition(x_commanded::Ptr{Cdouble}, y_commanded::Ptr{Cdouble}, z_commanded::Ptr{Cdouble}, stage.id::Cint)::Cvoid
-    return x_commanded[], y_commanded[], z_commanded[]  #Could change target to this?
+    x, y, z = Ref{Cdouble}(0.0), Ref{Cdouble}(0.0), Ref{Cdouble}(0.0)
+    _mcl_commanded_position(x, y, z, stage.id)
+    return x[], y[], z[]
 end
 
-_mcl_calibration(axis::Int, id::Int) = @ccall libmadlib.MCL_GetCalibration(axis::Cint, id::Cint)::Cdouble
-
 """
-    getcalibration(stage::MCLStage, axis::Int) -> Tuple{Float64,Float64} or false
+    getcalibration(stage::MCLStage, axis::Int) -> Tuple{Float64,Float64}
 
 Read the calibration (maximum travel) of axis `axis` (1 = X, 2 = Y, 3 = Z) with `MCL_GetCalibration`, store
 `(0.0, calibration)` in `stage.range_x`, `range_y` or `range_z`, and return that tuple. An axis outside 1 to 3
-logs an error and returns `false`. Any negative library result throws an `ErrorException` naming the
+throws an `ArgumentError`. Any negative library result throws an `ErrorException` naming the
 Madlib error when it is a known code ("unknown error" for other whole numbers); a non-finite result throws one saying the
 value is invalid.
 """
 function getcalibration(stage::MCLStage, axis::Int) # Maximum value of each axis
-    if !(axis in 1:3)
-        @error "Invalid axis"
-        return false
-    end
-    calibration = checked_mcl_value(_mcl_calibration(axis, stage.id), "calibration axis $axis")
-    return setfield!(stage, (:range_x, :range_y, :range_z)[axis], (0.0, calibration))
+    field = _axis_field("range", axis)
+    calibration = _madlib_value(_mcl_calibration(axis, stage.id), "calibration axis $axis")
+    calibration < 0 && error("MCLStage calibration axis $axis failed: negative value ($calibration)")
+    return setfield!(stage, field, (0.0, calibration))
 end

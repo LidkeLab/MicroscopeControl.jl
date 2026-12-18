@@ -29,7 +29,9 @@ end
     FakeGCS2.reset!()
     FakeGCS2.position .= [4.0, 5.0, 6.0]
     n = N.N472(connectionstatus=true, pos=[1.0, 2.0, 3.0])
-    mcl = MCL.MCLStage(connectionstatus=true, real_x=1.0, real_y=2.0, real_z=3.0)
+    FakeMCL.reset!()
+    mcl = MCL.MCLStage(real_x=1.0, real_y=2.0, real_z=3.0)
+    MCL.inithandle(mcl)                      # the fake library answers a read only for a handle that is held
     sa = SA.MCS2Stage(connectionstatus=true, pos_pm=Int64[7, 8, 9])
     function positions(stage, a)
         stage isa PI.PIStage && return (a["position_x"], a["position_y"])
