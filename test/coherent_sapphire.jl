@@ -243,6 +243,43 @@ end # module FakeSapphire
         @test l.properties.is_on && p.L == 1
     end
 
+    @testset "a set's late acknowledgement is not taken as the read-back's reply" begin
+        # an acknowledgement still unread when the next command goes out; every command, a set's read-back included,
+        # is one exchange that discards it first
+        p = Port(:ok)
+        l = laser(p)
+        FakeSapphire.emit!(p, "OK\r\n")
+        @test CS.query(l, "?L") == "0"
+    end
+
+    @testset "a set acknowledged with an empty line ends at the line, not at the deadline" begin
+        # the laser's acknowledgement of a set is an empty line; the wait ends a short silence after it
+        p = Port(:ok)
+        l = laser(p)
+        t = @elapsed CS._exchange(l, "L=0", 2.0)
+        @test t < 1.0
+        @test wire(p)[end] == "L=0"
+    end
+
+    @testset "a set keeps listening while the laser is still sending" begin
+        # the echo of a set arrives at 0.21 s and an acknowledgement at 0.27 s, past the 0.25 s settle time; the
+        # next command's reply comes 0.06 s after it is sent, so an acknowledgement left unread would be taken as it
+        p = Port(:quiet; delay = 0.06)
+        l = laser(p; timeout = 1.0)
+        FakeSapphire.emit!(p, "E=0\r\n", 0.21)
+        FakeSapphire.emit!(p, "OK\r\n", 0.27)
+        CS._exchange(l, "E=0", CS.SETTLE)
+        @test CS.status(l) == 3
+        # a query's timeout is hard: a reply that never ends does not hold it past `timeout`
+        p = Port(:silent)
+        l = laser(p; timeout = 0.3)
+        for k in 1:30
+            FakeSapphire.emit!(p, "x", 0.05k)
+        end
+        t = @elapsed @test_throws ErrorException CS.query(l, "?P")
+        @test t < 0.6
+    end
+
     @testset "a refused L=1 throws and is_on stays off" begin
         p = Port(:refuse)
         l = laser(p)
@@ -263,7 +300,7 @@ end # module FakeSapphire
         p = Port(:stuck; L = 1)
         l = laser(p)
         err = try light_off(l); nothing catch e e end
-        @test err isa ErrorException && occursin("L=0", err.msg)
+        @test err isa ErrorException && occursin("L=0", err.msg) && occursin("?L", err.msg)
         @test l.properties.is_on == true
         @test export_state(l)[1]["is_on"] == true
     end
@@ -311,12 +348,12 @@ end # module FakeSapphire
         @test_throws ErrorException setpower(l, 100.5)
     end
 
-    @testset "a setpoint the laser refuses throws on read-back and is not recorded" begin
+    @testset "a setpoint the laser refuses throws on read-back, and power holds what the laser read back" begin
         p = Port(:refusep; SP = 30.0)
         l = laser(p; timeout = 0.2)
-        l.properties.power = 30.0
+        l.properties.power = 14.0
         err = try setpower(l, 150.0); nothing catch e e end
-        @test err isa ErrorException && occursin("setpoint did not take", err.msg)
+        @test err isa ErrorException && occursin("setpoint did not take", err.msg) && occursin("?SP", err.msg)
         @test wire(p) == ["P=150.0"]
         @test l.properties.power == 30.0
     end
