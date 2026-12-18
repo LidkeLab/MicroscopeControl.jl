@@ -288,7 +288,7 @@ camera_calls_outside_wrapper(code::AbstractString) = first(camera_call_report(co
 const SKILL_CHECKS_PRELUDE = """
 using Test, MicroscopeControl
 import GLMakie
-# The missing-field exception: a `FieldError` from Julia 1.12, an `ErrorException` before (as in test/gui.jl).
+# The missing-field exception: a `FieldError` from Julia 1.12, an `ErrorException` before.
 missing_field(e, T, f) = @static if isdefined(Core, :FieldError)
     e isa Core.FieldError && e.type === T && e.field === f
 else
@@ -731,8 +731,8 @@ end
         stage = T()
         @test stage.dimensions == dims && stage.range_x == (0.0, 100.0) && stage.connectionstatus == false
         @test hasfield(T, :label) && !hasfield(T, :stagelabel)
-        err = try gui(stage); nothing catch e e end
-        @test missing_field(err, T, :stagelabel)                                       # the unguarded stagelabel read
+        screen = gui(stage)
+        @test screen.config.title == stage.label                                       # the panel titles itself with `label`
         GLMakie.closeall()
     end
     stage = SimStage3d()
@@ -839,7 +839,7 @@ end
         end
         @test fieldtype(T, :capture_mode) <: Enum && fieldtype(T, :trigger_mode) <: Enum
     end
-    @test fieldtype(ThorCamCSCCamera, :unique_id) == Vector{UInt8}                  # the panel's `"Unique ID: " * id` cannot take it
+    @test fieldtype(ThorCamCSCCamera, :unique_id) == Vector{UInt8}                  # the panel shows it as text up to the first NUL
     for T in (SimStage3d, PIStage, MCLStage, MCS2Stage)
         for f in (:dimensions, :connectionstatus, :stagelabel, :targ_x, :real_x, :range_x)
             T === SimStage3d && f === :stagelabel && continue
@@ -1144,6 +1144,17 @@ abort(slow)
 @test stop_camera!(slow) === true                                               # the stop, confirmed
 @test istaskdone(timer) && camera_ok(slow)                                      # stop_camera! waited for it
 @test size(fetch(reading)) == (32, 64, 20)
+stale = SimCamera(roi = CameraROI(1, 1, 64, 32), exposure_time = 0.01, sequence_length = 2)
+old_timer = sequence(stale)
+yield()                                                                         # its timer is under way
+abort(stale)
+stale.sequence_length = 500                                                     # the later sequence outlasts the old timer
+later_timer = sequence(stale)
+wait(old_timer)
+@test stale.is_running == true                                                  # an aborted sequence's timer leaves it alone
+stale.exposure_time = 0.001
+wait(later_timer)
+@test stale.is_running == false                                                 # the latest one still clears its own flag
 struct UnknownCam <: Camera end
 @test_throws r"^no sequence reader for UnknownCam; write one \(see mc-acquire\)$" read_sequence(UnknownCam(), 1)
 @test camera_ok(UnknownCam()) == false

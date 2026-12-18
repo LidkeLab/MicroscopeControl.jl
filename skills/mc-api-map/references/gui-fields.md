@@ -18,7 +18,7 @@ Dispatches on `stage.dimensions` (1, 2 or 3; anything else throws) to
 |---|---|---|
 | `dimensions::Int` | the dispatch | always |
 | `connectionstatus::Bool` | connect/disconnect toggle and status text | always |
-| `stagelabel::String` | `GLMakie.activate!(title=stage.stagelabel)` at the end of each panel | always, **unguarded** |
+| `stagelabel::String`, or `label::String` | the window title, `GLMakie.activate!(title=...)` at the end of each panel: `stagelabel` if the type has it, else `label` | one of the two **[guarantee, suite: testing]** |
 | `targ_x`, `real_x`, `range_x` | 1d, 2d, 3d panels | always |
 | `targ_y`, `real_y`, `range_y` | 2d, 3d panels | `dimensions >= 2` |
 | `targ_z`, `real_z`, `range_z` | 3d panel | `dimensions == 3` |
@@ -44,7 +44,7 @@ catches and logs refused moves and restores its previous target display.
 
 | Device | Missing GUI fields | Panel opens (no hardware)? |
 |---|---|---|
-| `SimStage1d/2d/3d` | `stagelabel` (they have `label`) | **no: a missing-field error [limitation, suite: testing]** |
+| `SimStage1d/2d/3d` | `stagelabel` (they have `label`, which titles the window) | yes **[guarantee, suite: testing]** |
 | `PIStage` (2d) | `driftcorrectionstatus` (guarded); z fields unused | yes |
 | `MCLStage` | `servostatus`, `driftcorrectionstatus` (both guarded) | yes |
 | `MCS2Stage` | `driftcorrectionstatus` (guarded) | yes |
@@ -56,7 +56,7 @@ catches and logs refused moves and restores its previous target display.
 
 | Field | Read by | Notes |
 |---|---|---|
-| `unique_id` | `"Unique ID: " * camera.unique_id` and the window title | must be a `String`: `ThorCamCSCCamera` has `unique_id::Vector{UInt8}`, so the concatenation throws |
+| `unique_id` | the "Unique ID" label and the window title | a `String`, or a `Vector{UInt8}` (as `ThorCamCSCCamera` keeps it), shown as text up to the first NUL **[guarantee, suite: testing]** |
 | `exposure_time` | textbox, `parse(Float64, text)` assigned back | `Float64` on Sim, DCAM4, DCX, Andor SDK3; `Clonglong` on `ThorCamCSCCamera`, where assigning a non-integer parsed value is an `InexactError` |
 | `roi::CameraROI` | textbox reads and assigns `roi.x_start, roi.y_start, roi.width, roi.height`; display sized from `roi.height`, `roi.width` | MC's `CameraROI`, or a type with those four `Int` fields |
 | `capture_mode` | dropdown built from `instances(typeof(camera.capture_mode))` | must be an `Enum` |
@@ -68,8 +68,8 @@ Methods called: `capture` (**its return value is used as the frame**),
 `getlastframe` (live loop), `abort`, `live`/`sequence` via
 `start_live`/`start_sequence`. `DCAM4Camera`, `SimCamera`, `ThorCamCSCCamera`,
 `ThorcamDCXCamera`, `AndorSDK3Camera` all carry every field (suite: testing), but **presence is
-necessary, not sufficient**: the CSC types above break the panel even though
-`hasfield` passes for all seven. Check types, not just names. **[guarantee, 0.2.7-DEV]**
+necessary, not sufficient**: `hasfield` says nothing about a field's type (for example `exposure_time` is a `Clonglong`
+on `ThorCamCSCCamera`, above). Check types, not just names. **[guarantee, 0.2.7-DEV]**
 (since 0.2.7) the capture dropdown changes `capture_mode` and the trigger dropdown changes
 `trigger_mode`; each callback receives the camera and updates only its selected field.
 **[limitation, 0.2.7-DEV]** because `capture(::SimCamera)` returns an enum, "Start Capture"

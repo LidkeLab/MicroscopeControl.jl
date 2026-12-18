@@ -29,6 +29,9 @@ const enum_count = Ref(1)
 "Ids `PI_ConnectUSB` returns, in order; when empty it returns 0."
 const connect_ids = Int[]
 
+"What `PI_ConnectUSB` was called with, since the last `reset!`."
+const connect_args = Any[]
+
 "Ids connected and not yet closed."
 const open_ids = Set{Int}()
 
@@ -74,6 +77,7 @@ function reset!()
     enum_bytes[] = UInt8[codeunits("d1")..., 0x00]
     enum_count[] = 1
     empty!(connect_ids)
+    empty!(connect_args)
     empty!(open_ids)
     empty!(failing)
     empty!(throwing)
@@ -125,6 +129,7 @@ FakePIStage.reset!()
     end
     function PI_ConnectUSB(description)
         Main.FakePIStage.record!("PI_ConnectUSB")
+        push!(Main.FakePIStage.connect_args, description)
         ids = Main.FakePIStage.connect_ids
         id = isempty(ids) ? 0 : popfirst!(ids)
         id >= 0 && push!(Main.FakePIStage.open_ids, id)

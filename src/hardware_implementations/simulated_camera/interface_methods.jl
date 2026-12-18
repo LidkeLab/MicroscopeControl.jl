@@ -38,23 +38,28 @@ end
 function CameraInterface.live(camera::SimCamera)
     # Start a live view
     camera.capture_mode = LIVE
+    camera.capture_generation += 1
     camera.is_running = 1
 end
 
 function CameraInterface.sequence(camera::SimCamera)
     # Start collection of a sequence
     camera.capture_mode = SEQUENCE
+    camera.capture_generation += 1
+    gen = camera.capture_generation
     camera.is_running = 1
     @async begin
         for i in 1:camera.sequence_length
             sleep(camera.exposure_time)
         end
-        camera.is_running = 0
+        # Only the latest acquisition clears the flag: an aborted or replaced sequence must not stop a later one.
+        camera.capture_generation == gen && (camera.is_running = 0)
     end
 end
 
 function CameraInterface.abort(camera::SimCamera)
     # Abort a capture
+    camera.capture_generation += 1
     camera.is_running = 0
 end
 

@@ -275,17 +275,14 @@ and an observable shutdown failure, run the `Bench` example in
 The Sim stages write nothing to stdout; their status lines go through `@debug`, shown only
 when debug logging is enabled for `MicroscopeControl` (`JULIA_DEBUG=MicroscopeControl`).
 
-## GUI smoke tests: possible for cameras and lights, not for Sim stages
+## GUI smoke tests: possible for the Sim cameras, lights and stages
 
-**[limitation, suite: testing]**: `gui(SimStage1d())`, `gui(SimStage2d())` and
-`gui(SimStage3d())` all throw on the missing field `stagelabel`: a `FieldError` on
-Julia 1.12 and later, an `ErrorException` on 1.11 (the suite checks the error's
-type and field on 1.12 and later, and its exact message on 1.11). The shared stage panel
-reads `stage.stagelabel` unguarded for its window title and the Sim stages carry
-`label`. So an "every panel opens" smoke test cannot be written against the
-simulated stages; `gui(SimCamera())` and `gui(SimLight())` open a window (each
-returns a `GLMakie.Screen`; suite: testing), as do `gui(PIStage())`,
-`gui(MCLStage())` and `gui(MCS2Stage())` with no hardware attached, because those
+**[guarantee, suite: testing]**: `gui(SimStage1d())`, `gui(SimStage2d())` and `gui(SimStage3d())` open a window
+titled with the stage's `label` (the shared stage panel takes its title from `stagelabel`, or from `label` on a type
+without that field), and `gui(ThorCamCSCCamera(...))` opens with its byte-vector `unique_id` shown as text up to the
+first NUL. Each `gui` call returns a `GLMakie.Screen`, whose `config.title` is the window title. So an "every panel
+opens" smoke test can be written against the simulated stages, `gui(SimCamera())` and `gui(SimLight())`, as well as
+`gui(PIStage())`, `gui(MCLStage())` and `gui(MCS2Stage())` with no hardware attached, because those
 constructors are pure. **Fixed in 0.2.1:** `gui(::LightSource)` used to call
 `setpower(light, 0.5)` on open (executed against a fake-transport light,
 before the fix); opening **the shared light panel** is now observably

@@ -9,9 +9,8 @@ Fill `slm.phase` with a blazed grating and return it; nothing is sent to the boa
 the phase ramps from 1 down to 0 over `period` pixels and repeats; with `is_vert` true it depends only
 on the second index of the `(width, height)` array, otherwise only on the first. Pixels outside
 `blaze_start:blaze_end` (1-based indices along that axis) stay 0. `period == 1` gives 0 everywhere.
-`[limitation]` `blaze_end` must lie in `1:height` (`is_vert` true) or `1:width` (`is_vert` false). The
-default `-1`, or any value past that axis length, leaves `pattern_end` unset, so the call throws
-`UndefVarError`; a call with no `blaze_end` keyword always fails this way.
+A `blaze_end` that is negative (the default `-1`) or past the axis length (`height` with `is_vert` true, `width`
+otherwise) covers the whole axis to its end.
 """
 function genblazed!(slm::MLSLM, is_vert::Bool=true, period::Int=32; blaze_start::Int=1, blaze_end::Int=-1)    #Units are pixels
     #Create array of size of SLM    
@@ -29,12 +28,7 @@ function genblazed!(slm::MLSLM, is_vert::Bool=true, period::Int=32; blaze_start:
 
     if is_vert
         pattern_start::Int = (blaze_start)
-        
-        if blaze_end < 0. || (blaze_end) > height
-            blaze_end = height
-        else
-            pattern_end::Int = (blaze_end)
-        end
+        pattern_end::Int = (blaze_end < 0 || blaze_end > height) ? height : blaze_end
 
         for j in pattern_start:pattern_end
             phase_pattern[:, j] .= blaze_values[(j-1)%period+1]
@@ -42,11 +36,7 @@ function genblazed!(slm::MLSLM, is_vert::Bool=true, period::Int=32; blaze_start:
     else
         pattern_start = (blaze_start)
 
-        if blaze_end < 0. || (blaze_end) > width
-            blaze_end = width
-        else
-            pattern_end = (blaze_end)
-        end
+        pattern_end = (blaze_end < 0 || blaze_end > width) ? width : blaze_end
 
         for i in pattern_start:pattern_end
             phase_pattern[i, :] .= blaze_values[(i-1)%period+1]

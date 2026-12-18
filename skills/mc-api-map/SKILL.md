@@ -26,7 +26,7 @@ contains are asserted against a map the suite generates, so they follow the pack
 | The map tells you | The map cannot tell you |
 |---|---|
 | that a method for this exact type exists (device-specific), so the call will not hit a stub | that the method **does** anything: `stopmotion(::MCLStage)` is device-specific in the map, and its whole body is `@error "STOP MOTION NOT IMPLEMENTED"` (executed: logs the error, returns `nothing`) |
-| that dispatch lands on a shared interface implementation (the panels) | that the shared implementation works for this device: `gui(::Stage)` reads `stage.stagelabel`, which the Sim stages lack, so `gui(SimStage3d())` throws (a `FieldError` on Julia 1.12 and later, an `ErrorException` on 1.11) although the map files it as inherited |
+| that dispatch lands on a shared interface implementation (the panels) | that the shared implementation works for this device: it reads fields by name, and a device without one throws a missing-field error (a `FieldError` on Julia 1.12 and later, an `ErrorException` on 1.11) although the map files the method as inherited |
 | that a name resolves only to an interface fallback, so the call will throw or return silently | what the method returns, in what units, with what side effects: `capture` returns an enum on `SimCamera` and a frame on `DCAM4Camera`, both device-specific |
 | the signatures that exist for a name on this type | which **fields** the device has; the map has no field information at all. `references/gui-fields.md` beside this file catalogs the fields the shared panels read |
 

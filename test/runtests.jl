@@ -72,6 +72,49 @@ lab_summary("Core") do
         abort(cam)
     end
 
+    @testset "Simulated Camera: an aborted or replaced sequence leaves a later acquisition alone" begin
+        # The later acquisition runs about 5 s unless this test ends it, so a slow scheduler cannot finish it first.
+        cam = SimCamera(exposure_time = 0.01)
+        cam.sequence_length = 2
+        old = sequence(cam)
+        yield()                                  # the first sequence's timer is under way
+        abort(cam)
+        @test cam.is_running == false
+        cam.sequence_length = 500
+        later = sequence(cam)
+        @test cam.is_running == true
+        wait(old)
+        @test cam.is_running == true             # the aborted sequence's timer did not clear the later flag
+        cam.exposure_time = 0.001                # the later timer reads this again for each exposure
+        wait(later)
+        @test cam.is_running == false            # the latest sequence still clears its own flag
+
+        # A sequence replaced by a later one, without an abort between them.
+        cam.sequence_length = 2
+        first_one = sequence(cam)
+        yield()
+        cam.sequence_length = 500
+        cam.exposure_time = 0.01
+        second_one = sequence(cam)
+        wait(first_one)
+        @test cam.is_running == true
+        cam.exposure_time = 0.001
+        wait(second_one)
+        @test cam.is_running == false
+
+        # A live view started after an aborted sequence is not stopped by that sequence's timer.
+        cam.exposure_time = 0.01
+        cam.sequence_length = 2
+        stale = sequence(cam)
+        yield()
+        abort(cam)
+        live(cam)
+        wait(stale)
+        @test cam.is_running == true
+        abort(cam)
+        @test cam.is_running == false
+    end
+
     @testset "Simulated Stage" begin
         stage = SimStage3d()
 

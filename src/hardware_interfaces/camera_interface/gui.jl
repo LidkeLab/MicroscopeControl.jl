@@ -123,6 +123,9 @@ end
 
 """
     gui(camera::Camera)
+
+Open the camera's control panel and return its `GLMakie.Screen`. The window title and the "Unique ID" label show
+`camera.unique_id`, which is a `String` or the SDK's NUL-terminated bytes (shown as text up to the first NUL).
 """
 function gui(camera::Camera)
     println(typeof(camera))
@@ -158,11 +161,15 @@ function gui(camera::Camera)
         create_button(control_fig, index + 5, 1, label, action, camera)
     end
 
+    # A driver that keeps the id as the SDK's NUL-terminated bytes shows it as text up to the first NUL.
+    id = camera.unique_id isa AbstractVector{UInt8} ?
+         String(first(split(String(copy(camera.unique_id)), '\0'))) : camera.unique_id
+
     # Display the unique_id string in the window
-    id_label = Label(control_fig[1, 1], "Unique ID: " * camera.unique_id)
+    id_label = Label(control_fig[1, 1], "Unique ID: " * id)
 
     # Display the control figure in a new window
-    GLMakie.activate!(title=camera.unique_id)
+    GLMakie.activate!(title=id)
     display(GLMakie.Screen(), control_fig)
 end
 

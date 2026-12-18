@@ -714,6 +714,18 @@ Answers to the camera and laser items in 0.2.6's "Known issues" are marked "Answ
   error names the port and the cause.
 - `progttl` no longer throws a `MethodError` after sending its command: it wrote the value into `ttloutputs` (the TTL
   channel count); it now stores it in `ttlvalues`, after the reply.
+- `PIStage`'s `initialize` passed the whole enumeration buffer, a `Vector{UInt8}`, to `PI_ConnectUSB`, so with more than one
+  controller enumerated the library received all their descriptions as one string; it now passes the first
+  description as a `String`, as the N-472 driver does.
+- `gui` of `SimStage1d`, `SimStage2d` and `SimStage3d` no longer throws: the stage panel titles its window with
+  `stagelabel`, or with `label` on a stage that has no `stagelabel` (the simulated stages and `StageFormat`).
+- `gui` of a `ThorCamCSCCamera` no longer throws on its `Vector{UInt8}` `unique_id`: the panel shows it as text up to
+  the first NUL, as `export_state` reports it.
+- `genblazed!` with its default `blaze_end = -1` no longer throws `UndefVarError`: a negative `blaze_end`, or one
+  past the axis length (which threw the same way), covers the whole axis to its end.
+- `SimCamera`: the timer of an aborted sequence, or of one replaced by `live` or a later `sequence`, no longer clears
+  `is_running` of the later acquisition. `SimCamera` has a new field, `capture_generation` (the name `DCAM4Camera`
+  uses for the same count), set by the constructor; the 12-argument positional constructor still works.
 
 ### Changed
 
@@ -826,9 +838,7 @@ Answers to the camera and laser items in 0.2.6's "Known issues" are marked "Answ
     `camera_handle` is not reliably `C_NULL`.
   - `ThorcamDCXCamera`'s `getdata` does not wait for a sequence and does not check its buffer copies, so a stack
     read too early has frames that were never exposed.
-  - The stage control panel reads a `stagelabel` field the simulated stages do not have, so `gui` throws on them.
   - Triggerscope sequence programming: `progarray` cannot complete.
-  - `genblazed!` with its default `blaze_end` throws `UndefVarError`.
 
 ## [0.2.6] - 2026-10-01
 

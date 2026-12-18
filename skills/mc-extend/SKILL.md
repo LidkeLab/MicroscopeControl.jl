@@ -212,10 +212,10 @@ device, is `mc-api-map`'s `references/gui-fields.md`. What a new driver must
 carry:
 
 - **Stage**: `dimensions` (1, 2 or 3; drives the dispatch), `connectionstatus`,
-  `stagelabel` (window title, **unguarded**), `targ_*`/`real_*`/`range_*` for
+  `stagelabel` or `label` (window title; `stagelabel` wins when both exist), `targ_*`/`real_*`/`range_*` for
   each axis it has; `servostatus`/`driftcorrectionstatus` optional (guarded by
-  `hasfield`). **[limitation, suite: testing]** the Sim stages carry `label`, so
-  `gui(SimStage3d())` throws; `N472` lacks the position fields and
+  `hasfield`). **[guarantee, suite: testing]** the Sim stages carry `label` and
+  `gui(SimStage3d())` opens; `N472` lacks the position fields and
   ships its own `gui(::N472)` override, which is the alternative route (suite: testing).
 - **Camera**: `unique_id`, `exposure_time`, `roi::CameraROI`,
   `capture_mode` and `trigger_mode` as `Enum`s (the menus call `instances`),
