@@ -854,6 +854,8 @@ Answers to the camera and laser items in 0.2.6's "Known issues" are marked "Answ
   - `ThorcamDCXCamera`'s `getdata` does not wait for a sequence and does not check its buffer copies, so a stack
     read too early has frames that were never exposed.
   - Triggerscope sequence programming: `progarray` cannot complete.
+  - The one-axis stage panel's Home button homes the stage and then throws: its callback reads a y target that a
+    one-axis stage does not have. `SimStage1d` reaches it, now that its panel opens.
 
 ## [0.2.6] - 2026-10-01
 
