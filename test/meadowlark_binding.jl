@@ -33,3 +33,39 @@
     @test Set(kws) == Set([:bit_depth, :is_nematic_type, :ram_write_enable, :use_gpu, :max_transient_frames,
                            :regional_lut])
 end
+
+# The blaze arithmetic needs no board: `MLSLM`'s keyword constructor only fills the struct.
+@testset "genblazed! covers the whole axis by default (no DLL)" begin
+    ML = MicroscopeControl.HardwareImplementations.Meadowlark
+    ramp(k, period) = LinRange(1, 0, period)[(k - 1) % period + 1]
+    # A non-square array, so a swapped axis cannot pass: phase is (width, height).
+    slm() = MLSLM(width = 7, height = 5)
+
+    s = slm()
+    @test ML.genblazed!(s) === s.phase                     # vertical, period 32, no blaze_end given
+    @test size(s.phase) == (7, 5)
+    @test s.phase == [ramp(j, 32) for i in 1:7, j in 1:5]
+
+    s = slm()
+    ML.genblazed!(s, false, 3)                             # the other axis
+    @test s.phase == [ramp(i, 3) for i in 1:7, j in 1:5]
+
+    s = slm()
+    ML.genblazed!(s, true, 3; blaze_start = 2, blaze_end = 4)
+    @test s.phase == [(2 <= j <= 4) ? ramp(j, 3) : 0.0 for i in 1:7, j in 1:5]
+    s = slm()
+    ML.genblazed!(s, false, 3; blaze_start = 2, blaze_end = 4)
+    @test s.phase == [(2 <= i <= 4) ? ramp(i, 3) : 0.0 for i in 1:7, j in 1:5]
+
+    # A blaze_end past the axis length also covers the axis to its end.
+    s = slm()
+    ML.genblazed!(s, true, 3; blaze_end = 99)
+    @test s.phase == [ramp(j, 3) for i in 1:7, j in 1:5]
+    s = slm()
+    ML.genblazed!(s, false, 3; blaze_end = 99)
+    @test s.phase == [ramp(i, 3) for i in 1:7, j in 1:5]
+
+    s = slm()
+    ML.genblazed!(s, true, 1)                              # period 1 gives 0 everywhere
+    @test all(iszero, s.phase)
+end

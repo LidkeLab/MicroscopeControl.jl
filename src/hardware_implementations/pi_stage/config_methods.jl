@@ -30,7 +30,7 @@ function initialize_original(stage::PIStage)
     end
 
     # Create a buffer string
-    bufferstring = Vector{UInt8}(undef, 1024)
+    bufferstring = zeros(UInt8, 1024)
 
     #Find number of connected USB devices, specifically the PI C-867 controller
     numconnected = PI_EnumerateUSB(bufferstring, 1024, "PI C-867")
@@ -44,8 +44,13 @@ function initialize_original(stage::PIStage)
         @error "No PI C-867 found by the GCS2 library — controller absent, or held by another process"
         return
     end
+    # Descriptions are '\n'-separated with one NUL at the end. Pass the first as a String, which is
+    # NUL-terminated for the library's char pointer; the raw buffer would hand it every description.
+    nul = findfirst(==(0x00), bufferstring)
+    devstring = String(strip(first(split(String(bufferstring[1:(nul === nothing ? end : nul - 1)]), '\n'))))
+
     #Connect to usb device
-    stage.id = PI_ConnectUSB(bufferstring)
+    stage.id = PI_ConnectUSB(devstring)
 
     @info "Device ID: " * string(stage.id)
 

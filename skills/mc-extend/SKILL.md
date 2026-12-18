@@ -212,15 +212,16 @@ device, is `mc-api-map`'s `references/gui-fields.md`. What a new driver must
 carry:
 
 - **Stage**: `dimensions` (1, 2 or 3; drives the dispatch), `connectionstatus`,
-  `stagelabel` (window title, **unguarded**), `targ_*`/`real_*`/`range_*` for
+  `stagelabel` (the window title; a type that keeps its name in another field adds a
+  `StageInterface.panel_title(stage)` method instead), `targ_*`/`real_*`/`range_*` for
   each axis it has; `servostatus`/`driftcorrectionstatus` optional (guarded by
-  `hasfield`). **[limitation, suite: testing]** the Sim stages carry `label`, so
-  `gui(SimStage3d())` throws; `N472` lacks the position fields and
+  `hasfield`). **[guarantee, suite: testing]** the Sim stages carry `label`, return it from
+  their `panel_title` method, and `gui(SimStage3d())` opens; `N472` lacks the position fields and
   ships its own `gui(::N472)` override, which is the alternative route (suite: testing).
 - **Camera**: `unique_id`, `exposure_time`, `roi::CameraROI`,
   `capture_mode` and `trigger_mode` as `Enum`s (the menus call `instances`),
   `sequence_length`, `is_running` (compared `== 1`). The panel uses the return
-  value of `capture` as the frame. All five upstream cameras carry every field
+  value of `capture` as the frame. All six upstream cameras carry every field
   name (suite: testing), but not every type the panel needs: the types are in
   `mc-api-map`'s `references/gui-fields.md`, section `gui(::Camera)`.
 - **LightSource / Attenuator**: `unique_id` and `properties`

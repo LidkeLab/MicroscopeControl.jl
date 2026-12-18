@@ -71,6 +71,30 @@ end
         @test state_snapshot(cam) == before
     end
 
+    @testset "Camera panel on a camera whose id is bytes" begin
+        CSC = MicroscopeControl.HardwareImplementations.ThorCamCSC
+        # Positional construction bypasses SDK initialization; the keyword constructor opens hardware.
+        cam = CSC.ThorCamCSCCamera(C_NULL, 3_000_000, Cint(1000), UInt8[0x31, 0x32, 0x33, 0x00, 0x7a], Cint(5),
+            CameraFormat(8, 6, 1, 0, "CMOS"), Cint(2), Cint(0), Cint(1), Cint(30),
+            CameraROI(3, 2, 4, 3), 3, CSC.SEQUENCE, CSC.SOFTWARE_TRIGGER, Cint(9), Cint(7), 0)
+        before = state_snapshot(cam)
+        screen = try
+            gui(cam)
+        finally
+            GLMakie.closeall()
+        end
+        @test screen.config.title == "123"   # up to the first NUL, as export_state reports it
+        @test state_snapshot(cam) == before
+        @test cam.unique_id == UInt8[0x31, 0x32, 0x33, 0x00, 0x7a]
+
+        screen = try
+            gui(SimCamera())
+        finally
+            GLMakie.closeall()
+        end
+        @test screen.config.title == SimCamera().unique_id
+    end
+
     @testset "Camera panel buttons log a command that throws" begin
         CI = MicroscopeControl.HardwareInterfaces.CameraInterface
         fig = Figure()
@@ -191,46 +215,27 @@ end
     end
 
     @testset "Simulated Stage" begin
-        # gui(::Stage) currently throws for every Sim stage: the shared
-        # stage_interface/gui.jl panel reads `stage.stagelabel`, but
-        # SimStage1d/2d/3d carry `label`. That mismatch is item 4 on the
-        # downstream's priority list and is out of scope for this PR. Marked
-        # `@test_broken` (rather than silently skipped) so this flips to a
-        # failure -- telling us to update the test -- once item 4 fixes it.
-        for ctor in (SimStage3d, SimStage2d, SimStage1d)
+        # The panel titles its window with the stage's label: `stagelabel` on a real stage, `label` on the
+        # simulated ones. Opening it must not touch the stage.
+        for (ctor, label) in ((SimStage3d, "Simulated 3D Stage"), (SimStage2d, "Simulated 2D Stage"),
+                              (SimStage1d, "Simulated 1D Stage"))
             stage = ctor()
             before = state_snapshot(stage)
-            threw = false
-            try
+            screen = try
                 gui(stage)
-            catch e
-                # Restrict to the known `stagelabel`/`label` mismatch so an
-                # unrelated failure isn't silently accepted as this expected
-                # `@test_broken`. No pattern match on the message can do this
-                # safely: `var"stagelabel "` and
-                # `var"stagelabel`, available fields:extra"` are both legal
-                # Julia field names, and each defeats a boundary built from a
-                # character class or from the surrounding message text. So
-                # compare the exception's own fields where they exist. Julia
-                # 1.12+ raises a structured `FieldError`; 1.11 has no such type
-                # and raises a plain `ErrorException`, where exact message
-                # equality is the tightest check available.
-                is_expected = @static if isdefined(Core, :FieldError)
-                    e isa Core.FieldError &&
-                        e.type === typeof(stage) && e.field === :stagelabel
-                else
-                    e isa ErrorException &&
-                        e.msg == "type $(nameof(typeof(stage))) has no field stagelabel"
-                end
-                is_expected || rethrow()
-                threw = true
             finally
                 GLMakie.closeall()
             end
-            @test_broken !threw
-            # Whether or not it throws, no hardware call happens before the
-            # `stagelabel` field access, so state must still be unchanged.
+            @test screen.config.title == label
             @test state_snapshot(stage) == before
+        end
+        let stage = SimStage2d(label="Custom label")
+            screen = try
+                gui(stage)
+            finally
+                GLMakie.closeall()
+            end
+            @test screen.config.title == "Custom label"
         end
     end
 

@@ -81,3 +81,6 @@ Base.@kwdef mutable struct SimStage1d <: Stage
     servostatus::Bool = false
     driftcorrectionstatus::Bool = false
 end
+
+# The simulated stages keep their name in `label`, where the hardware drivers use `stagelabel`.
+StageInterface.panel_title(stage::Union{SimStage1d, SimStage2d, SimStage3d}) = stage.label

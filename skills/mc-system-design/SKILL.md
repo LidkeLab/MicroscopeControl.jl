@@ -200,16 +200,17 @@ Each is stated as what the code does today; the label says how far to trust it.
 2. **Devices carry state in FIELDS and shared code depends on those field
    names, not only on methods. [guarantee, 0.2.7-DEV]** `gui(::Stage)`
    (`stage_interface/gui.jl`) reads `dimensions`, `connectionstatus`,
-   `targ_x/y/z`, `real_x/y/z`, `range_x/y/z`, `stagelabel`; `gui(::Camera)`
+   `targ_x/y/z`, `real_x/y/z`, `range_x/y/z`, and `stagelabel` (the window title); `gui(::Camera)`
    (`camera_interface/gui.jl`) reads `unique_id`, `exposure_time`, `roi`,
    `capture_mode`, `trigger_mode`, `sequence_length`, `is_running`; the light
    and attenuator panels read `unique_id` and `properties`; from 0.2.5 the
    `DiodeLaser` panels and `setlevel!` also read `min_current`, `max_current`,
    `threshold_current`, `drive_current` and `pd`. A device that
    satisfies the method contract but lacks a field cannot use the inherited
-   panel. **[limitation, 0.2.7-DEV]** the Sim stages have `label` where the GUI wants
-   `stagelabel`, so `gui(SimStage3d())` throws (a `FieldError` on Julia 1.12 and later, an `ErrorException`
-   on 1.11; suite: testing). Full field lists are in `mc-api-map`'s `references/gui-fields.md`.
+   panel (a `FieldError` on Julia 1.12 and later, an `ErrorException` on 1.11, when one is missing).
+   **[guarantee, suite: testing]** the stage panel takes its window title from `StageInterface.panel_title(stage)`,
+   which returns `stagelabel` unless the type has its own method; the Sim stages' method returns `label`, so
+   `gui(SimStage3d())` opens. Full field lists are in `mc-api-map`'s `references/gui-fields.md`.
 
 3. **`AbstractSystem`/`AbstractSystemState` are separate from
    `AbstractInstrument`, with no automatic traversal. [guarantee, 0.2.7-DEV]**
