@@ -20,8 +20,8 @@
         - Servo Control Button (if servo is present)
         - Drift Correction Control Button (if drift correction is present)
 
-The window title is [`StageInterface.panel_title`](@ref)`(stage)`: the stage's `stagelabel` field, unless the stage
-type defines its own method (the simulated stages, which keep their name in `label`).
+The window title is `StageInterface.panel_title(stage)`: the stage's `stagelabel` field, unless the stage type
+defines its own method (the simulated stages, which keep their name in `label`).
 """
 function gui(stage::Stage)
     #This funcion will create a GUI for the stage, calling the correct GUI function based on the stage dimensions

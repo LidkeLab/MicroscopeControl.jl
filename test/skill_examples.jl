@@ -687,7 +687,7 @@ end
 end
 """)
 
-SKILL_EXAMPLE_GROUPS["testing"] = (min_passes = 164, prelude = "", checks = raw"""
+SKILL_EXAMPLE_GROUPS["testing"] = (min_passes = 187, prelude = "", checks = raw"""
 @testset "testing: the blocks' own testsets" begin
     sets = [v for v in block_values if v isa Test.DefaultTestSet]
     @test length(sets) == 4                      # the dispatch check and the three behavioral testsets
@@ -1128,7 +1128,7 @@ SKILL_EXAMPLE_GROUPS["acquire-exposure"] = (min_passes = 6, prelude = "using Mic
 @test fieldtype(DCAM4Camera, :exposure_time) == Float64 && fieldtype(ThorcamDCXCamera, :exposure_time) == Float64
 @test ThorcamDCXCamera().exposure_time == 0.01                                  # the constructor is pure
 """)
-SKILL_EXAMPLE_GROUPS["camera"] = (min_passes = 84, prelude = FAKE_DCAM_PRELUDE, checks = raw"""
+SKILL_EXAMPLE_GROUPS["camera"] = (min_passes = 88, prelude = FAKE_DCAM_PRELUDE, checks = raw"""
 cam = SimCamera(roi = CameraROI(1, 1, 64, 32), exposure_time = 0.01)
 t = @elapsed seq = read_sequence(cam, 5)
 @test size(seq) == (32, 64, 5) && eltype(seq) == UInt16
