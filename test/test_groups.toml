@@ -1,6 +1,15 @@
 # Test groups (admiral decision 0008). Minimal form, so record_tests.jl (decision 0009) can
-# record this package: the whole current suite is Core. Adopting the full 0008 layout
+# record this package: the suite run by Pkg.test is Core. Adopting the full 0008 layout
 # (group folders, the lab runner) waits for the package-standard pass.
 #   Core      test/*.jl, included from runtests.jl   plain Pkg.test()
+#   Hardware  test/hardware/                          scripts run on an instrument's computer, one command each
+#                                                     (test/hardware/README.md); never part of Pkg.test and never
+#                                                     run by record_tests.jl. runtests.jl includes none of them
+#                                                     except through test/hardware_scripts.jl, a Core file that
+#                                                     runs each script's check against the drivers' stand-ins and
+#                                                     commands no device.
 
 [Core]
+
+[Hardware]
+requires = ["hardware"]
