@@ -5,7 +5,9 @@
 module HardwareReport
 
 using Dates
-using Logging
+
+# The logging interface from Base: the Logging standard library is not in this package's environment.
+const CL = Base.CoreLogging
 
 export Arg, parse_args, usage_text, number, numbers, Step, Report, NotRun, StepFailure, fail, step!, passed,
     fact!, prompt, ask_yes, ask_number, LogTap, with_log_tap, closing_block, say, round_sig, oneline
@@ -208,25 +210,25 @@ A logger that records every message the driver logs, whatever its level, and sho
 error. A check runs under it (`with_log_tap`) so a step can ask whether the driver logged something; the driver's
 information lines are recorded and not shown, so the output holds the step lines.
 """
-struct LogTap <: AbstractLogger
-    inner::AbstractLogger
-    records::Vector{Tuple{LogLevel,String}}
+struct LogTap <: CL.AbstractLogger
+    inner::CL.AbstractLogger
+    records::Vector{Tuple{CL.LogLevel,String}}
     lock::ReentrantLock
 end
-LogTap() = LogTap(ConsoleLogger(stderr, Logging.Warn), Tuple{LogLevel,String}[], ReentrantLock())
-Logging.min_enabled_level(::LogTap) = Logging.BelowMinLevel
-Logging.shouldlog(::LogTap, args...) = true
-Logging.catch_exceptions(::LogTap) = true
-function Logging.handle_message(t::LogTap, level, message, _module, group, id, file, line; kwargs...)
+LogTap() = LogTap(CL.SimpleLogger(stderr, CL.Warn), Tuple{CL.LogLevel,String}[], ReentrantLock())
+CL.min_enabled_level(::LogTap) = CL.BelowMinLevel
+CL.shouldlog(::LogTap, args...) = true
+CL.catch_exceptions(::LogTap) = true
+function CL.handle_message(t::LogTap, level, message, _module, group, id, file, line; kwargs...)
     lock(t.lock) do
         push!(t.records, (level, string(message)))
     end
-    level >= Logging.Warn && Logging.handle_message(t.inner, level, message, _module, group, id, file, line; kwargs...)
+    level >= CL.Warn && CL.handle_message(t.inner, level, message, _module, group, id, file, line; kwargs...)
     return nothing
 end
 
 "Run `f()` with `tap` as the logger of this task and the tasks it starts."
-with_log_tap(f, tap::LogTap) = Logging.with_logger(f, tap)
+with_log_tap(f, tap::LogTap) = CL.with_logger(f, tap)
 
 # ---- the closing block ---------------------------------------------------------------------------------------
 
