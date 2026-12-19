@@ -32,8 +32,10 @@
 #                          `level`: the wire reads it within `tol_v`, or the person reads it off a voltmeter. A light
 #                          with an enable line also shows its enable line high (wire) or lit (person).
 #   light_off, DAQ unplugged  the person unplugs the NI device's cable; `light_off` must throw, and the light's record
-#                          must still say on (it cannot claim off). The person plugs the cable back in.
-#   light_off after replug `light_off` works again: the record says off and the light is dark.
+#                          must still say on (it cannot claim off). The person plugs the cable back in. For a
+#                          device that cannot be unplugged (a card inside the computer) the person types skip:
+#                          this step reports NOT RUN, and the next checks `light_off` with the device plugged in.
+#   light_off after replug `light_off` works (again, after the replug): the record says off and the light is dark.
 #   restart goes dark      the light is turned on again and left lit; this script starts a second Julia process
 #                          (the same script, with `phase=restart`), which builds the light again and calls
 #                          `initialize`; afterwards the light must be dark (wire or person).
@@ -179,8 +181,10 @@ function run_steps(lights, report, ask; wires, levels, tol_v, restart, library)
 
     step!(report, "light_off with the DAQ unplugged") do st
         lit[] || return NotRun("the light was not turned on")
-        go = ask("Unplug the USB cable of the NI device that carries $(has_enable_line(light) ? light.do_channel : light.channel) (the light stays on), then press Enter.")
+        go = ask("Unplug the USB cable of the NI device that carries $(has_enable_line(light) ? light.do_channel : light.channel) (the light stays on), then press Enter. " *
+                 "If the device cannot be unplugged (a card inside the computer), type skip.")
         go === nothing && return NotRun("no answer: standard input is closed")
+        lowercase(go) == "skip" && return NotRun("skipped by the person: the NI device cannot be unplugged")
         unplugged[] = true
         msg = try
             MicroscopeControl.light_off(light)
@@ -193,16 +197,20 @@ function run_steps(lights, report, ask; wires, levels, tol_v, restart, library)
         "light_off threw ($(first(oneline(msg), 100))) and the record still says on"
     end
     step!(report, "light_off after replug") do st
-        unplugged[] || return NotRun("the DAQ was not unplugged")
-        go = ask("Plug the USB cable back in, wait until the NI device is recognized, then press Enter.")
-        go === nothing && return NotRun("no answer: standard input is closed")
-        unplugged[] = false
+        lit[] || return NotRun("the light was not turned on")
+        replugged = unplugged[]
+        if replugged
+            go = ask("Plug the USB cable back in, wait until the NI device is recognized, then press Enter.")
+            go === nothing && return NotRun("no answer: standard input is closed")
+            unplugged[] = false
+        end
         MicroscopeControl.light_off(light)
-        light.properties.is_on && fail("after replug light_off returned but the record says on")
+        light.properties.is_on && fail("light_off returned but the record says on")
         dark = is_dark(light, w, ask, tol_v)
         dark === nothing && return NotRun("no answer about the light: standard input is closed and no wire is given")
-        dark || fail("after replug light_off returned and the record says off, but the light is not dark")
-        "light_off works again: the record says off and the light is dark"
+        dark || fail("light_off returned and the record says off, but the light is not dark")
+        (replugged ? "after the replug light_off works again" : "with the device plugged in (the unplug was skipped) light_off works") *
+        ": the record says off and the light is dark"
     end
 
     step!(report, "restart goes dark at initialize") do st
@@ -224,8 +232,12 @@ function run_steps(lights, report, ask; wires, levels, tol_v, restart, library)
             MicroscopeControl.light_on(l)
         end
         go = ask("Unplug the USB cable of the NI device that carries the FIRST light ($(has_enable_line(light) ? light.do_channel : light.channel)); " *
-                 "the second light's device stays plugged in. Press Enter.")
+                 "the second light's device stays plugged in. Press Enter, or type skip if it cannot be unplugged.")
         go === nothing && return NotRun("no answer: standard input is closed")
+        if lowercase(go) == "skip"
+            MicroscopeControl.lights_off(lights)
+            return NotRun("skipped by the person: the NI device cannot be unplugged")
+        end
         unplugged[] = true
         err = try
             MicroscopeControl.lights_off(lights)

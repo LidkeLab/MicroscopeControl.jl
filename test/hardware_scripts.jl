@@ -206,11 +206,14 @@ failed_steps(text) = sort([l for (l, s) in outcomes(text) if "FAILED" in s])
             @test occursin("usage: julia --project=<a MicroscopeControl checkout> test/hardware/$name.jl", out)
             @test !occursin("Stacktrace", out)
         end
-        for name in ("tcube_modin", "daq_lights")   # these two have required arguments
+        for name in ("pi_stage", "tcube_modin", "daq_lights")   # these three have required arguments
             ok, out = main_output(load_script(name), String[])
             @test ok === false
             @test occursin("arguments: ERROR ArgumentError: missing required argument", out)
         end
+        ok, out = main_output(load_script("pi_stage"), ["reference=no"])   # the reference move is never implied
+        @test ok === false
+        @test occursin("arguments: ERROR ArgumentError: reference= must be yes", out)
     end
 end
 
@@ -720,9 +723,10 @@ has_do(light) = hasproperty(light, :do_channel) && !isempty(light.do_channel)
 emits(d::ScriptDAQ, light) = has_do(light) ? get(d.lines, light.do_channel, 0.0) != 0 : get(d.lines, ao_of(light), 0.0) > 0.0
 
 "The person: answers what the model says, and unplugs and plugs the device the test names."
-function person(d::ScriptDAQ, lights; device = "DevA", unplug_works = true)
+function person(d::ScriptDAQ, lights; device = "DevA", unplug_works = true, skip_unplug = false)
     return function (question)
         if startswith(question, "Unplug")
+            skip_unplug && return "skip"
             unplug_works && push!(d.unplugged, device)
             return ""
         elseif startswith(question, "Plug")
@@ -739,7 +743,7 @@ end
 end
 
 function daq_run(kinds; second = nothing, wires = ((nothing, nothing), (nothing, nothing)), do1 = nothing, levels = (2.0, 2.0), same_device = false,
-        unplug_works = true, restart_works = true, stuck = nothing, opts...)
+        unplug_works = true, skip_unplug = false, restart_works = true, stuck = nothing, opts...)
     DS = DaqStandIn
     wire_map = Dict{String,String}("DevA/ai0" => "DevA/ao0", "DevA/port0/line2" => "DevA/port0/line1", "DevB/ai0" => "DevB/ao0")
     daq = DS.ScriptDAQ(; wires = wire_map)
@@ -753,7 +757,7 @@ function daq_run(kinds; second = nothing, wires = ((nothing, nothing), (nothing,
         push!(w, callm(m, :Wires, wires[2]...))
     end
     restart = restart_works ? () -> Base.invokelatest(MC.initialize, build(kinds, "DevA/ao0", do1, "first light")) : () -> nothing
-    ask = DS.person(daq, lights; unplug_works)
+    ask = DS.person(daq, lights; unplug_works, skip_unplug)
     o = merge((levels = levels, tol_v = 0.05, restart = restart, wires = Tuple(w)), NamedTuple(opts))
     ok, text = run_check(io -> callm(m, :check, lights, io, ask; o...))
     return ok, text, daq
@@ -783,6 +787,13 @@ const DAQ_STEPS = ["initialize, then setpower while off", "setpower then light_o
             @test ok
             @test count(l -> occursin("PASSED", l), split(text, '\n')) == 5
         end
+    end
+    @testset "a device that cannot be unplugged: the person types skip" begin
+        ok, text, daq = daq_run("crysta"; second = (kind = "crysta",), skip_unplug = true)
+        @test ok
+        expect(text, (s => (occursin("unplugged", s) ? "NOT RUN" : "PASSED") for s in DAQ_STEPS)...)
+        @test occursin("the unplug was skipped", text)
+        @test all(<=(0.0), values(daq.lines))   # both one-line lights end dark
     end
     @testset "injected faults are caught by their steps" begin
         # the cable is not really unplugged, so light_off does not throw

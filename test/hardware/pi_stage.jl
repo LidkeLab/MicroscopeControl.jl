@@ -3,8 +3,9 @@
 # arguments were wrong, 0 otherwise. The last block is written for pasting into the instrument archive's BINDING.md
 # for the stage (test/hardware/README.md).
 #
-#   julia --project=<a MicroscopeControl checkout> test/hardware/pi_stage.jl [move=0.2] [tol=0.01]
+#   julia --project=<a MicroscopeControl checkout> test/hardware/pi_stage.jl reference=yes [move=0.2] [tol=0.01]
 #
+# THIS SCRIPT MOVES THE STAGE IN EVERY RUN, so it runs only with `reference=yes`, which says the travel is clear.
 # What it commands: `initialize` connects to the first PI C-867 controller the PI GCS2 library finds, switches both
 # axes' servos on and runs the reference move of both axes (the stage drives to its reference position, which can be
 # most of its travel), waits for the controller and for both axes, reads the travel range, the velocity and the
@@ -40,6 +41,7 @@ using .HardwareReport
 const PI = MicroscopeControl.HardwareImplementations.PI
 
 const SPEC = [
+    Arg("reference", nothing, "yes: initialize runs the reference move of both axes, and the travel is clear"; required = true),
     Arg("move", nothing, "X move in mm, away from the nearer end of travel; enables the two move steps"),
     Arg("tol", "0.01", "tolerance for positions, mm"),
     Arg("stop_timeout", "30", "seconds to wait for the stage to report it has stopped after a move"),
@@ -185,10 +187,12 @@ end
 
 function main(args)
     opts = try
-        parse_args(args, SPEC)
+        o = parse_args(args, SPEC)
+        o["reference"] == "yes" || throw(ArgumentError("reference= must be yes: every run drives both axes to their reference position"))
+        o
     catch e
         println("arguments: ERROR ", oneline(sprint(showerror, e)))
-        print(usage_text("pi_stage", SPEC; summary = "Checks a PI C-867 stage through PIStage; see the top of the file for every step."))
+        print(usage_text("pi_stage", SPEC; summary = "Checks a PI C-867 stage through PIStage and MOVES THE STAGE; see the top of the file for every step."))
         return false
     end
     report = Report(stdout)

@@ -49,7 +49,25 @@ What CI actually runs, deliberately thin (`.github/workflows/CI.yml`):
 Batch fixups into one push rather than pushing each review round separately;
 every push to an open pull request starts a fresh run.
 
-Tests use simulated devices only (`SimCamera`, `SimStage3d`/`SimStage2d`/`SimStage1d`, `SimLight`, `SimDiodeLaser`) plus a fake Kinesis SDK (`test/tcube_fake_sdk.jl`) that the real `TCubeLaser` driver runs against, and a recording NI-DAQmx stand-in (`test/nidaqmx_fake.jl`) that `MicroscopeControl.NIDAQmx` and the `NIdaq` driver run against - no hardware required. A new driver's tests go in their own file under `test/` (for example `test/tcube_laser.jl`, `test/coherent_sapphire.jl`), included from `test/runtests.jl` with one `include` line; a few older sets are still inline there. GLMakie needs a display: run under `xvfb-run -a` on a headless Linux box (CI does this).
+Tests use simulated devices only (`SimCamera`, `SimStage3d`/`SimStage2d`/`SimStage1d`, `SimLight`, `SimDiodeLaser`) plus a fake Kinesis SDK (`test/tcube_fake_sdk.jl`) that the real `TCubeLaser` driver runs against, and a recording NI-DAQmx stand-in (`test/nidaqmx_fake.jl`) that `MicroscopeControl.NIDAQmx` and the `NIdaq` driver run against - no hardware required. A new driver's tests go in their own file under `test/` (for example `test/tcube_laser.jl`, `test/coherent_sapphire.jl`), included from `test/runtests.jl` with one `include` line; a few older sets are still inline there. GLMakie needs a display: run under `xvfb-run -a` on a headless Linux box (CI does this). The scripts in `test/hardware/` do command a device and are not part of the suite: nothing includes them except `test/hardware_scripts.jl`, which builds every device on a stand-in.
+
+### Hardware checks, and when a driver change is done
+
+The lab's instrument repositories, one per microscope, load this package. Each pins a tag or a commit of its own
+choosing, so a merge into `main` reaches an instrument only when that repository moves its pin. This repository
+cannot see those pins: ask the instrument's session.
+
+A driver change merges on the simulated suite. It is done when its check has run on the device. The checks are the
+scripts in `test/hardware/`, one per driver, run at the instrument's computer from a checkout of `main` (the
+instrument's own pin does not move): `julia --project=<checkout> test/hardware/<driver>.jl key=value ...`.
+`test/hardware/README.md` lists them. A pull request that changes a driver adds or changes the step that checks it,
+in that driver's script, instead of a list of checks owed in its description. `test/hardware_scripts.jl` runs every
+script's check on the driver's stand-in, with a passing run and one failing run per step, so a script is tested
+before it reaches an instrument; that test shows the check can fail and can pass, not that the driver works.
+
+The record of a run is the block a script prints last, pasted into the instrument archive's `BINDING.md` for that
+model (`manuals/`, below). The changelog and a pull request say only whether a change has run on a device and on what
+kind of device, never the date, the computer, a serial number or a measured number.
 
 ## Architecture
 
@@ -228,7 +246,7 @@ pull request that raises `Z`, and merge the same fix into `main`.
 `[limitation]` TagOnMerge watches `main` only, so a backport's tag is cut by
 hand, after checking the same `lab/tests` coverage.
 
-What the numbers mean (decision 0033): before 1.0, in `0.Y.Z` **raising `Z` is any non-breaking change, new features included, and raising `Y` is an interface break** -- `0.2.4 -> 0.3.0` declares a break and `0.2.4 -> 0.2.5` a compatible release, which is also how Julia's `^0.2` compat bound reads them. A break is anything that lets working downstream code behave differently: a signature, an export, or what a call returns or throws. A bug fix that changes behaviour only on a path that was already broken is not a break. Config types are built by keyword (lab decision 0035): adding a field with a default is not a break, and a positional argument's meaning never changes (add a keyword and deprecate the old form instead). Hardware verification is not tracked in this repo; it is recorded by the downstream rig repo that pins to a given tag. The merge gate is the local suite (see "Testing policy" above) plus `test/contract.jl`'s "Interface Contract" testset, which guards the no-ambiguous-exports and core-method invariants described above; CI confirms it on a reduced matrix.
+What the numbers mean (decision 0033): before 1.0, in `0.Y.Z` **raising `Z` is any non-breaking change, new features included, and raising `Y` is an interface break** -- `0.2.4 -> 0.3.0` declares a break and `0.2.4 -> 0.2.5` a compatible release, which is also how Julia's `^0.2` compat bound reads them. A break is anything that lets working downstream code behave differently: a signature, an export, or what a call returns or throws. A bug fix that changes behaviour only on a path that was already broken is not a break. Config types are built by keyword (lab decision 0035): adding a field with a default is not a break, and a positional argument's meaning never changes (add a keyword and deprecate the old form instead). Runs on hardware are not recorded in this repo: `test/hardware/` holds the checks, and the record of a run is in the instrument archive (see "Hardware checks" above). The merge gate is the local suite (see "Testing policy" above) plus `test/contract.jl`'s "Interface Contract" testset, which guards the no-ambiguous-exports and core-method invariants described above; CI confirms it on a reduced matrix.
 
 ## Instrument documentation archive (`manuals/`)
 
