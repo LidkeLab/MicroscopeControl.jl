@@ -1,0 +1,206 @@
+# Check a PI C-867 stage controller through PIStage on the computer it is attached to. One line per step: its result,
+# or FAILED and what was expected and seen, or NOT RUN and why. The script exits with status 1 if a step failed or the
+# arguments were wrong, 0 otherwise. The last block is written for pasting into the instrument archive's BINDING.md
+# for the stage (test/hardware/README.md).
+#
+#   julia --project=<a MicroscopeControl checkout> test/hardware/pi_stage.jl [move=0.2] [tol=0.01]
+#
+# What it commands: `initialize` connects to the first PI C-867 controller the PI GCS2 library finds, switches both
+# axes' servos on and runs the reference move of both axes (the stage drives to its reference position, which can be
+# most of its travel), waits for the controller and for both axes, reads the travel range, the velocity and the
+# position. That happens in every run. With `move=<amount in mm>` it also moves the X axis by that amount and back, and
+# sends one target beyond the end of the X travel that the controller must refuse. Nothing else moves: Y stays where
+# the reference move left it. What must be in place: the stage's travel is clear, nothing else (PIMikroMove, another
+# Julia) holds the controller, and `move` is smaller than the room left in X (the script moves toward the larger side).
+#
+# Steps:
+#   initialize                  `initialize` returns with the stage connected; the time it took is printed. It covers
+#                               the connect, the servo, the reference move, the wait for the controller to report
+#                               ready, the wait for both axes to report referenced and the first position read.
+#   position after initialize   `getposition` right after equals the position `initialize` read, within `tol`
+#                               (default 0.01 mm, chosen here, not from the owed list: well above the encoder noise a
+#                               servoed stage shows, far below any move), and the targets (`targ_x`, `targ_y`) equal
+#                               that position, so the panel's first step moves only the axis it steps.
+#   travel range                the range of each axis is read and its minimum is below its maximum.
+#   move X by <amount> and back with `move=`: each reading, once the stage reports it has stopped, is within `tol` of
+#                               its target (X) and of the unchanged Y.
+#   target beyond travel refused with `move=`: `move` to a target `amount` past the X maximum throws the driver's
+#                               "PI_MOV refused" error, the recorded target is unchanged, and the position read after
+#                               is where it was within `tol`.
+#   shutdown                    leaves the object disconnected with no device id (-1).
+#   second initialize           `initialize` on the same object connects again and reads a position (it runs the
+#                               reference move again).
+#
+# Reads no data files and writes none.
+
+using MicroscopeControl
+Base.include(@__MODULE__, joinpath(@__DIR__, "helpers", "report.jl"))
+using .HardwareReport
+
+const PI = MicroscopeControl.HardwareImplementations.PI
+
+const SPEC = [
+    Arg("move", nothing, "X move in mm, away from the nearer end of travel; enables the two move steps"),
+    Arg("tol", "0.01", "tolerance for positions, mm"),
+    Arg("stop_timeout", "30", "seconds to wait for the stage to report it has stopped after a move"),
+]
+
+mm(x) = string(round_sig(x, 5), " mm")
+
+# Wait for both axes to report stopped (a query only), then read the position into `real_x`, `real_y`.
+function settle!(stage, stop_timeout)
+    PI._waitforstop(stage; timeout = stop_timeout)
+    MicroscopeControl.getposition(stage)
+    return (stage.real_x, stage.real_y)
+end
+
+function check(stage, io::IO, ask; report::Report = Report(io), move = nothing, tol::Real = 0.01, stop_timeout::Real = 30.0)
+    tap = LogTap()
+    with_log_tap(tap) do
+        try
+            run_steps(stage, report; move, tol, stop_timeout)
+        finally
+            try
+                stage.connectionstatus && MicroscopeControl.shutdown(stage)
+            catch e
+                say(report, "shutdown: ERROR " * oneline(sprint(showerror, e)))
+            end
+        end
+    end
+    return passed(report)
+end
+
+function run_steps(stage, report; move, tol, stop_timeout)
+    fact!(report, "controller", "PI C-867, the first the GCS2 library enumerates (the driver reads no model or serial)")
+    fact!(report, "GCS2 library", PI.gcs2path * " (the driver reads no version)")
+    start = Ref((NaN, NaN))
+    connected() = stage.connectionstatus ? nothing : NotRun("the stage is not connected")
+
+    step!(report, "initialize") do st
+        t0 = time()
+        MicroscopeControl.initialize(stage)
+        dt = time() - t0
+        stage.connectionstatus || fail("initialize returned with the stage not connected (the driver logged the reason)")
+        start[] = (stage.real_x, stage.real_y)
+        fact!(report, "device id", stage.id)
+        "connected as device $(stage.id) after $(round_sig(dt)) s (connect, servo, reference move, ready wait, position read); " *
+        "position ($(mm(stage.real_x)), $(mm(stage.real_y)))"
+    end
+
+    step!(report, "position after initialize") do st
+        connected() === nothing || return connected()
+        x0, y0 = start[]
+        targets = (stage.targ_x, stage.targ_y)
+        MicroscopeControl.getposition(stage)
+        x1, y1 = stage.real_x, stage.real_y
+        max(abs(x1 - x0), abs(y1 - y0)) <= tol ||
+            fail("getposition read ($(mm(x1)), $(mm(y1))) right after initialize read ($(mm(x0)), $(mm(y0))); allowed difference $(mm(tol))")
+        targets == (x0, y0) || fail("the targets are ($(mm(targets[1])), $(mm(targets[2]))); expected the position initialize read ($(mm(x0)), $(mm(y0)))")
+        "getposition ($(mm(x1)), $(mm(y1))) equals the position initialize read within $(mm(tol)); the targets equal it"
+    end
+
+    step!(report, "travel range") do st
+        connected() === nothing || return connected()
+        MicroscopeControl.getrange(stage)
+        rx, ry = stage.range_x, stage.range_y
+        all(isfinite, (rx..., ry...)) && rx[1] < rx[2] && ry[1] < ry[2] ||
+            fail("the travel range read X $(rx), Y $(ry); expected finite limits with the minimum below the maximum")
+        "X $(mm(rx[1])) to $(mm(rx[2])), Y $(mm(ry[1])) to $(mm(ry[2]))"
+    end
+
+    step!(report, "move X and back") do st
+        move === nothing && return NotRun("no move given: move=<mm>")
+        connected() === nothing || return connected()
+        x0, y0 = settle!(stage, stop_timeout)
+        lo, hi = stage.range_x
+        target = x0 + move <= hi ? x0 + move : x0 - move >= lo ? x0 - move : nothing
+        target === nothing && fail("a move of $(mm(move)) from $(mm(x0)) does not fit in the X travel $(mm(lo)) to $(mm(hi))")
+        MicroscopeControl.move(stage, target, y0)
+        x1, y1 = settle!(stage, stop_timeout)
+        MicroscopeControl.move(stage, x0, y0)
+        x2, y2 = settle!(stage, stop_timeout)
+        st.details = ["start ($(mm(x0)), $(mm(y0))); at the target ($(mm(x1)), $(mm(y1))) for ($(mm(target)), $(mm(y0))); back ($(mm(x2)), $(mm(y2)))"]
+        max(abs(x1 - target), abs(y1 - y0)) <= tol ||
+            fail("after the move the stage read ($(mm(x1)), $(mm(y1))); expected ($(mm(target)), $(mm(y0))) within $(mm(tol))")
+        max(abs(x2 - x0), abs(y2 - y0)) <= tol ||
+            fail("after the move back the stage read ($(mm(x2)), $(mm(y2))); expected ($(mm(x0)), $(mm(y0))) within $(mm(tol))")
+        "X moved $(mm(target - x0)) and back; both readings within $(mm(tol)) of their targets"
+    end
+
+    step!(report, "target beyond travel refused") do st
+        move === nothing && return NotRun("no move given: move=<mm>")
+        connected() === nothing || return connected()
+        x0, y0 = settle!(stage, stop_timeout)
+        beyond = stage.range_x[2] + move
+        recorded = stage.targ_x
+        msg = try
+            MicroscopeControl.move(stage, beyond, y0)
+            nothing
+        catch e
+            sprint(showerror, e)
+        end
+        code = try
+            PI.PI_GetError(stage.id)
+        catch
+            "unknown"
+        end
+        if msg === nothing
+            # The controller took it: bring the stage back before reporting.
+            try
+                settle!(stage, stop_timeout)
+                MicroscopeControl.move(stage, x0, y0)
+                settle!(stage, stop_timeout)
+            catch
+            end
+            fail("move to $(mm(beyond)), past the X maximum $(mm(stage.range_x[2])), did not throw; the controller accepted it")
+        end
+        occursin("PI_MOV refused", msg) || fail("move threw something other than the refusal: " * oneline(msg))
+        stage.targ_x == recorded || fail("the refused move changed the recorded X target to $(mm(stage.targ_x)) from $(mm(recorded))")
+        x1, y1 = settle!(stage, stop_timeout)
+        max(abs(x1 - x0), abs(y1 - y0)) <= tol ||
+            fail("the stage moved: it read ($(mm(x0)), $(mm(y0))) before and ($(mm(x1)), $(mm(y1))) after the refused move")
+        "move to $(mm(beyond)) was refused (GCS error code $code); the target is unchanged and the stage stayed at ($(mm(x1)), $(mm(y1)))"
+    end
+
+    step!(report, "shutdown") do st
+        connected() === nothing || return connected()
+        MicroscopeControl.shutdown(stage)
+        (!stage.connectionstatus && stage.id == -1) ||
+            fail("after shutdown the stage reads connectionstatus $(stage.connectionstatus), id $(stage.id); expected false and -1")
+        "disconnected, device id -1"
+    end
+
+    step!(report, "second initialize") do st
+        stage.connectionstatus && return NotRun("the stage is still connected")
+        isnan(start[][1]) && return NotRun("the first initialize did not connect")
+        t0 = time()
+        MicroscopeControl.initialize(stage)
+        dt = time() - t0
+        stage.connectionstatus || fail("the second initialize returned with the stage not connected (the driver logged the reason)")
+        isfinite(stage.real_x) && isfinite(stage.real_y) || fail("the second initialize left the position at ($(stage.real_x), $(stage.real_y))")
+        "connected as device $(stage.id) after $(round_sig(dt)) s; position ($(mm(stage.real_x)), $(mm(stage.real_y)))"
+    end
+    return nothing
+end
+
+function main(args)
+    opts = try
+        parse_args(args, SPEC)
+    catch e
+        println("arguments: ERROR ", oneline(sprint(showerror, e)))
+        print(usage_text("pi_stage", SPEC; summary = "Checks a PI C-867 stage through PIStage; see the top of the file for every step."))
+        return false
+    end
+    report = Report(stdout)
+    try
+        check(PI.PIStage(), stdout, prompt; report, move = haskey(opts, "move") ? number(opts, "move") : nothing,
+            tol = number(opts, "tol"), stop_timeout = number(opts, "stop_timeout"))
+    catch e
+        push!(report.steps, Step("script", :failed, "ERROR " * oneline(sprint(showerror, e)), String[]))
+        say(report, "script  FAILED  ERROR " * oneline(sprint(showerror, e)))
+    end
+    closing_block(report; script = "pi_stage", package = MicroscopeControl)
+    return passed(report)
+end
+
+abspath(PROGRAM_FILE) == @__FILE__() && exit(main(ARGS) ? 0 : 1)
