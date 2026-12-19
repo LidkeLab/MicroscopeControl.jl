@@ -190,19 +190,26 @@ failed_steps(text) = sort([l for (l, s) in outcomes(text) if "FAILED" in s])
     end
 
     @testset "a script run with wrong arguments prints its usage, touches nothing and returns false" begin
-        for name in ("tcube_modin", "daq_lights")
-            script = load_script(name)
-            out = mktemp() do path, io
+        function main_output(script, args)
+            mktemp() do path, io
                 ok = redirect_stdout(io) do
-                    callm(script, :main, String[])
+                    callm(script, :main, args)
                 end
                 flush(io)
-                @test ok === false
-                read(path, String)
+                return ok, read(path, String)
             end
-            @test occursin("arguments: ERROR ArgumentError: missing required argument", out)
+        end
+        for name in ("dcam4", "pi_stage", "mcl_stage", "tcube_modin", "daq_lights")
+            ok, out = main_output(load_script(name), ["bogus=1"])
+            @test ok === false
+            @test occursin("arguments: ERROR ArgumentError: unknown argument bogus", out)
             @test occursin("usage: julia --project=<a MicroscopeControl checkout> test/hardware/$name.jl", out)
             @test !occursin("Stacktrace", out)
+        end
+        for name in ("tcube_modin", "daq_lights")   # these two have required arguments
+            ok, out = main_output(load_script(name), String[])
+            @test ok === false
+            @test occursin("arguments: ERROR ArgumentError: missing required argument", out)
         end
     end
 end
@@ -611,6 +618,20 @@ tcube_steps(tag) = ["initialize [$tag]", "light_on at 0 V [$tag]", "P8 MOD IN ar
 
 @testset "tcube_modin.jl on the fake Kinesis SDK" begin
     FK = Main.FakeKinesis
+    @testset "the lasers the script builds from its arguments" begin
+        m = load_script("tcube_modin")
+        base = Dict("serial" => "00000000", "channel" => "Dev1/ao0", "vmax" => "3", "vrange" => "0,5")
+        open_args = merge(base, Dict("open_max_current" => "130"))
+        closed_args = merge(base, Dict("wa" => "200", "tia" => "1e-3", "closed_max_current" => "130", "max_power" => "50"))
+        lasers = callm(m, :build_lasers, open_args)
+        @test length(lasers) == 1 && lasers[1] isa MC.TCubeLaser{MC.ConstantCurrent} && lasers[1].modulator isa MC.NIDAQModulator
+        lasers = callm(m, :build_lasers, closed_args)
+        @test length(lasers) == 1 && lasers[1] isa MC.TCubeLaser{MC.ConstantPhotocurrent}
+        both = callm(m, :build_lasers, merge(open_args, closed_args))
+        @test length(both) == 2 && both[1] isa MC.TCubeLaser{MC.ConstantCurrent} && both[2] isa MC.TCubeLaser{MC.ConstantPhotocurrent}
+        @test_throws "all of wa=, tia=, closed_max_current= and max_power=" callm(m, :build_lasers, merge(base, Dict("wa" => "200")))
+        @test_throws "give open_max_current=" callm(m, :build_lasers, base)
+    end
     @testset "a passing run in both loops prints every step and returns true" begin
         ok, text = tcube_run()
         @test ok
