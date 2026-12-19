@@ -2,7 +2,7 @@
 # result, or ERROR and the error. By default it only reads; an output is written only when asked with `write=`. The
 # script exits with status 1 if any step failed (or the arguments were wrong), 0 otherwise.
 #
-#   julia --project=<a MicroscopeControl checkout, or an environment that has it> dev/nidaqmx/instrument_check.jl \
+#   julia --project=<a MicroscopeControl checkout, or an environment that has it> test/hardware/nidaqmx.jl \
 #       [device=Dev1] [ai=Dev1/ai0[,Dev1/ai1...]] [di=Dev1/port0/line3] \
 #       [ci=Dev1/ctr0 terminal=/Dev1/PFI8 [seconds=1]] [ao=Dev1/ao0 write=0.5]
 #

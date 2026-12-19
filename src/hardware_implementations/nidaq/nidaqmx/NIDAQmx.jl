@@ -69,7 +69,7 @@ C reads them, and that a fixed-signature wrapper hands NI the `int32` codes the 
 **Untested:** the other analog channel kinds (current, function generator), the other counter channels (frequency,
 two-edge separation, encoders, pulses by ticks), analog and reference triggers, change detection and handshaking
 timing, the property table, buffer configuration, device attributes other than the lists above, calibration and
-reset. Nothing here has run against NI's driver in the suite; the package's `dev/nidaqmx/instrument_check.jl` is
+reset. Nothing here has run against NI's driver in the suite; the package's `test/hardware/nidaqmx.jl` is
 the read-only check to run on an instrument computer. The raw wrappers' C types come from NI's header; 157 of them
 were compared with DAQmx.jl's hand-written signatures and agree.
 """
