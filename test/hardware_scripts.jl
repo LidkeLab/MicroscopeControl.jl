@@ -74,6 +74,140 @@ end
 failed_steps(text) = sort([l for (l, s) in outcomes(text) if "FAILED" in s])
 
 # ==================================================================================================================
+# The shared helper, and the scripts' own argument checks
+# ==================================================================================================================
+
+@testset "the shared report helper" begin
+    m = Module(:ReportHelperTest)
+    Base.include(m, joinpath(HW, "helpers", "report.jl"))
+    R = Base.invokelatest(getproperty, m, :HardwareReport)
+    r(name, args...; kw...) = Base.invokelatest(Base.invokelatest(getproperty, R, name), args...; kw...)
+    # The helper's functions that take a function first, for `do` blocks.
+    rstep(f, report, label) = r(:step!, f, report, label)
+    rtap(f, tap) = r(:with_log_tap, f, tap)
+    spec = [r(:Arg, "serial", nothing, "the serial"; required = true), r(:Arg, "tol", "0.5", "a tolerance"),
+        r(:Arg, "extra", nothing, "optional")]
+
+    @testset "arguments" begin
+        o = r(:parse_args, ["serial=a=b", "extra=1,2"], spec)
+        @test o == Dict("serial" => "a=b", "tol" => "0.5", "extra" => "1,2")
+        @test_throws "missing required argument serial=" r(:parse_args, String[], spec)
+        @test_throws "unknown argument bogus" r(:parse_args, ["serial=1", "bogus=2"], spec)
+        @test_throws "is not key=value" r(:parse_args, ["serial"], spec)
+        @test_throws "has no value" r(:parse_args, ["serial="], spec)
+        @test r(:number, o, "tol") == 0.5
+        @test_throws "is not a number" r(:number, Dict("tol" => "fast"), "tol")
+        @test r(:numbers, o, "extra") == [1.0, 2.0]
+        @test_throws "comma-separated list of numbers" r(:numbers, Dict("x" => "1,b"), "x")
+        text = r(:usage_text, "name", spec; summary = "What it checks.")
+        @test occursin("usage: julia --project=<a MicroscopeControl checkout> test/hardware/name.jl", text)
+        @test occursin("serial=", text) && occursin("(required)", text) && occursin("(default 0.5)", text) && occursin("(optional)", text)
+        @test r(:round_sig, 10.0) == "10" && r(:round_sig, 12.5) == "12.5" && r(:round_sig, 0.00123456) == "0.001235" && r(:round_sig, 0.0) == "0"
+    end
+
+    @testset "steps print one line each" begin
+        io = IOBuffer()
+        report = r(:Report, io)
+        @test rstep(report, "a step") do st
+            st.details = ["a detail line"]
+            "it worked, 3 mm"
+        end
+        @test !rstep(report, "a failing step") do st
+            r(:fail, "expected 1 mm, saw 2 mm")
+        end
+        @test !rstep(report, "a throwing step") do st
+            error("first line\nsecond line")
+        end
+        @test rstep(report, "a step that did not run") do st
+            r(:NotRun, "no argument")
+        end
+        @test !r(:passed, report)
+        text = String(take!(io))
+        lines = split(text, '\n'; keepempty = false)
+        @test length(lines) == 5   # four steps and one detail line
+        @test occursin(r"^a step\s+PASSED\s+it worked, 3 mm$", lines[1])
+        @test startswith(lines[2], "    a detail line")
+        @test occursin(r"^a failing step\s+FAILED\s+expected 1 mm, saw 2 mm$", lines[3])
+        @test occursin(r"^a throwing step\s+FAILED\s+ERROR first line \| second line$", lines[4])
+        @test occursin(r"^a step that did not run\s+NOT RUN\s+no argument$", lines[5])
+        @test !occursin("Stacktrace", text)
+        # an interrupt is recorded and rethrown
+        @test_throws InterruptException rstep(report, "interrupted") do st
+            throw(InterruptException())
+        end
+        @test report.steps[end].status === :failed
+        # only a step that did not run: the script passes
+        report2 = r(:Report, IOBuffer())
+        rstep(report2, "x") do st
+            r(:NotRun, "why")
+        end
+        @test r(:passed, report2)
+    end
+
+    @testset "the person" begin
+        io = IOBuffer()
+        @test r(:prompt, "Which?"; io, input = IOBuffer("  yes\n")) == "yes"
+        @test occursin("QUESTION  Which?", String(take!(io)))
+        @test r(:prompt, "Which?"; io = IOBuffer(), input = IOBuffer("")) === nothing
+        @test r(:ask_yes, q -> "Yes", "ok?") === true && r(:ask_yes, q -> "n", "ok?") === false
+        @test r(:ask_yes, q -> "maybe", "ok?") === nothing && r(:ask_yes, q -> nothing, "ok?") === nothing
+        @test r(:ask_number, q -> "2.5", "v?") == 2.5 && r(:ask_number, q -> "x", "v?") === nothing
+    end
+
+    @testset "the log tap records what a driver logs and shows warnings" begin
+        tap = redirect_stderr(devnull) do
+            t = r(:LogTap)   # shows warnings on the stderr it finds at construction
+            rtap(t) do
+                @info "an information line"
+                @warn "a warning line"
+            end
+            t
+        end
+        @test [lvl for (lvl, msg) in tap.records] == [Base.CoreLogging.Info, Base.CoreLogging.Warn]
+        @test [msg for (lvl, msg) in tap.records] == ["an information line", "a warning line"]
+    end
+
+    @testset "the closing block" begin
+        io = IOBuffer()
+        report = r(:Report, io)
+        r(:fact!, report, "camera model", "ORCA-test")
+        rstep(report, "a step") do st
+            st.details = ["a detail"]
+            "done"
+        end
+        take!(io)
+        r(:closing_block, report; script = "name", package = MC)
+        text = String(take!(io))
+        @test occursin("record: paste into the BINDING.md of this model", text)
+        @test occursin("test/hardware/name.jl", text)
+        @test occursin(r"date \(UTC\):\s+\d{4}-\d\d-\d\d \d\d:\d\d:\d\d", text)
+        @test occursin("Julia:             $(VERSION), ", text)
+        @test occursin("MicroscopeControl: $(pkgversion(MC))", text)
+        @test occursin("camera model:      ORCA-test", text)
+        @test occursin(r"steps:\n  a step\s+PASSED\s+done\n      a detail", text)
+        # from a git checkout the commit is named (a source tree without .git names none)
+        isdir(joinpath(pkgdir(MC), ".git")) || isfile(joinpath(pkgdir(MC), ".git")) && @test occursin(r"commit [0-9a-f]{40}", text)
+    end
+
+    @testset "a script run with wrong arguments prints its usage, touches nothing and returns false" begin
+        for name in ("tcube_modin", "daq_lights")
+            script = load_script(name)
+            out = mktemp() do path, io
+                ok = redirect_stdout(io) do
+                    callm(script, :main, String[])
+                end
+                flush(io)
+                @test ok === false
+                read(path, String)
+            end
+            @test occursin("arguments: ERROR ArgumentError: missing required argument", out)
+            @test occursin("usage: julia --project=<a MicroscopeControl checkout> test/hardware/$name.jl", out)
+            @test !occursin("Stacktrace", out)
+        end
+    end
+end
+
+# ==================================================================================================================
 # dcam4.jl, on FakeDCAM
 # ==================================================================================================================
 

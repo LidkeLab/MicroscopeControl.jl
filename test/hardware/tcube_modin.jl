@@ -6,7 +6,7 @@
 # (test/hardware/README.md).
 #
 #   julia --project=<a MicroscopeControl checkout> test/hardware/tcube_modin.jl serial=<the controller's serial> \
-#       channel=Dev1/ao0 vmax=3 open_max_current=130 \
+#       channel=Dev1/ao0 vmax=<volts> open_max_current=<the diode's ceiling in mA> \
 #       [wa=<W/A> tia=<A> closed_max_current=<mA> max_power=<mW>] [vrange=0,5]
 #
 # THIS SCRIPT TURNS THE LASER ON. For each loop the arguments name (open loop with `open_max_current=`, closed loop
