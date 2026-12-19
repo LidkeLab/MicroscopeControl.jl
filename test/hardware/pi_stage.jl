@@ -1,7 +1,8 @@
 # Check a PI C-867 stage controller through PIStage on the computer it is attached to. One line per step: its result,
 # or FAILED and what was expected and seen, or NOT RUN and why. The script exits with status 1 if a step failed or the
 # arguments were wrong, 0 otherwise. The last block is written for pasting into the instrument archive's BINDING.md
-# for the stage (test/hardware/README.md).
+# for the stage (test/hardware/README.md). Ctrl-C ends the running step, shuts the stage down (a move already sent
+# finishes) and exits with status 1.
 #
 #   julia --project=<a MicroscopeControl checkout> test/hardware/pi_stage.jl reference=yes [move=0.2] [tol=0.01]
 #
@@ -9,10 +10,15 @@
 # What it commands: `initialize` connects to the first PI C-867 controller the PI GCS2 library finds, switches both
 # axes' servos on and runs the reference move of both axes (the stage drives to its reference position, which can be
 # most of its travel), waits for the controller and for both axes, reads the travel range, the velocity and the
-# position. That happens in every run. With `move=<amount in mm>` it also moves the X axis by that amount and back, and
-# sends one target beyond the end of the X travel that the controller must refuse. Nothing else moves: Y stays where
-# the reference move left it. What must be in place: the stage's travel is clear, nothing else (PIMikroMove, another
-# Julia) holds the controller, and `move` is smaller than the room left in X (the script moves toward the larger side).
+# position. `initialize` also sets the velocity of both axes to the object's default, `PIStage.velocity` = 1.0 on each
+# axis (the controller's length unit per second), and the script does not restore the controller's earlier velocity.
+# That happens in every run. With `move=<amount in mm>` (above twice `tol`) it also moves the X axis by that amount
+# and back (+X if the amount fits below the X maximum, else -X) and sends one target beyond the end of the X travel
+# that the controller must refuse. Nothing else moves: Y stays where the reference move left it. What must be in place:
+# the stage's travel is clear, nothing else (PIMikroMove, another Julia) holds the controller, and `move` fits in the
+# room left in X on one side. When a wait for the stage to report stopped fails, the script sends one stop
+# (`stopmotion`) and commands no further move: the steps that would move the stage, the second `initialize`
+# included, report NOT RUN.
 #
 # Steps:
 #   initialize                  `initialize` returns with the stage connected; the time it took is printed. It covers
@@ -22,12 +28,14 @@
 #                               (default 0.01 mm, chosen here, not from the owed list: well above the encoder noise a
 #                               servoed stage shows, far below any move), and the targets (`targ_x`, `targ_y`) equal
 #                               that position, so the panel's first step moves only the axis it steps.
-#   travel range                the range of each axis is read and its minimum is below its maximum.
+#   travel range                the range of each axis is read with the driver call whose status is checked (the
+#                               ranges are cleared first, so values `initialize` cached cannot pass) and each minimum
+#                               is below its maximum.
 #   move X by <amount> and back with `move=`: each reading, once the stage reports it has stopped, is within `tol` of
 #                               its target (X) and of the unchanged Y.
 #   target beyond travel refused with `move=`: `move` to a target `amount` past the X maximum throws the driver's
-#                               "PI_MOV refused" error, the recorded target is unchanged, and the position read after
-#                               is where it was within `tol`.
+#                               "PI_MOV refused" error, both recorded targets are unchanged, and the position read
+#                               after is where it was within `tol`.
 #   shutdown                    leaves the object disconnected with no device id (-1).
 #   second initialize           `initialize` on the same object connects again and reads a position (it runs the
 #                               reference move again).
@@ -42,7 +50,7 @@ const PI = MicroscopeControl.HardwareImplementations.PI
 
 const SPEC = [
     Arg("reference", nothing, "yes: initialize runs the reference move of both axes, and the travel is clear"; required = true),
-    Arg("move", nothing, "X move in mm, away from the nearer end of travel; enables the two move steps"),
+    Arg("move", nothing, "X move in mm, above twice tol: +X if it fits, else -X; enables the two move steps"),
     Arg("tol", "0.01", "tolerance for positions, mm"),
     Arg("stop_timeout", "30", "seconds to wait for the stage to report it has stopped after a move"),
 ]
@@ -50,22 +58,41 @@ const SPEC = [
 mm(x) = string(round_sig(x, 5), " mm")
 
 # Wait for both axes to report stopped (a query only), then read the position into `real_x`, `real_y`.
-function settle!(stage, stop_timeout)
-    PI._waitforstop(stage; timeout = stop_timeout)
+# When the wait fails, the stage is stopped once and `halted` says why, so nothing moves it again.
+function settle_checked!(stage, stop_timeout, halted)
+    try
+        PI._waitforstop(stage; timeout = stop_timeout)
+    catch e
+        e isa InterruptException && rethrow()
+        halted[] = oneline(sprint(showerror, e))
+        try
+            PI.stopmotion(stage)
+        catch stop_error
+            stop_error isa InterruptException && rethrow()
+            halted[] *= "; the stop failed too: " * oneline(sprint(showerror, stop_error))
+        end
+        rethrow()
+    end
     MicroscopeControl.getposition(stage)
     return (stage.real_x, stage.real_y)
 end
 
+"The `move` an argument may be: above twice `tol`, so a move no larger than the tolerance cannot pass with nothing moved."
+function check_move(move, tol)
+    move === nothing || (isfinite(move) && move > 2 * tol) ||
+        throw(ArgumentError("move= must be above twice tol= ($(2 * tol) mm), got $move"))
+    return nothing
+end
+
 function check(stage, io::IO, ask; report::Report = Report(io), move = nothing, tol::Real = 0.01, stop_timeout::Real = 30.0)
+    check_move(move, tol)
     tap = LogTap()
     with_log_tap(tap) do
         try
             run_steps(stage, report; move, tol, stop_timeout)
         finally
-            try
+            cleanup!(report, "shutdown at the end") do
                 stage.connectionstatus && MicroscopeControl.shutdown(stage)
-            catch e
-                say(report, "shutdown: ERROR " * oneline(sprint(showerror, e)))
             end
         end
     end
@@ -73,6 +100,10 @@ function check(stage, io::IO, ask; report::Report = Report(io), move = nothing, 
 end
 
 function run_steps(stage, report; move, tol, stop_timeout)
+    halted = Ref{Union{Nothing,String}}(nothing)
+    settle!(stage, stop_timeout) = settle_checked!(stage, stop_timeout, halted)
+    stopped() = halted[] === nothing ? nothing :
+        NotRun("the stage did not report stopped earlier ($(halted[])) and was sent a stop; no further move is commanded")
     fact!(report, "controller", "PI C-867, the first the GCS2 library enumerates (the driver reads no model or serial)")
     fact!(report, "GCS2 library", PI.gcs2path * " (the driver reads no version)")
     start = Ref((NaN, NaN))
@@ -103,7 +134,9 @@ function run_steps(stage, report; move, tol, stop_timeout)
 
     step!(report, "travel range") do st
         connected() === nothing || return connected()
-        MicroscopeControl.getrange(stage)
+        stage.range_x = (NaN, NaN)
+        stage.range_y = (NaN, NaN)
+        PI.getrange(stage) == 1 || fail("the travel range read failed (GCS error $(PI.PI_GetError(stage.id)))")
         rx, ry = stage.range_x, stage.range_y
         all(isfinite, (rx..., ry...)) && rx[1] < rx[2] && ry[1] < ry[2] ||
             fail("the travel range read X $(rx), Y $(ry); expected finite limits with the minimum below the maximum")
@@ -113,6 +146,7 @@ function run_steps(stage, report; move, tol, stop_timeout)
     step!(report, "move X and back") do st
         move === nothing && return NotRun("no move given: move=<mm>")
         connected() === nothing || return connected()
+        stopped() === nothing || return stopped()
         x0, y0 = settle!(stage, stop_timeout)
         lo, hi = stage.range_x
         target = x0 + move <= hi ? x0 + move : x0 - move >= lo ? x0 - move : nothing
@@ -132,18 +166,21 @@ function run_steps(stage, report; move, tol, stop_timeout)
     step!(report, "target beyond travel refused") do st
         move === nothing && return NotRun("no move given: move=<mm>")
         connected() === nothing || return connected()
+        stopped() === nothing || return stopped()
         x0, y0 = settle!(stage, stop_timeout)
         beyond = stage.range_x[2] + move
-        recorded = stage.targ_x
+        recorded = (stage.targ_x, stage.targ_y)
         msg = try
             MicroscopeControl.move(stage, beyond, y0)
             nothing
         catch e
+            e isa InterruptException && rethrow()
             sprint(showerror, e)
         end
         code = try
             PI.PI_GetError(stage.id)
-        catch
+        catch e
+            e isa InterruptException && rethrow()
             "unknown"
         end
         if msg === nothing
@@ -152,12 +189,14 @@ function run_steps(stage, report; move, tol, stop_timeout)
                 settle!(stage, stop_timeout)
                 MicroscopeControl.move(stage, x0, y0)
                 settle!(stage, stop_timeout)
-            catch
+            catch e
+                e isa InterruptException && rethrow()
             end
             fail("move to $(mm(beyond)), past the X maximum $(mm(stage.range_x[2])), did not throw; the controller accepted it")
         end
         occursin("PI_MOV refused", msg) || fail("move threw something other than the refusal: " * oneline(msg))
-        stage.targ_x == recorded || fail("the refused move changed the recorded X target to $(mm(stage.targ_x)) from $(mm(recorded))")
+        (stage.targ_x, stage.targ_y) == recorded ||
+            fail("the refused move changed the recorded targets to ($(mm(stage.targ_x)), $(mm(stage.targ_y))) from ($(mm(recorded[1])), $(mm(recorded[2])))")
         x1, y1 = settle!(stage, stop_timeout)
         max(abs(x1 - x0), abs(y1 - y0)) <= tol ||
             fail("the stage moved: it read ($(mm(x0)), $(mm(y0))) before and ($(mm(x1)), $(mm(y1))) after the refused move")
@@ -175,6 +214,7 @@ function run_steps(stage, report; move, tol, stop_timeout)
     step!(report, "second initialize") do st
         stage.connectionstatus && return NotRun("the stage is still connected")
         isnan(start[][1]) && return NotRun("the first initialize did not connect")
+        stopped() === nothing || return stopped()
         t0 = time()
         MicroscopeControl.initialize(stage)
         dt = time() - t0
@@ -189,8 +229,11 @@ function main(args)
     opts = try
         o = parse_args(args, SPEC)
         o["reference"] == "yes" || throw(ArgumentError("reference= must be yes: every run drives both axes to their reference position"))
+        check_move(haskey(o, "move") ? number(o, "move") : nothing, number(o, "tol"))
+        number(o, "stop_timeout")
         o
     catch e
+        e isa InterruptException && rethrow()
         println("arguments: ERROR ", oneline(sprint(showerror, e)))
         print(usage_text("pi_stage", SPEC; summary = "Checks a PI C-867 stage through PIStage and MOVES THE STAGE; see the top of the file for every step."))
         return false
@@ -200,11 +243,11 @@ function main(args)
         check(PI.PIStage(), stdout, prompt; report, move = haskey(opts, "move") ? number(opts, "move") : nothing,
             tol = number(opts, "tol"), stop_timeout = number(opts, "stop_timeout"))
     catch e
-        push!(report.steps, Step("script", :failed, "ERROR " * oneline(sprint(showerror, e)), String[]))
-        say(report, "script  FAILED  ERROR " * oneline(sprint(showerror, e)))
+        push!(report.steps, Step("script", :failed, e isa InterruptException ? "interrupted" : "ERROR " * oneline(sprint(showerror, e)), String[]))
+        say(report, "script  FAILED  " * report.steps[end].text)
     end
     closing_block(report; script = "pi_stage", package = MicroscopeControl)
     return passed(report)
 end
 
-abspath(PROGRAM_FILE) == @__FILE__() && exit(main(ARGS) ? 0 : 1)
+abspath(PROGRAM_FILE) == @__FILE__() && run_program(main, ARGS)

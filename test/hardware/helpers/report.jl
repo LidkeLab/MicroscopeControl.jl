@@ -9,8 +9,9 @@ using Dates
 # The logging interface from Base: the Logging standard library is not in this package's environment.
 const CL = Base.CoreLogging
 
-export Arg, parse_args, usage_text, number, numbers, Step, Report, NotRun, StepFailure, fail, step!, passed,
-    fact!, prompt, ask_yes, ask_number, LogTap, with_log_tap, closing_block, say, round_sig, oneline
+export Arg, parse_args, usage_text, number, numbers, Step, Report, NotRun, StepFailure, NoAnswer, fail, step!, cleanup!,
+    passed, fact!, prompt, ask_yes, ask_number, LogTap, with_log_tap, closing_block, say, round_sig, oneline,
+    program_status, run_program
 
 """
     Arg(key, default, help; required = false)
@@ -110,6 +111,14 @@ struct StepFailure <: Exception
     msg::String
 end
 
+"""
+Thrown when the person's answer is missing (standard input is closed) or is not one the question allows after the
+question was asked again; [`step!`](@ref) ends the step as `NOT RUN` with the reason.
+"""
+struct NoAnswer <: Exception
+    reason::String
+end
+
 "`fail(msg)`: end the running step as `FAILED` with `msg`."
 fail(msg::AbstractString) = throw(StepFailure(String(msg)))
 
@@ -155,14 +164,39 @@ function step!(f, report::Report, label::AbstractString)
             st.text = string(r)
         end
     catch e
-        st.status = :failed
-        st.text = e isa StepFailure ? e.msg : "ERROR " * oneline(sprint(showerror, e))
+        if e isa NoAnswer
+            st.status, st.text = :notrun, e.reason
+        else
+            st.status = :failed
+            st.text = e isa StepFailure ? e.msg : "ERROR " * oneline(sprint(showerror, e))
+        end
         e isa InterruptException && (interrupted = e)
     end
     push!(report.steps, st)
     print_step(report.io, st)
     interrupted === nothing || throw(interrupted)
     return st.status !== :failed
+end
+
+"""
+    cleanup!(f, report, label) -> Bool
+
+Run `f()`, a closing action (a shutdown, a light off, a stage stop). Nothing is printed when it works. When it throws,
+a failed step named `label` is printed and recorded, so the script exits with status 1 and the closing block shows it;
+an interrupt is recorded and rethrown. Each action of a cleanup goes through its own call, so one failure does not skip
+the next.
+"""
+function cleanup!(f, report::Report, label::AbstractString)
+    try
+        f()
+        return true
+    catch e
+        st = Step(String(label), :failed, "ERROR " * oneline(sprint(showerror, e)), String[])
+        push!(report.steps, st)
+        print_step(report.io, st)
+        e isa InterruptException && rethrow()
+        return false
+    end
 end
 
 "Print one line outside any step."
@@ -185,20 +219,70 @@ function prompt(question::AbstractString; io::IO = stdout, input::IO = stdin)
     return String(strip(readline(input)))
 end
 
-"`true` for an answer that starts with y, `false` for n, `nothing` for no answer or anything else."
-function ask_yes(ask, question::AbstractString)
-    a = ask(string(question, " [y/n]"))
-    a === nothing && return nothing
-    c = lowercase(first(a, 1))
-    return c == "y" ? true : c == "n" ? false : nothing
+"""
+    ask_yes(ask, question; tries = 3) -> Bool
+
+`true` for an answer that starts with y, `false` for n. Any other answer (a bare Enter included) is met with the
+question again, up to `tries` times; then `NoAnswer` says that no yes or no came. `NoAnswer` also ends it when standard
+input is closed.
+"""
+function ask_yes(ask, question::AbstractString; tries::Int = 3)
+    for attempt in 1:tries
+        a = ask(attempt == 1 ? string(question, " [y/n]") : string("Please answer y or n. ", question, " [y/n]"))
+        a === nothing && throw(NoAnswer("no answer: standard input is closed"))
+        c = lowercase(first(a, 1))
+        c == "y" && return true
+        c == "n" && return false
+    end
+    throw(NoAnswer("no yes or no answer to \"$question\" after $tries tries"))
 end
 
-"The number the person types, or `nothing`."
-function ask_number(ask, question::AbstractString)
-    a = ask(question)
-    a === nothing && return nothing
-    v = tryparse(Float64, a)
-    return v !== nothing && isfinite(v) ? v : nothing
+"""
+    ask_number(ask, question; tries = 3) -> Float64
+
+The number the person types, asked again up to `tries` times when the answer is not a finite number; `NoAnswer` when
+none comes or standard input is closed.
+"""
+function ask_number(ask, question::AbstractString; tries::Int = 3)
+    for attempt in 1:tries
+        a = ask(attempt == 1 ? question : string("Please type a number. ", question))
+        a === nothing && throw(NoAnswer("no answer: standard input is closed"))
+        v = tryparse(Float64, a)
+        v !== nothing && isfinite(v) && return v
+    end
+    throw(NoAnswer("no number as the answer to \"$question\" after $tries tries"))
+end
+
+# ---- the program ---------------------------------------------------------------------------------------------
+
+"""
+    program_status(main, args) -> Int
+
+Run `main(args)` and return the exit status: 0 when it returns true, 1 when it returns false or throws. An interrupt
+(`InterruptException`) prints one line and gives 1; any other error prints one line, never a stack trace.
+"""
+function program_status(main, args)
+    try
+        return main(args) === true ? 0 : 1
+    catch e
+        println()
+        println(e isa InterruptException ? "interrupted: the closing actions ran and the script ends" :
+            "ERROR " * oneline(sprint(showerror, e)))
+        return 1
+    end
+end
+
+"""
+    run_program(main, args)
+
+The entry of a script: a Ctrl-C arrives as an `InterruptException` in the running step instead of ending the process
+at once (`Base.exit_on_sigint(false)`), so the `finally` blocks that turn a light off and shut a device down run, and the
+process exits with status 1. Nothing more: no signal is masked and no action is retried. The test calls
+[`program_status`](@ref) instead, because this exits.
+"""
+function run_program(main, args)
+    Base.exit_on_sigint(false)
+    exit(program_status(main, args))
 end
 
 # ---- the log -------------------------------------------------------------------------------------------------
@@ -220,8 +304,11 @@ CL.min_enabled_level(::LogTap) = CL.BelowMinLevel
 CL.shouldlog(::LogTap, args...) = true
 CL.catch_exceptions(::LogTap) = true
 function CL.handle_message(t::LogTap, level, message, _module, group, id, file, line; kwargs...)
+    text = string(message)
+    exc = get(kwargs, :exception, nothing)
+    exc === nothing || (text *= ": " * oneline(sprint(showerror, exc isa Tuple ? first(exc) : exc)))
     lock(t.lock) do
-        push!(t.records, (level, string(message)))
+        push!(t.records, (level, text))
     end
     level >= CL.Warn && CL.handle_message(t.inner, level, message, _module, group, id, file, line; kwargs...)
     return nothing

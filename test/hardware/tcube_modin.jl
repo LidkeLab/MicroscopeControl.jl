@@ -3,7 +3,8 @@
 # CALIBRATION.md first, section "MOD IN scale". One line per step: its result, or FAILED and what was expected and
 # seen, or NOT RUN and why. The script exits with status 1 if a step failed or the arguments were wrong, 0 otherwise.
 # The last block is written for pasting into the instrument archive's BINDING.md for the TLD001
-# (test/hardware/README.md).
+# (test/hardware/README.md). Ctrl-C ends the running step, writes 0 V, turns the laser off, closes the controller and
+# exits with status 1.
 #
 #   julia --project=<a MicroscopeControl checkout> test/hardware/tcube_modin.jl serial=<the controller's serial> \
 #       channel=Dev1/ao0 vmax=<volts> open_max_current=<the diode's ceiling in mA> \
@@ -12,12 +13,23 @@
 # THIS SCRIPT TURNS THE LASER ON. For each loop the arguments name (open loop with `open_max_current=`, closed loop
 # with the four of `wa=`, `tia=`, `closed_max_current=` and `max_power=`) the script initializes the controller, which
 # sets the control source to software plus external, enables the output with the setpoint at zero and the MOD IN
-# voltage at 0 V, then raises the NI output on `channel` from 0 V to `vmax` volts in `points` steps, and steps it once
-# to `step` (default half of `vmax`) volts and to 0 V; it ends with 0 V, output off and the controller closed. The
-# NI output writes volts straight to the modulator (a level of 1 is 1 V): the laser's own ceilings (`max_power`,
-# `max_current` through `setcurrent!`) are NOT applied to these writes. Choose `vmax` as CALIBRATION.md says, so the
-# largest voltage predicts no more than the power or current you can accept; the programmed current clamp is the only
-# hardware backstop. What must be in place: the NI analog output on `channel` wired to the controller's MOD IN, the
+# voltage at 0 V, then raises the NI output on `channel` from 0 V to `vmax` volts in `points` steps, holding 0 V and
+# each voltage for `dwell` seconds (default 1) before it reads; the output goes to `step` (default half of `vmax`, at
+# most `vmax`) volts twice, once for 1.5 s (P8) and once in the trace that P5 and P9 share, which holds it for
+# `settle_limit` + 2 s (2.5 s by default); it ends with 0 V, output off and the controller closed. The NI output writes
+# volts straight to the modulator (a level of 1 is 1 V): the laser's own ceilings (`max_power`, `max_current` through
+# `setcurrent!`) are NOT applied to these writes. Choose `vmax` as CALIBRATION.md says, so the largest voltage predicts
+# no more than the power or current you can accept; the programmed current clamp is the only hardware backstop. A jump
+# of the setpoint from 0 in closed loop can hold the loop above what `vmax` predicts, bounded by the clamp:
+# CALIBRATION.md records this for a setpoint written over USB and has no measurement of it for a step on MOD IN.
+#
+# What `initialize` programs on the controller, and the script does not restore: in open loop it lowers the current-limit
+# potentiometer to the diode's ceiling (`open_max_current`) when the controller's limit is above it, and sets open
+# loop; in closed loop it programs the potentiometer to the highest position whose limit is at or below
+# `closed_max_current`, sets closed loop and writes the W/A factor `wa` to the controller's display. The control
+# source is put back at `shutdown`. `light_on` (CALIBRATION.md, "MOD IN scale") writes 0 V, enables the output, and then
+# sends the USB setpoint 0, so for one USB round trip the controller runs on the setpoint it had stored, bounded by the
+# clamp, before it waits 1.3 s and puts the level on MOD IN. What must be in place: the NI analog output on `channel` wired to the controller's MOD IN, the
 # beam where light may go (blocked or on a power meter), the controller's key and interlock set, and nothing else
 # (Kinesis, another Julia) holding the controller. The controller must be power-cycled after Kinesis used it.
 #
@@ -38,14 +50,21 @@
 #                    `tol_words` words and `tol_fraction` (default 0.03, the driver's own confirm width) of the line's
 #                    value there. The table, the fitted slope, the intercept and the largest deviation print under
 #                    the line, in words and in mW (closed loop) or mA (open loop).
-#   P5 readings settle after a step from 0 V to `step` volts, the reading stays within the larger of `tol_words`
-#                    words and `tol_fraction` of its final value from `settle_limit` seconds (default 0.5, the owed
-#                    number) after the step on. The time is printed.
+#   P5 readings settle after a step from 0 V to `step` volts, the reading rises by more than 3 x `tol_words` words and
+#                    stays within the larger of `tol_words` words and `tol_fraction` of its final value from
+#                    `settle_limit` seconds (default 0.5, the owed number) after the step on. Each sample is stamped
+#                    after its reads; when no sample lies outside the band, the time is the first sample's, and when
+#                    that came later than the limit the step is NOT RUN. The time is printed.
 #   P9 setpoint      the same step: the setpoint register read back stays within the same band of its final value from
 #                    `register_limit` seconds (default 1) after the step on, and it moved by more than 3 x `tol_words`.
-#   light_off and shutdown   the output goes to 0 V and off and the controller is closed.
+#   light_off and shutdown   the output goes to 0 V and off and the controller is closed. Whatever happens, the 0 V
+#                    write, `light_off` and `shutdown` each run in their own try (`light_off` even when the 0 V write
+#                    failed, `shutdown` even when the object says it is not connected, because the driver's `shutdown`
+#                    then retries what is pending); one that fails is a failed step, and the second loop does not
+#                    start after a first loop whose cleanup failed. Every reading is checked against the photodiode's
+#                    over-range word (-32768) wherever it is used.
 # The readings are the controller's own, a few hundred ms behind the light; no detector is read. A power meter before
-# the fibre can be read by hand at the sweep points if the time between them is long enough (raise `dwell`).
+# the fiber can be read by hand at the sweep points if the time between them is long enough (raise `dwell`).
 #
 # Reads no data files and writes none.
 
@@ -68,7 +87,7 @@ const SPEC = [
     Arg("max_power", nothing, "mW, the closed-loop laser's declared maximum power"),
     Arg("points", "7", "number of sweep voltages from 0 to vmax, at least 5"),
     Arg("dwell", "1.0", "seconds to wait at each sweep voltage before reading"),
-    Arg("step", nothing, "voltage of the step in P8, P5 and P9 (default vmax / 2)"),
+    Arg("step", nothing, "voltage of the step in P8, P5 and P9, above 0 and at most vmax (default vmax / 2)"),
     Arg("tol_words", "30", "tolerance in controller words (32767 is full scale)"),
     Arg("tol_fraction", "0.03", "tolerance as a fraction of a reading"),
     Arg("settle_limit", "0.5", "P5: seconds for the readings to settle after a step"),
@@ -105,22 +124,34 @@ function trace(laser, v, seconds)
     t0 = time()
     level!(laser, v)
     while time() - t0 < seconds
-        push!(samples, (time() - t0, reading_words(laser), register_words(laser)))
+        reading = reading_words(laser)
+        register = register_words(laser)
+        push!(samples, (time() - t0, reading, register))   # stamped after its reads
         sleep(0.01)
     end
     return base, samples
 end
 
-# Seconds after the step from which every sample of column `col` stays within `band` words of the final value, the final
-# value (the mean of the last fifth of the samples), and the value at the first sample.
+# The seconds after the step of the first sample from which every sample of column `col` stays within `band` words of
+# the final value (the mean of the last fifth of the samples); the first sample's time when none lies outside the band;
+# and whether any lay outside it. Returns (t, final, band, any_outside).
 function settling(samples, col, tol_words, tol_fraction)
     vals = [Float64(s[col]) for s in samples]
     tail = vals[max(1, end - length(vals) ÷ 5):end]
     final = sum(tail) / length(tail)
     band = max(tol_words, tol_fraction * abs(final))
     outside = findlast(v -> abs(v - final) > band, vals)
-    t = outside === nothing ? 0.0 : samples[min(outside + 1, length(samples))][1]
-    return t, final, band
+    t = outside === nothing ? samples[1][1] : samples[min(outside + 1, length(samples))][1]
+    return t, final, band, outside !== nothing
+end
+
+const OVER_RANGE_WORD = -32768   # the photodiode channel's over-range word, read signed
+
+# A reading that is the over-range word is not a number: fail, naming where it was read.
+function reject_over_range(values, where)
+    any(<=(OVER_RANGE_WORD), values) &&
+        fail("a reading $where is $OVER_RANGE_WORD, the photodiode's over-range word; lower vmax or choose a less sensitive range")
+    return nothing
 end
 
 # Least-squares line y = a + b x; returns (a, b, largest |residual|, the residuals).
@@ -133,27 +164,41 @@ function fit_line(x, y)
     return a, b, maximum(abs, res), res
 end
 
+"""The `step` an argument may be: above 0 and at most `vmax`, so the step is never past the sweep's own top voltage."""
+function check_step(step, vmax)
+    step === nothing || (isfinite(step) && 0 < step <= vmax) ||
+        throw(ArgumentError("step= must be above 0 and at most vmax= ($vmax V), got $step"))
+    return nothing
+end
+
 function check(lasers, io::IO, ask; report::Report = Report(io), vmax::Real, points::Integer = 7, dwell::Real = 1.0,
         vstep = nothing, tol_words::Real = 30, tol_fraction::Real = 0.03, settle_limit::Real = 0.5,
         register_limit::Real = 1.0)
+    check_step(vstep, vmax)
     tap = LogTap()
     with_log_tap(tap) do
+        clean = true
         for laser in lasers
+            if !clean
+                step!(report, "loop not started: " * mode_name(laser)) do st
+                    NotRun("the cleanup of the loop before it failed, so the controller and the output are not touched again")
+                end
+                continue
+            end
             try
                 run_laser(laser, report; vmax, points, dwell, vstep = vstep === nothing ? vmax / 2 : vstep,
                     tol_words, tol_fraction, settle_limit, register_limit)
             finally
-                # Whatever happened, the output is off and the controller closed.
-                try
-                    laser.connected && (level!(laser, 0.0); MicroscopeControl.light_off(laser))
-                catch e
-                    say(report, "light_off: ERROR " * oneline(sprint(showerror, e)))
+                # Whatever happened, the output is off and the controller closed. Each action has its own try; the
+                # driver's `shutdown` retries what is pending (a disable, the control source, the modulator's claim)
+                # even when the Kinesis handle is already closed, so it is called whether or not `connected`.
+                tag = " [" * mode_name(laser) * "]"
+                clean = true
+                if laser.connected
+                    clean &= cleanup!(() -> level!(laser, 0.0), report, "0 V at the end" * tag)
+                    clean &= cleanup!(() -> MicroscopeControl.light_off(laser), report, "light_off at the end" * tag)
                 end
-                try
-                    laser.connected && MicroscopeControl.shutdown(laser)
-                catch e
-                    say(report, "shutdown: ERROR " * oneline(sprint(showerror, e)))
-                end
+                clean &= cleanup!(() -> MicroscopeControl.shutdown(laser), report, "shutdown at the end" * tag)
             end
         end
     end
@@ -215,6 +260,7 @@ function run_laser(laser, report; vmax, points, dwell, vstep, tol_words, tol_fra
     step!(report, "P7 dark at 0 V" * tag) do st
         sweep_ok && !isempty(rows) || return NotRun("the sweep did not run")
         r0 = rows[1].reading
+        reject_over_range([r0], "at 0 V")
         zero_reading[] = r0
         abs(r0) <= tol_words || fail("at 0 V the reading is $r0 words ($(round_sig(r0 * unit_per_word(laser), 3)) $(unit_name(laser))); " *
             "expected within $(words(tol_words)) words of zero")
@@ -224,7 +270,7 @@ function run_laser(laser, report; vmax, points, dwell, vstep, tol_words, tol_fra
         sweep_ok && !isempty(rows) || return NotRun("the sweep did not run")
         x = [r.v for r in rows]
         y = Float64[r.reading for r in rows]
-        any(<=(-32768), y) && fail("a reading is -32768, which is the photodiode's over-range word; lower vmax or choose a less sensitive range")
+        reject_over_range(y, "in the sweep")
         a, b, worst, res = fit_line(x, y)
         u, name = unit_per_word(laser), unit_name(laser)
         fitted = a .+ b .* x
@@ -248,9 +294,11 @@ function run_laser(laser, report; vmax, points, dwell, vstep, tol_words, tol_fra
         sleep(dwell)
         samples[] = trace(laser, vstep, settle_limit + 2.0)
         base, taken = samples[]
-        t, final, band = settling(taken, 2, tol_words, tol_fraction)
+        reject_over_range([base[1]; [s[2] for s in taken]], "in the step trace")
+        t, final, band, outside = settling(taken, 2, tol_words, tol_fraction)
         start = Float64(base[1])
-        abs(final - start) > 3 * tol_words || fail("the reading did not respond to a step to $(volts(vstep)): it read $(round(Int, start)) words before and $(round(Int, final)) words at the end")
+        final - start > 3 * tol_words || fail("the reading did not rise after a step to $(volts(vstep)): it read $(round(Int, start)) words before and $(round(Int, final)) words at the end")
+        !outside && t > settle_limit && return NotRun("no sample lay outside the band, and the first sample came $(round_sig(t)) s after the step, later than the limit $(settle_limit) s: whether the reading settled within it cannot be told")
         t <= settle_limit || fail("the reading settled $(round_sig(t)) s after the step to $(volts(vstep)); expected within $(settle_limit) s " *
             "(it went from $(round(Int, start)) to $(round(Int, final)) words, band +-$(round_sig(band)) words)")
         "the reading settled within +-$(round_sig(band)) words of $(round(Int, final)) words $(round_sig(t)) s after the step to $(volts(vstep)); limit $(settle_limit) s"
@@ -258,10 +306,11 @@ function run_laser(laser, report; vmax, points, dwell, vstep, tol_words, tol_fra
     step!(report, "P9 setpoint shows the step" * tag) do st
         samples[] === nothing && return NotRun("the P5 trace was not taken")
         base, taken = samples[]
-        t, final, band = settling(taken, 3, tol_words, tol_fraction)
+        t, final, band, outside = settling(taken, 3, tol_words, tol_fraction)
         start = Float64(base[2])
         final - start > 3 * tol_words || fail("the setpoint register read $(round(Int, start)) words before the step to $(volts(vstep)) and $(round(Int, final)) words at the end; " *
             "it should have risen by more than $(words(3 * tol_words)) words")
+        !outside && t > register_limit && return NotRun("no sample lay outside the band, and the first sample came $(round_sig(t)) s after the step, later than the limit $(register_limit) s: whether the register showed the step within it cannot be told")
         t <= register_limit || fail("the setpoint register showed the step $(round_sig(t)) s after it was made; expected within $(register_limit) s " *
             "(it went from $(round(Int, start)) to $(round(Int, final)) words)")
         "the setpoint register read $(round(Int, final)) words ($(round(Int, final - start)) above its value before the step) within +-$(round_sig(band)) words from $(round_sig(t)) s after the step to $(volts(vstep)); limit $(register_limit) s"
@@ -304,8 +353,13 @@ function main(args)
         o = parse_args(args, SPEC)
         number(o, "vmax") > 0 || throw(ArgumentError("vmax= must be above zero"))
         Int(number(o, "points")) >= 5 || throw(ArgumentError("points= must be at least 5"))
+        check_step(haskey(o, "step") ? number(o, "step") : nothing, number(o, "vmax"))
+        for k in ("dwell", "tol_words", "tol_fraction", "settle_limit", "register_limit")
+            number(o, k)
+        end
         o
     catch e
+        e isa InterruptException && rethrow()
         println("arguments: ERROR ", oneline(sprint(showerror, e)))
         print(usage_text("tcube_modin", SPEC; summary = "Checks a TLD001 on its MOD IN input and TURNS THE LASER ON; see the top of the file."))
         return false
@@ -318,11 +372,11 @@ function main(args)
             tol_words = number(opts, "tol_words"), tol_fraction = number(opts, "tol_fraction"),
             settle_limit = number(opts, "settle_limit"), register_limit = number(opts, "register_limit"))
     catch e
-        push!(report.steps, Step("script", :failed, "ERROR " * oneline(sprint(showerror, e)), String[]))
-        say(report, "script  FAILED  ERROR " * oneline(sprint(showerror, e)))
+        push!(report.steps, Step("script", :failed, e isa InterruptException ? "interrupted" : "ERROR " * oneline(sprint(showerror, e)), String[]))
+        say(report, "script  FAILED  " * report.steps[end].text)
     end
     closing_block(report; script = "tcube_modin", package = MicroscopeControl)
     return passed(report)
 end
 
-abspath(PROGRAM_FILE) == @__FILE__() && exit(main(ARGS) ? 0 : 1)
+abspath(PROGRAM_FILE) == @__FILE__() && run_program(main, ARGS)

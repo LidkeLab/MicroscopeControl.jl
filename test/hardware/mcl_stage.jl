@@ -1,16 +1,19 @@
 # Check a Mad City Labs Nano-Drive stage (MCLStage) on the computer it is attached to. One line per step: its result,
 # or FAILED and what was expected and seen, or NOT RUN and why. The script exits with status 1 if a step failed or the
 # arguments were wrong, 0 otherwise. The last block is written for pasting into the instrument archive's BINDING.md
-# for the stage (test/hardware/README.md).
+# for the stage (test/hardware/README.md). Ctrl-C ends the running step, shuts the stage down and exits with status 1.
 #
 #   julia --project=<a MicroscopeControl checkout> test/hardware/mcl_stage.jl [step=1.0] [tol=0.2]
 #
 # What it commands: `initialize` takes the first Nano-Drive handle the Madlib library offers and reads the range and
-# the position of the three axes; nothing moves. With `step=<micrometers>` it opens the three-axis control panel
-# (a window; it needs a display) and asks the person to type that step in the X step box and press the X ">" button
-# once, which moves the X axis by `step` micrometers (the panel's own code makes the move, so the check covers what
-# the panel really does). Y and Z are not commanded to move. What must be in place: no other program holds the
-# Nano-Drive, and X has `step` micrometers of room above its position.
+# the position of the three axes; nothing moves. With `step=<micrometers>` (above twice `tol`) it opens the three-axis
+# control panel (a window; it needs a display) and asks the person to type that step in the X step box and press the
+# X ">" button once. The panel's own code makes the move: it adds `step` to the recorded X target and then writes X,
+# then Y, then Z, each axis to its recorded target (`initialize` set the three targets to the position it read, which
+# is what the owed check is about: a Y or Z target left at zero would drive that axis to zero). So all three axes are
+# commanded, Y and Z to where they already are. The script prints the three targets before the press, and says when
+# any is below zero (the panel then writes that small negative to the axis). What must be in place: no other program
+# holds the Nano-Drive, and X has `step` micrometers of room above its position.
 #
 # Steps:
 #   initialize                 `initialize` returns a handle above zero and the stage reads connected.
@@ -20,6 +23,9 @@
 #   range                      the calibrated range of each axis is read; each maximum is above zero.
 #   X step from the panel      with `step=`: the person presses the panel's X step once. The positions are read before
 #                              and after; X must have moved by `step` and Y and Z must be unchanged, each within `tol`
+#                              (and the step fails when the panel's button raised an error or logged one: a refused
+#                              write surfaces under GLMakie as an exception out of the window's event handling, which
+#                              GLMakie logs as "error in renderloop", and the panel logs its own refusals as errors)
 #                              (default 0.2 micrometer, chosen here: a Y or Z driven to a stale target moves by tens
 #                              of micrometers) after `settle` seconds (default 0.5, chosen here as time for a piezo
 #                              stage to come to rest after a step).
@@ -35,7 +41,7 @@ using .HardwareReport
 const MCL = MicroscopeControl.HardwareImplementations.MadCityLabs
 
 const SPEC = [
-    Arg("step", nothing, "X step in micrometers to make through the control panel; enables that step"),
+    Arg("step", nothing, "X step in micrometers, above twice tol, to make through the control panel; enables that step"),
     Arg("tol", "0.2", "tolerance on the panel step, micrometers"),
     Arg("edge", "1.0", "how far a reading may lie outside its axis's range, micrometers"),
     Arg("settle", "0.5", "seconds to wait after the person's press before reading"),
@@ -44,24 +50,30 @@ const SPEC = [
 um(x) = string(round_sig(x, 6), " um")
 xyz(p) = "(" * join((string(round_sig(v, 6)) for v in p), ", ") * ")"
 
+"""The `step` an argument may be: above twice `tol`, so a step no larger than the tolerance cannot pass with nothing moved."""
+function check_step(step, tol)
+    step === nothing || (isfinite(step) && step > 2 * tol) ||
+        throw(ArgumentError("step= must be above twice tol= ($(2 * tol) um), got $step"))
+    return nothing
+end
+
 function check(stage, io::IO, ask; report::Report = Report(io), step = nothing, tol::Real = 0.2, edge::Real = 1.0,
         settle::Real = 0.5, panel = MicroscopeControl.gui)
+    check_step(step, tol)
     tap = LogTap()
     with_log_tap(tap) do
         try
-            run_steps(stage, report, ask; step, tol, edge, settle, panel)
+            run_steps(stage, report, ask, tap; step, tol, edge, settle, panel)
         finally
-            try
+            cleanup!(report, "shutdown at the end") do
                 stage.connectionstatus && MicroscopeControl.shutdown(stage)
-            catch e
-                say(report, "shutdown: ERROR " * oneline(sprint(showerror, e)))
             end
         end
     end
     return passed(report)
 end
 
-function run_steps(stage, report, ask; step, tol, edge, settle, panel)
+function run_steps(stage, report, ask, tap; step, tol, edge, settle, panel)
     connected() = stage.connectionstatus ? nothing : NotRun("the stage is not connected")
     fact!(report, "stage", "Mad City Labs Nano-Drive, the first handle the Madlib library offers")
     fact!(report, "Madlib library", "the driver reads no version")
@@ -74,10 +86,13 @@ function run_steps(stage, report, ask; step, tol, edge, settle, panel)
         first_handle[] = handle
         serial = try
             MCL.getserialnumber(stage)
-        catch
+        catch e
+            e isa InterruptException && rethrow()
             nothing
         end
-        serial === nothing || fact!(report, "serial number", serial)
+        # A negative return is a Madlib error code, not a serial number.
+        fact!(report, "serial number", serial === nothing ? "not reported (the call threw)" :
+            serial > 0 ? serial : "not reported (Madlib returned $serial)")
         "handle $handle"
     end
 
@@ -103,14 +118,20 @@ function run_steps(stage, report, ask; step, tol, edge, settle, panel)
         step === nothing && return NotRun("no step given: step=<micrometers>")
         connected() === nothing || return connected()
         before = MicroscopeControl.getposition(stage)
+        targets = (stage.targ_x, stage.targ_y, stage.targ_z)
         panel(stage)
+        logged = length(tap.records)
         answer = ask("In the stage panel that just opened, type $(step) in the X step box (under \"X Axis Control\") and press Enter, " *
                      "then press the X \">\" button once. Press Enter here when the stage has stopped.")
         answer === nothing && return NotRun("no answer: standard input is closed")
         sleep(settle)
         after = MicroscopeControl.getposition(stage)
         dx, dy, dz = after .- before
-        st.details = ["before $(xyz(before)), after $(xyz(after))"]
+        st.details = ["targets before the press $(xyz(targets))" * (any(<(0), targets) ? ", one of them below zero" : "") *
+                      "; positions before $(xyz(before)), after $(xyz(after))"]
+        raised = [m for (lvl, m) in tap.records[logged+1:end] if lvl >= Base.CoreLogging.Error || occursin("error in renderloop", m)]
+        isempty(raised) || fail("the panel's step raised or logged an error: " * join(unique(raised), "; ") *
+                                " (X moved $(um(dx)), Y $(um(dy)), Z $(um(dz)))")
         abs(dx - step) <= tol || fail("X moved $(um(dx)); expected $(um(step)) within $(um(tol))")
         max(abs(dy), abs(dz)) <= tol || fail("X moved $(um(dx)) as expected, but Y moved $(um(dy)) and Z moved $(um(dz)); each should stay within $(um(tol))")
         "X moved $(um(dx)) for a step of $(um(step)); Y moved $(um(dy)), Z moved $(um(dz)), each within $(um(tol))"
@@ -138,8 +159,12 @@ end
 
 function main(args)
     opts = try
-        parse_args(args, SPEC)
+        o = parse_args(args, SPEC)
+        check_step(haskey(o, "step") ? number(o, "step") : nothing, number(o, "tol"))
+        number(o, "edge"); number(o, "settle")
+        o
     catch e
+        e isa InterruptException && rethrow()
         println("arguments: ERROR ", oneline(sprint(showerror, e)))
         print(usage_text("mcl_stage", SPEC; summary = "Checks a Mad City Labs Nano-Drive through MCLStage; see the top of the file for every step."))
         return false
@@ -149,11 +174,11 @@ function main(args)
         check(MCL.MCLStage(), stdout, prompt; report, step = haskey(opts, "step") ? number(opts, "step") : nothing,
             tol = number(opts, "tol"), edge = number(opts, "edge"), settle = number(opts, "settle"))
     catch e
-        push!(report.steps, Step("script", :failed, "ERROR " * oneline(sprint(showerror, e)), String[]))
-        say(report, "script  FAILED  ERROR " * oneline(sprint(showerror, e)))
+        push!(report.steps, Step("script", :failed, e isa InterruptException ? "interrupted" : "ERROR " * oneline(sprint(showerror, e)), String[]))
+        say(report, "script  FAILED  " * report.steps[end].text)
     end
     closing_block(report; script = "mcl_stage", package = MicroscopeControl)
     return passed(report)
 end
 
-abspath(PROGRAM_FILE) == @__FILE__() && exit(main(ARGS) ? 0 : 1)
+abspath(PROGRAM_FILE) == @__FILE__() && run_program(main, ARGS)
