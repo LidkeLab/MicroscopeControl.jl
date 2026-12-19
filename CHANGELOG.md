@@ -15,7 +15,7 @@ NI-DAQmx C API and the Julia layer that was DAQmx.jl's, and the `NIdaq` driver r
 dependency. The suite checks it against a recording stand-in for NI's library. On NI's own driver its reads have run
 on Linux with the package's check script (`test/hardware/nidaqmx.jl`): the library and its version, the device,
 channel and line lists, analog and single-line digital reads, a finite acquisition and counter reads. No write has
-run on a device, and nothing has run on Windows. What an instrument changes when it repins:
+run on a device through this layer, and nothing has run on Windows. What an instrument changes when it repins:
 
 - Remove `DAQmx` from its own `Project.toml`: `[deps]`, `[sources]` and `[compat]`.
 - Raise its MicroscopeControl pin (the tag in `[sources]` or in its install line) and its `[compat]` bound for
@@ -63,9 +63,9 @@ source, not observed. The checks owed on a device are the steps of `test/hardwar
   recording fake of the library (`test/ids_peak_fake.jl`), which nothing replaces globally: the camera holds it as a
   value. Hardware verification is recorded by the downstream repo that pins the tag.
 
-- **Hardware checks as scripts (`test/hardware/`).** The checks that merged driver changes left owed on a device,
-  until now lists in pull request descriptions, are scripts that a person runs at the instrument's computer from a
-  checkout of `main`, one per driver: `dcam4.jl` (Hamamatsu cameras), `pi_stage.jl` (PI C-867), `mcl_stage.jl` (Mad
+- **Hardware checks as scripts (`test/hardware/`).** The checks that merged changes to five drivers left owed on a
+  device, until now lists in pull request descriptions, are scripts that a person runs at the instrument's computer
+  from a checkout of `main`, one per driver: `dcam4.jl` (Hamamatsu cameras), `pi_stage.jl` (PI C-867), `mcl_stage.jl` (Mad
   City Labs Nano-Drive), `tcube_modin.jl` (a TLD001 on its modulation input) and `daq_lights.jl` (`CrystaLaser`,
   `VortranLaser`, `DaqTrLight`). The NI-DAQmx check moved there from `dev/nidaqmx/instrument_check.jl` as
   `nidaqmx.jl`, unchanged. A script takes `key=value` arguments and prints one line per step: `PASSED` with what it
@@ -75,7 +75,9 @@ source, not observed. The checks owed on a device are the steps of `test/hardwar
   required arguments. The last block a script prints is the record of the run, for the instrument archive's
   `BINDING.md`. `test/hardware/README.md` lists the scripts and their steps. `test/hardware_scripts.jl` runs every
   script's check on the driver's stand-in in the suite, with a passing run and failing runs. None of the five new
-  scripts has run on a device. `test/test_groups.toml` declares the folder as the `Hardware` group.
+  scripts has run on a device. Owed checks that are not yet scripts: the DCAM4 trace runs, the ThorCam CSC offset
+  region, the Meadowlark `Create_SDK` binding and `ShutterTTL`. `test/test_groups.toml` declares the folder as the
+  `Hardware` group.
 
 - **`DaqTrLight(; do_channel)`: a transmitted light with a separate TTL enable line.** For a lamp or lamp driver that
   is not fully dark with 0 V on its analog input, so the analog line alone cannot switch it off: `channel` holds the
@@ -165,9 +167,10 @@ source, not observed. The checks owed on a device are the steps of `test/hardwar
     `SERIAL`, `M`, `VALUEDIS`. The controller has no stop command, so `stopmotion` throws `ArgumentError` saying so.
   - Both run against a recording fake of the operating system with a stateful model of each controller
     (`test/prior_fake.jl`). Both drivers have since run on the real controllers, with the stage and the piezo insert
-    on a bench: moves that ended on target, a stop sent during a ProScan move (the waiting move threw, as designed),
-    a NanoScanZ target beyond its range (the controller refused it and the position stayed), and a second
-    `initialize` after `shutdown` on each.
+    on a bench. ProScan: moves ended within tolerance of their targets, and a stop sent during a move ended it (the
+    waiting move threw, as designed). NanoScanZ: the commanded position read back as sent, and a target beyond the
+    range was refused with the commanded position unchanged; whether the insert moved was not measured. On each, a
+    second `initialize` after `shutdown` worked.
 - **`PriorScientific` link** (not exported; reached as `MicroscopeControl.PriorScientific.<name>`): the first part
   of support for Prior Scientific's ProScan II x-y stage controller and NanoScanZ piezo focus controller. It frames the
   text protocol into the controllers' 32-byte HID reports over Linux `hidraw` (`HidLink`, `ask`), finds each controller
@@ -551,8 +554,7 @@ source, not observed. The checks owed on a device are the steps of `test/hardwar
     the task.
 - `NIdaq`: `readvoltage` on a single-line digital input task returns the line's level, 0 or 1, as documented.
   Digital scalar reads are port format, like writes, so a high line 3 read as 8. Port-wide tasks still return the port
-  word. The port format of a read was then confirmed on a device under Linux (a task holding only line 5 of a port,
-  read high, returned 32); not yet checked on Windows.
+  word. The port format of a read was then confirmed on a device under Linux; not yet checked on Windows.
 - `NIdaq`: an array written with `setvoltage` to a single-line digital output task puts each level in that line's bit,
   as the scalar write does, in `UInt32` words; DAQmx.jl's driver wrote 0 and 1 as bytes, which drove line 0 whatever
   the task's line, and a byte has no bit for line 8 and up. Port-wide tasks still take port words. A matrix gives each

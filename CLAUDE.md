@@ -62,8 +62,8 @@ scripts in `test/hardware/`, one per driver, run at the instrument's computer fr
 instrument's own pin does not move): `julia --project=<checkout> test/hardware/<driver>.jl key=value ...`.
 `test/hardware/README.md` lists them. A pull request that changes a driver adds or changes the step that checks it,
 in that driver's script, instead of a list of checks owed in its description. `test/hardware_scripts.jl` runs every
-script's check on the driver's stand-in, with a passing run and one failing run per step, so a script is tested
-before it reaches an instrument; that test shows the check can fail and can pass, not that the driver works.
+script's check on the driver's stand-in, with a passing run and failing runs that each inject one fault, so a script
+is tested before it reaches an instrument; that test shows a check can fail and can pass, not that the driver works.
 
 The record of a run is the block a script prints last, pasted into the instrument archive's `BINDING.md` for that
 model (`manuals/`, below). The changelog and a pull request say only whether a change has run on a device and on what
@@ -246,7 +246,7 @@ pull request that raises `Z`, and merge the same fix into `main`.
 `[limitation]` TagOnMerge watches `main` only, so a backport's tag is cut by
 hand, after checking the same `lab/tests` coverage.
 
-What the numbers mean (decision 0033): before 1.0, in `0.Y.Z` **raising `Z` is any non-breaking change, new features included, and raising `Y` is an interface break** -- `0.2.4 -> 0.3.0` declares a break and `0.2.4 -> 0.2.5` a compatible release, which is also how Julia's `^0.2` compat bound reads them. A break is anything that lets working downstream code behave differently: a signature, an export, or what a call returns or throws. A bug fix that changes behaviour only on a path that was already broken is not a break. Config types are built by keyword (lab decision 0035): adding a field with a default is not a break, and a positional argument's meaning never changes (add a keyword and deprecate the old form instead). Runs on hardware are not recorded in this repo: `test/hardware/` holds the checks, and the record of a run is in the instrument archive (see "Hardware checks" above). The merge gate is the local suite (see "Testing policy" above) plus `test/contract.jl`'s "Interface Contract" testset, which guards the no-ambiguous-exports and core-method invariants described above; CI confirms it on a reduced matrix.
+What the numbers mean (decision 0033): before 1.0, in `0.Y.Z` **raising `Z` is any non-breaking change, new features included, and raising `Y` is an interface break** -- `0.2.4 -> 0.3.0` declares a break and `0.2.4 -> 0.2.5` a compatible release, which is also how Julia's `^0.2` compat bound reads them. A break is anything that lets working downstream code behave differently: a signature, an export, or what a call returns or throws. A bug fix that changes behavior only on a path that was already broken is not a break. Config types are built by keyword (lab decision 0035): adding a field with a default is not a break, and a positional argument's meaning never changes (add a keyword and deprecate the old form instead). Runs on hardware are not recorded in this repo: `test/hardware/` holds the checks, and the record of a run is in the instrument archive (see "Hardware checks" above). The merge gate is the local suite (see "Testing policy" above) plus `test/contract.jl`'s "Interface Contract" testset, which guards the no-ambiguous-exports and core-method invariants described above; CI confirms it on a reduced matrix.
 
 ## Instrument documentation archive (`manuals/`)
 

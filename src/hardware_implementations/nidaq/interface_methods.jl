@@ -376,9 +376,8 @@ format, as writes are (see [`do_port_word`](@ref)): bit `n` is line `n` of the p
 line, so a high `.../port0/line3` reads as `8`. For one channel on exactly one line (`.../portN/lineK`, see
 [`single_line`](@ref)) the level is bit `K`, `0.0` or `1.0`. Anything else (a port-wide task, several lines grouped
 into one channel, more than one channel) gets the word as read. The read-side port format is NI's documentation,
-confirmed on hardware under Linux (NI-DAQmx 26.8, PCIe-6343): a task holding only `port0/line5`, read high, returned
-32. Not yet checked on Windows; the archive's `NationalInstruments/SDK/nidaqmx/BINDING.md`, "Digital lines", records
-what is known.
+confirmed on hardware under Linux and not yet checked on Windows; the archive's
+`NationalInstruments/SDK/nidaqmx/BINDING.md`, "Digital lines", records what was seen.
 """
 function di_level(channels::Vector{String}, word::Integer)
     if length(channels) == 1
