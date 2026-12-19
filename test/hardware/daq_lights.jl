@@ -1,0 +1,301 @@
+# Check a light driven from an NI analog output and, for some lights, a digital enable line: CrystaLaser,
+# VortranLaser or DaqTrLight, on the computer the NI device is attached to. One line per step: its result, or FAILED
+# and what was expected and seen, or NOT RUN and why. The script exits with status 1 if a step failed or the arguments
+# were wrong, 0 otherwise. The last block is written for pasting into the instrument archive's BINDING.md for the
+# light (test/hardware/README.md). One run checks one light; give a second light to check `lights_off` as well.
+#
+#   julia --project=<a MicroscopeControl checkout> test/hardware/daq_lights.jl light=crysta channel=Dev1/ao0 \
+#       level=2.0 [ai=Dev1/ai0] [di=Dev1/port0/line3] \
+#       [light2=vortran channel2=Dev2/ao0 do2=Dev2/port0/line1 level2=2.0 [ai2=Dev2/ai0] [di2=Dev2/port0/line2]]
+#
+# THIS SCRIPT TURNS THE LIGHT ON. What it commands, on the lines it is given and on no others: it writes 0 V (and the
+# enable line low) at `initialize`, writes `level` volts to the analog output with the light off, turns the light on
+# (the enable line high, or the analog level that the light's own driver writes), leaves it lit while it restarts a
+# Julia process, then turns it off and writes 0 V. With `light2=` it also turns the second light on at `level2` and
+# off. It asks the person twice to unplug a NI device's USB cable and to plug it back in. What must be in place:
+#   - the light's beam where light may go (blocked, or on a power meter or a camera) and the laser's own interlocks;
+#   - `level` inside the light's voltage range (CrystaLaser 0.7 to 2.7785 V, VortranLaser and DaqTrLight 0 to 5 V);
+#   - for `light=vortran` a `do=` digital line (exactly one line, Dev1/port0/line1); for `light=daqtr` a `do=` only if
+#     the lamp has a separate enable line; `crysta` has none (one analog line carries level and emission);
+#   - for the second light, its lines on a DIFFERENT NI device from the first light's, so that unplugging one device
+#     leaves the other working;
+#   - with `ai=` the analog input `ai` wired to the analog output `channel`, and with `di=` the digital input `di`
+#     wired to the enable line `do`; without a wire the script asks the person to read a voltmeter or to look at the
+#     light. A wired input answers instead of the person.
+#
+# Steps (the tolerance on a wired reading is `tol_v`, default 0.05 V, chosen here: well above the noise of a wired
+# reading and well below the 0.7 V at which the lowest-powered light of these three starts to emit):
+#   setpower while off     after `initialize` and `setpower(level)` with the light off there is no light: the wire
+#                          reads the analog line at 0 V (a one-line light) or the enable line low (a light with an
+#                          enable line), or the person answers that the light is dark. The record says off.
+#   setpower then light_on after `setpower(level)` and `light_on` the light's record says on and the line carries
+#                          `level`: the wire reads it within `tol_v`, or the person reads it off a voltmeter. A light
+#                          with an enable line also shows its enable line high (wire) or lit (person).
+#   light_off, DAQ unplugged  the person unplugs the NI device's cable; `light_off` must throw, and the light's record
+#                          must still say on (it cannot claim off). The person plugs the cable back in.
+#   light_off after replug `light_off` works again: the record says off and the light is dark.
+#   restart goes dark      the light is turned on again and left lit; this script starts a second Julia process
+#                          (the same script, with `phase=restart`), which builds the light again and calls
+#                          `initialize`; afterwards the light must be dark (wire or person).
+#   lights_off, one unplugged  with `light2=`: both lights are turned on; the person unplugs the first light's NI
+#                          device; `lights_off` must throw one `LightsOffError` naming only the first light, and the
+#                          second light must be dark (its record off and the wire or the person agreeing). The person
+#                          plugs the cable back in.
+#
+# Reads no data files and writes none.
+
+using MicroscopeControl
+Base.include(@__MODULE__, joinpath(@__DIR__, "helpers", "report.jl"))
+using .HardwareReport
+
+const SPEC = [
+    Arg("light", nothing, "crysta, vortran or daqtr"; required = true),
+    Arg("channel", nothing, "NI analog output channel, e.g. Dev1/ao0"; required = true),
+    Arg("do", nothing, "NI digital enable line (exactly one line), e.g. Dev1/port0/line1; required for vortran"),
+    Arg("level", nothing, "volts to write to the analog output"; required = true),
+    Arg("ai", nothing, "NI analog input wired to the analog output (answers instead of the person)"),
+    Arg("di", nothing, "NI digital input wired to the enable line (answers instead of the person)"),
+    Arg("tol_v", "0.05", "volts allowed between a wired reading and what was written"),
+    Arg("light2", nothing, "second light's type, for the lights_off step"),
+    Arg("channel2", nothing, "second light's analog output channel"),
+    Arg("do2", nothing, "second light's enable line"),
+    Arg("level2", nothing, "second light's level, volts"),
+    Arg("ai2", nothing, "analog input wired to the second light's analog output"),
+    Arg("di2", nothing, "digital input wired to the second light's enable line"),
+    Arg("phase", nothing, "used by this script to start itself again (restart); do not give it"),
+]
+
+# What reads a light's lines back: the wired inputs, or nothing (the person answers).
+struct Wires
+    ai::Union{Nothing,String}
+    di::Union{Nothing,String}
+end
+
+function build_light(kind::AbstractString, channel::AbstractString, doline; unique_id::AbstractString, daq = MicroscopeControl.NIdaq())
+    if kind == "crysta"
+        doline === nothing || throw(ArgumentError("a crysta light has no enable line: leave do= out"))
+        return MicroscopeControl.CrystaLaser(; unique_id, daq, channel)
+    elseif kind == "vortran"
+        doline === nothing && throw(ArgumentError("a vortran light needs do=<its enable line>"))
+        return MicroscopeControl.VortranLaser(; unique_id, daq, ao_channel = channel, do_channel = doline)
+    elseif kind == "daqtr"
+        return MicroscopeControl.DaqTrLight(; unique_id, daq, channel, do_channel = doline)
+    end
+    throw(ArgumentError("light= must be crysta, vortran or daqtr, not $kind"))
+end
+
+has_enable_line(light) = hasproperty(light, :do_channel) && !isempty(light.do_channel)
+volts(v) = string(round_sig(v, 4), " V")
+
+# One read of a wired input through the light's own DAQ.
+function read_wire(light, kind, channel)
+    daq = light.daq
+    task = MicroscopeControl.createtask(daq, kind, channel)
+    try
+        return Float64(MicroscopeControl.readvoltage(daq, task))
+    finally
+        MicroscopeControl.deletetask(daq, task)
+    end
+end
+
+"Whether the light is dark: the wire if there is one for the line that decides, else the person. `nothing` if unanswered."
+function is_dark(light, wires::Wires, ask, tol_v)
+    if has_enable_line(light) && wires.di !== nothing
+        return read_wire(light, "DI", wires.di) == 0
+    elseif !has_enable_line(light) && wires.ai !== nothing
+        return abs(read_wire(light, "AI", wires.ai)) <= tol_v
+    end
+    answer = ask_yes(ask, "Is the light on $(light.unique_id) dark (no light at the sample or the power meter)?")
+    return answer
+end
+
+"The analog line's level in volts: the wire, or the number the person reads off a voltmeter on the line. `nothing` if unanswered."
+function line_level(light, wires::Wires, ask)
+    wires.ai !== nothing && return read_wire(light, "AI", wires.ai)
+    return ask_number(ask, "Read the voltage on the analog output line of $(light.unique_id) with a voltmeter and type it in volts.")
+end
+
+function check(lights, io::IO, ask; report::Report = Report(io), wires = (Wires(nothing, nothing), Wires(nothing, nothing)),
+        levels, tol_v::Real = 0.05, restart = () -> error("no restart given"), library = nothing)
+    tap = LogTap()
+    with_log_tap(tap) do
+        try
+            run_steps(lights, report, ask; wires, levels, tol_v, restart, library)
+        finally
+            # Whatever happened, try to leave every light off.
+            try
+                MicroscopeControl.lights_off(lights)
+            catch e
+                say(report, "lights_off at the end: ERROR " * oneline(sprint(showerror, e)))
+            end
+        end
+    end
+    return passed(report)
+end
+
+function run_steps(lights, report, ask; wires, levels, tol_v, restart, library)
+    light, w, level = lights[1], wires[1], levels[1]
+    fact!(report, "light", "$(nameof(typeof(light))) \"$(light.unique_id)\" on $(light isa MicroscopeControl.VortranLaser ? light.ao_channel : light.channel)" *
+        (has_enable_line(light) ? ", enable line $(light.do_channel)" : ", one analog line"))
+    if library !== nothing
+        fact!(report, "NI-DAQmx", try
+            library()
+        catch e
+            "not reported (" * oneline(sprint(showerror, e)) * ")"
+        end)
+    end
+    fact!(report, "wires", "analog input $(w.ai === nothing ? "none (the person reads a voltmeter)" : w.ai), " *
+        "digital input $(w.di === nothing ? "none (the person looks at the light)" : w.di)")
+    unplugged = Ref(false)
+
+    step!(report, "initialize, then setpower while off") do st
+        MicroscopeControl.initialize(light)
+        light.properties.is_on && fail("after initialize the light's record says on")
+        MicroscopeControl.setpower(light, level)
+        light.properties.is_on && fail("setpower while off changed the record to on")
+        dark = is_dark(light, w, ask, tol_v)
+        dark === nothing && return NotRun("no answer about the light: standard input is closed and no wire is given")
+        dark || fail("setpower($(volts(level))) with the light off left it lit; there should be no light")
+        "after initialize and setpower($(volts(level))) with the light off there is no light, and the record says off"
+    end
+
+    lit = Ref(false)
+    step!(report, "setpower then light_on") do st
+        MicroscopeControl.setpower(light, level)
+        MicroscopeControl.light_on(light)
+        lit[] = true
+        light.properties.is_on || fail("after light_on the record says off")
+        v = line_level(light, w, ask)
+        v === nothing && return NotRun("no reading of the line: standard input is closed and no wire is given")
+        abs(v - level) <= tol_v || fail("the analog line reads $(volts(v)); expected $(volts(level)) within $(volts(tol_v))")
+        if has_enable_line(light)
+            on = w.di !== nothing ? read_wire(light, "DI", w.di) != 0 : ask_yes(ask, "Is the light on $(light.unique_id) lit?")
+            on === nothing && return NotRun("no answer about the light: standard input is closed and no wire is given")
+            on || fail("the enable line reads low (or the light is dark) after light_on")
+        end
+        "the record says on and the analog line carries $(volts(v)) for a level of $(volts(level))" *
+        (has_enable_line(light) ? "; the enable line is high" : "")
+    end
+
+    step!(report, "light_off with the DAQ unplugged") do st
+        lit[] || return NotRun("the light was not turned on")
+        go = ask("Unplug the USB cable of the NI device that carries $(has_enable_line(light) ? light.do_channel : light.channel) (the light stays on), then press Enter.")
+        go === nothing && return NotRun("no answer: standard input is closed")
+        unplugged[] = true
+        msg = try
+            MicroscopeControl.light_off(light)
+            nothing
+        catch e
+            sprint(showerror, e)
+        end
+        msg === nothing && fail("light_off returned although the DAQ is unplugged; it should throw")
+        light.properties.is_on || fail("light_off threw ($(first(oneline(msg), 80))) but the record now says off; with the DAQ unplugged it cannot claim off")
+        "light_off threw ($(first(oneline(msg), 100))) and the record still says on"
+    end
+    step!(report, "light_off after replug") do st
+        unplugged[] || return NotRun("the DAQ was not unplugged")
+        go = ask("Plug the USB cable back in, wait until the NI device is recognized, then press Enter.")
+        go === nothing && return NotRun("no answer: standard input is closed")
+        unplugged[] = false
+        MicroscopeControl.light_off(light)
+        light.properties.is_on && fail("after replug light_off returned but the record says on")
+        dark = is_dark(light, w, ask, tol_v)
+        dark === nothing && return NotRun("no answer about the light: standard input is closed and no wire is given")
+        dark || fail("after replug light_off returned and the record says off, but the light is not dark")
+        "light_off works again: the record says off and the light is dark"
+    end
+
+    step!(report, "restart goes dark at initialize") do st
+        MicroscopeControl.setpower(light, level)
+        MicroscopeControl.light_on(light)
+        light.properties.is_on || fail("light_on left the record off before the restart")
+        restart()
+        dark = is_dark(light, w, ask, tol_v)
+        dark === nothing && return NotRun("no answer about the light: standard input is closed and no wire is given")
+        dark || fail("the light was left lit, a new process built it and called initialize, and it is still lit")
+        "the light was left lit; a new process built it and called initialize; it is dark"
+    end
+
+    step!(report, "lights_off with one device unplugged") do st
+        length(lights) >= 2 || return NotRun("no second light given: light2=")
+        l2, w2, level2 = lights[2], wires[2], levels[2]
+        for (l, lv) in ((light, level), (l2, level2))
+            MicroscopeControl.setpower(l, lv)
+            MicroscopeControl.light_on(l)
+        end
+        go = ask("Unplug the USB cable of the NI device that carries the FIRST light ($(has_enable_line(light) ? light.do_channel : light.channel)); " *
+                 "the second light's device stays plugged in. Press Enter.")
+        go === nothing && return NotRun("no answer: standard input is closed")
+        unplugged[] = true
+        err = try
+            MicroscopeControl.lights_off(lights)
+            nothing
+        catch e
+            e
+        end
+        err === nothing && fail("lights_off returned although the first light's DAQ is unplugged; it should throw")
+        err isa MicroscopeControl.LightsOffError || fail("lights_off threw $(typeof(err)) instead of a LightsOffError: " * oneline(sprint(showerror, err)))
+        names = first.(err.failures)
+        names == [light.unique_id] || fail("lights_off reported failures for $(names); expected only the first light, \"$(light.unique_id)\"")
+        l2.properties.is_on && fail("the second light's record still says on after lights_off")
+        dark = is_dark(l2, w2, ask, tol_v)
+        dark === nothing && return NotRun("no answer about the second light: standard input is closed and no wire is given")
+        dark || fail("the second light is still lit after lights_off")
+        ask("Plug the USB cable back in, then press Enter.")
+        unplugged[] = false
+        "lights_off threw one LightsOffError naming only \"$(light.unique_id)\"; the second light's record says off and it is dark"
+    end
+    return nothing
+end
+
+function main(args)
+    opts = try
+        o = parse_args(args, SPEC)
+        number(o, "level")
+        haskey(o, "light2") && (haskey(o, "channel2") && haskey(o, "level2") || throw(ArgumentError("light2= needs channel2= and level2=")))
+        o
+    catch e
+        println("arguments: ERROR ", oneline(sprint(showerror, e)))
+        print(usage_text("daq_lights", SPEC; summary = "Checks one DAQ light and TURNS IT ON; see the top of the file for every step."))
+        return false
+    end
+    first_light() = build_light(opts["light"], opts["channel"], get(opts, "do", nothing); unique_id = "first light")
+    if get(opts, "phase", "") == "restart"
+        # The second process of the restart step: build the light again and initialize it, nothing else.
+        try
+            light = first_light()
+            MicroscopeControl.initialize(light)
+            println("restart process: initialize returned; the light's record says ", light.properties.is_on ? "on" : "off")
+            return !light.properties.is_on
+        catch e
+            println("restart process: ERROR ", oneline(sprint(showerror, e)))
+            return false
+        end
+    end
+    report = Report(stdout)
+    try
+        lights = Any[first_light()]
+        wires = Wires[Wires(get(opts, "ai", nothing), get(opts, "di", nothing))]
+        levels = Float64[number(opts, "level")]
+        if haskey(opts, "light2")
+            push!(lights, build_light(opts["light2"], opts["channel2"], get(opts, "do2", nothing); unique_id = "second light"))
+            push!(wires, Wires(get(opts, "ai2", nothing), get(opts, "di2", nothing)))
+            push!(levels, number(opts, "level2"))
+        end
+        again = filter(a -> !startswith(a, "phase="), args)
+        restart = function ()
+            cmd = `$(Base.julia_cmd()) --project=$(Base.active_project()) $(@__FILE__) $again phase=restart`
+            success(pipeline(cmd; stdout = stdout, stderr = stderr)) || error("the second Julia process failed or left the light's record on")
+            return nothing
+        end
+        check(lights, stdout, prompt; report, wires = Tuple(wires), levels, tol_v = number(opts, "tol_v"), restart,
+            library = () -> "$(MicroscopeControl.NIDAQmx.libnidaq), $(MicroscopeControl.NIDAQmx.library_version())")
+    catch e
+        push!(report.steps, Step("script", :failed, "ERROR " * oneline(sprint(showerror, e)), String[]))
+        say(report, "script  FAILED  ERROR " * oneline(sprint(showerror, e)))
+    end
+    closing_block(report; script = "daq_lights", package = MicroscopeControl)
+    return passed(report)
+end
+
+abspath(PROGRAM_FILE) == @__FILE__() && exit(main(ARGS) ? 0 : 1)
