@@ -569,12 +569,14 @@ const DCAM_STEPS = [
         ok, text = dcam_run(setup = _ -> (FK.before_dev_close[] = () -> error("injected close failure")); DCAM_QUICK...)
         @test !ok
         @test "shutdown of the camera" in failed_steps(text)
-        # A frame wait that holds the one thread for longer than the limit during the long exposure. With more than
-        # one thread a ticker would simply run elsewhere, so the fault only shows on a single-threaded process.
+        # A frame wait that holds the thread for longer than the limit during the long exposure, once the ticker has begun.
+        # With more than one thread a ticker would simply run elsewhere, so the fault only shows on a single-threaded
+        # process (on Julia 1.12 and later the main task has a thread of its own, and the loader's garbage collection
+        # is what waits for the blocked wait; on 1.11 the one thread is shared and the stall holds the ticker itself).
         if Threads.nthreads() == 1
-            stalled = Ref(false)
+            waits = Ref(0)
             ok, text = dcam_run(setup = cam -> (FK.after_wait[] = () ->
-                (cam.exposure_time == 0.3 && !stalled[] && (stalled[] = true; Libc.systemsleep(1.4)))); DCAM_QUICK...)
+                (cam.exposure_time == 0.3 && (waits[] += 1; waits[] == 3 && Libc.systemsleep(1.4)))); DCAM_QUICK...)
             @test !ok
             @test failed_steps(text) == ["long exposure, no stall"]
         else
