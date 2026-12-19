@@ -26,7 +26,8 @@ Each step prints one line:
 - `NOT RUN`, with the reason (an argument was not given, one thread, a scene with too little structure, no answer
   from the person). A step that did not run does not fail the script.
 
-Later steps run after a failed one where they can, and the device is shut down at the end whatever happened. The script
+The driver's own `println` lines ("Starting sequence", "red_laser is on") can appear between step lines; the driver's
+warnings and errors go to standard error. Later steps run after a failed one where they can, and the device is shut down at the end whatever happened. The script
 exits with status 1 if any step failed, and 0 otherwise.
 
 The top of each script says exactly what it commands: which stage moves how far, which light turns on at what level
