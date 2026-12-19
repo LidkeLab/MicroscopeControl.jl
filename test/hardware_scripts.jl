@@ -25,11 +25,13 @@ using GLMakie
 const MC = MicroscopeControl
 const HW = joinpath(@__DIR__, "hardware")
 
-# Load a script into a module of its own, without running it.
-function load_script(name)
+# Load a script into a module of its own, without running it. A script is loaded once: it holds no state between
+# runs, and loading it again for every run would compile its check again each time.
+const SCRIPTS = Dict{String,Module}()
+load_script(name) = get!(SCRIPTS, String(name)) do
     m = Module(Symbol("Script_", name))
     Base.include(m, joinpath(HW, string(name, ".jl")))
-    return m
+    m
 end
 
 # `m.name(args...; kw...)` for a function of a module loaded just now (a call from this file's world must go through
@@ -70,6 +72,10 @@ function expect(text, statuses::Pair{String,String}...)
         @test (label, get(d, label, nothing)) == (label, [status])
     end
 end
+
+# For a run that should pass: whether it did, and its step lines in the suite's output when it did not. Some steps
+# depend on timing (a reader on another thread, a tick every 100 ms), so a failure here must name its step.
+passing(ok, text) = (ok === true || println("a check that should have passed did not:\n", text); ok === true)
 
 # Every step line carries a status, and these steps FAILED.
 failed_steps(text) = sort([l for (l, s) in outcomes(text) if "FAILED" in s])
@@ -416,8 +422,11 @@ function dcam_run(; second = false, model = NamedTuple(), setup = nothing, opts.
     end
 end
 
-# The options that shorten a run whose point is one step.
-const DCAM_QUICK = (exposures = (0.01,), captures = 1, stall_seconds = 0.4)
+# The options that shorten a run whose point is one step. One thread: the reader-thread step and the long-exposure
+# step, which depend on timing between threads, report NOT RUN. The runs that are about those two steps add
+# `DCAM_THREADS`.
+const DCAM_QUICK = (exposures = (0.01,), captures = 1, nthreads = 1)
+const DCAM_THREADS = (nthreads = 2, stall_seconds = 0.4)
 
 const DCAM_STEPS = [
     "capture, 100 ms", "capture, 12.5 ms", "forced timeout (external trigger)", "trigger source back to internal",
@@ -433,51 +442,51 @@ const DCAM_STEPS = [
     FK = Main.FakeDCAM
     @testset "a passing run prints every step and returns true" begin
         ok, text = dcam_run(second = true)
-        @test ok
+        @test passing(ok, text)
         expect(text, (s => "PASSED" for s in DCAM_STEPS)...)
-        # the two-camera step comes after the long-exposure step (fix 3) and only the log step follows it
+        # the two-camera step comes after the long-exposure step and only the log step follows it
         @test findfirst("long exposure, no stall", text).start < findfirst("two cameras in one process", text).start <
               findfirst("no readout warning", text).start
     end
 
     @testset "steps that need what is not given report NOT RUN, and the check still passes" begin
         ok, text = dcam_run(long_exposure = nothing, nthreads = 1)
-        @test ok
+        @test passing(ok, text)
         d = outcomes(text)
         @test d["reader thread across switches"] == ["NOT RUN"]
         @test d["long exposure, no stall"] == ["NOT RUN"]
         @test d["two cameras in one process"] == ["NOT RUN"]
         @test occursin("run with julia -t 2", text)
         # Julia 1.11 has no gc_safe frame wait: the step says so on its own, whatever Julia runs this test
-        ok, text = dcam_run(; julia_version = v"1.11.5", DCAM_QUICK...)
-        @test ok
+        ok, text = dcam_run(; DCAM_QUICK..., DCAM_THREADS..., julia_version = v"1.11.5")
+        @test passing(ok, text)
         @test outcomes(text)["long exposure, no stall"] == ["NOT RUN"] && occursin("Julia 1.12 and later; this is Julia 1.11.5", text)
         # a flat scene cannot tell a sheared frame from a good one
         ok, text = dcam_run(model = (scene = DcamStandIn.flat_scene,); DCAM_QUICK...)
-        @test ok
+        @test passing(ok, text)
         @test outcomes(text)["padded rows: size and content"] == ["NOT RUN"]
         @test occursin("too little structure", text)
         # no width pads the rows
         ok, text = dcam_run(padwidths = (32, 64); DCAM_QUICK...)
-        @test ok
+        @test passing(ok, text)
         @test outcomes(text)["padded rows: size and content"] == ["NOT RUN"]
-        # without readout=, the readout step is NOT RUN and its reason carries the readout the error named (fix 6)
+        # without readout=, the readout step is NOT RUN and its reason carries the readout the error named
         ok, text = dcam_run(readout = nothing; DCAM_QUICK...)
-        @test ok
+        @test passing(ok, text)
         @test outcomes(text)["readout named in the error"] == ["NOT RUN"] && occursin("the error named 4 ms", text)
     end
 
-    @testset "a slow start of a sequence does not fail the frame-time step (fix 7)" begin
+    @testset "a slow start of a sequence does not fail the frame-time step" begin
         # 0.3 s of start-up over 20 frames adds 15 ms to each frame: more than twice (exposure + readout) at 10 ms
-        ok, text = dcam_run(model = (startup = 0.3,), exposures = (0.01,), captures = 1, stall_seconds = 0.4)
-        @test ok
+        ok, text = dcam_run(model = (startup = 0.3,); DCAM_QUICK...)
+        @test passing(ok, text)
         @test outcomes(text)["frame time, full sensor, 10 ms"] == ["PASSED"]
     end
 
-    @testset "8-bit pixels: the bytes per pixel come from the pixel type (fix 10)" begin
+    @testset "8-bit pixels: the bytes per pixel come from the pixel type" begin
         # at 8 bits a 32-pixel row is 32 bytes in 64: padded, which a fixed 2 bytes per pixel (64 bytes, not padded) would not see
         ok, text = dcam_run(model = (mono8 = true,); DCAM_QUICK...)
-        @test ok
+        @test passing(ok, text)
         @test outcomes(text)["padded rows: size and content"] == ["PASSED"] && occursin("region 32 x 64 (row bytes 64)", text)
     end
 
@@ -495,7 +504,7 @@ const DCAM_STEPS = [
         ok, text = dcam_run(model = (instant = true,); DCAM_QUICK...)
         @test !ok
         @test !isempty(failed_steps(text)) && all(startswith("frame time"), failed_steps(text))
-        # the camera hands back the full sensor whatever region was set: all three dimensions are tested (fix 5)
+        # the camera hands back the full sensor whatever region was set: all three dimensions are tested
         ok, text = dcam_run(model = (ignore_roi = true,); DCAM_QUICK...)
         @test !ok
         @test "frame time, region 64 x 12, 10 ms" in failed_steps(text) && occursin("expected (12, 64, 20)", text)
@@ -508,44 +517,44 @@ const DCAM_STEPS = [
         @test !ok
         @test "capture, 100 ms" in failed_steps(text)
         # a switch that throws: the camera cannot open a frame wait, so `capture` throws
-        ok, text = dcam_run(setup = _ -> (FK.codes["dcamwait_open"] = DC.DCAMERR_NOTREADY); DCAM_QUICK...)
+        ok, text = dcam_run(setup = _ -> (FK.codes["dcamwait_open"] = DC.DCAMERR_NOTREADY); DCAM_QUICK..., DCAM_THREADS...)
         @test !ok
         @test "reader thread across switches" in failed_steps(text)
         @test occursin("capture:", text)
-        # the readout the error names is not the one the person gave (fix 6; before, the driver was compared with itself)
+        # the readout the error names is not the one the person gave (before, the driver was compared with itself)
         ok, text = dcam_run(readout = 0.02; DCAM_QUICK...)
         @test !ok
         @test failed_steps(text) == ["readout named in the error"]
         @test occursin("the error names a readout of 4 ms; the number given is 20 ms", text)
-        # the device handle changes during the forced timeout (a reconnect): the handle was saved before it (fix 6)
+        # the device handle changes during the forced timeout (a reconnect): the handle was saved before it
         ok, text = dcam_run(setup = cam -> (old = FK.on_start[];
                 FK.on_start[] = mode -> (old(mode); get(FK.values, DcamStandIn.prop(DC.DCAM_IDPROP_TRIGGERSOURCE), 1.0) == 2.0 &&
                     (cam.camera_handle = Ptr{Cvoid}(UInt(0x999))))); DCAM_QUICK...)
         @test !ok
         @test "capture after the timeout" in failed_steps(text) && occursin("device handle changed", text)
-        # the camera keeps a shorter exposure than the requested 12.5 ms (fix 5)
+        # the camera keeps a shorter exposure than the requested 12.5 ms
         ok, text = dcam_run(setup = _ -> (old = FK.on_prop[];
                 FK.on_prop[] = op -> (old(op); op == "dcamprop_getvalue" &&
                     (FK.values[DcamStandIn.prop(DC.DCAM_IDPROP_EXPOSURETIME)] = max(FK.values[DcamStandIn.prop(DC.DCAM_IDPROP_EXPOSURETIME)], 0.05)))); DCAM_QUICK...)
         @test !ok
         @test "capture, 12.5 ms" in failed_steps(text)
         @test occursin("the camera accepted an exposure of 50 ms for the requested 12.5 ms", text)
-        # the live view stops after the first frame: a refused capture and a getdata do not show it running (fix 8)
+        # the live view stops after the first frame: a refused capture and a getdata do not show it running
         ok, text = dcam_run(setup = cam -> (n = Ref(0); FK.after_wait[] = () ->
                 (cam.capture_mode == DC.LIVE && cam.is_running && (n[] += 1; n[] == 1 && (FK.codes["dcamwait_event"] = DC.DCAMERR_NOTREADY)))); DCAM_QUICK...)
         @test !ok
         @test "during live: capture, getdata, still running" in failed_steps(text)
         @test occursin("the live view is not running", text)
-        # no frame after the reader's `live` switch (fix 9): frames stop arriving from the third live start on, until
+        # no frame after the reader's `live` switch: frames stop arriving from the third live start on, until
         # a single-frame capture starts (which the reader step's last switch does)
         ok, text = dcam_run(setup = cam -> (starts = Ref(0); old = FK.on_start[];
                 FK.on_start[] = mode -> (old(mode);
                     mode == Int32(DC.DCAMCAP_START_SEQUENCE) && (starts[] += 1) >= 3 && (FK.codes["dcamwait_event"] = DC.DCAMERR_NOTREADY);
-                    mode == Int32(DC.DCAMCAP_START_SNAP) && delete!(FK.codes, "dcamwait_event"))); DCAM_QUICK...)
+                    mode == Int32(DC.DCAMCAP_START_SNAP) && delete!(FK.codes, "dcamwait_event"))); DCAM_QUICK..., DCAM_THREADS...)
         @test !ok
         @test "reader thread across switches" in failed_steps(text)
         @test occursin("the reader returned no frame in the 0.2 s windows after: live", text)
-        # an interrupt while a width is tried is not a refused width (fix 10): it ends the run
+        # an interrupt while a width is tried is not a refused width: it ends the run
         io = IOBuffer()
         cam, timer, _ = DcamStandIn.camera()
         old = FK.on_prop[]
@@ -559,13 +568,13 @@ const DCAM_STEPS = [
             close(timer)
         end
         @test occursin(r"padded rows: size and content\s+FAILED\s+ERROR InterruptException", String(take!(io)))
-        # no frame comes in the long exposure: the step no longer passes on a camera that delivers nothing (fix 3)
+        # no frame comes in the long exposure: the step no longer passes on a camera that delivers nothing
         ok, text = dcam_run(second = true, setup = cam -> (old = FK.on_start[];
                 FK.on_start[] = mode -> (old(mode); cam.exposure_time == 0.3 && (FK.codes["dcamwait_event"] = DC.DCAMERR_NOTREADY))),
             exposures = (0.01,), captures = 1)
         @test !ok
         @test "long exposure, no stall" in failed_steps(text) && occursin("no frame came in", text)
-        # a camera whose shutdown throws is a failed step (fix 2)
+        # a camera whose shutdown throws is a failed step
         ok, text = dcam_run(setup = _ -> (FK.before_dev_close[] = () -> error("injected close failure")); DCAM_QUICK...)
         @test !ok
         @test "shutdown of the camera" in failed_steps(text)
@@ -576,7 +585,7 @@ const DCAM_STEPS = [
         if Threads.nthreads() == 1
             waits = Ref(0)
             ok, text = dcam_run(setup = cam -> (FK.after_wait[] = () ->
-                (cam.exposure_time == 0.3 && (waits[] += 1; waits[] == 3 && Libc.systemsleep(1.4)))); DCAM_QUICK...)
+                (cam.exposure_time == 0.3 && (waits[] += 1; waits[] == 3 && Libc.systemsleep(1.4)))); DCAM_QUICK..., DCAM_THREADS...)
             @test !ok
             @test failed_steps(text) == ["long exposure, no stall"]
         else
@@ -584,7 +593,7 @@ const DCAM_STEPS = [
         end
     end
 
-    @testset "arguments are read before a camera is opened (fixes 5 and 11)" begin
+    @testset "arguments are read before a camera is opened" begin
         m = load_script("dcam4")
         FK.reset!()
         out = mktemp() do path, io
@@ -693,7 +702,7 @@ const PI_STEPS = ["initialize", "position after initialize", "travel range", "mo
     F = Main.FakePIStage
     @testset "a passing run prints every step and returns true" begin
         ok, text = pi_run()
-        @test ok
+        @test passing(ok, text)
         expect(text, (s => "PASSED" for s in PI_STEPS)...)
         @test occursin("X moved 0.5 mm and back", text)
         @test occursin("was refused (GCS error code 7)", text)
@@ -702,12 +711,12 @@ const PI_STEPS = ["initialize", "position after initialize", "travel range", "mo
     end
     @testset "without move= the two move steps report NOT RUN and the check passes" begin
         ok, text = pi_run(move = nothing)
-        @test ok
+        @test passing(ok, text)
         d = outcomes(text)
         @test d["move X and back"] == ["NOT RUN"] && d["target beyond travel refused"] == ["NOT RUN"]
         @test isempty(F.moves)   # nothing moved but the reference move inside initialize (the fake does not record it)
     end
-    @testset "a move no larger than twice the tolerance is an argument error (fix 12)" begin
+    @testset "a move no larger than twice the tolerance is an argument error" begin
         m = load_script("pi_stage")
         for bad in (0.0, -0.5, 0.02, 0.015, NaN)
             @test_throws ArgumentError callm(m, :check, nothing, IOBuffer(), nothing; move = bad, tol = 0.01)
@@ -737,20 +746,20 @@ const PI_STEPS = ["initialize", "position after initialize", "travel range", "mo
         @test !ok
         @test failed_steps(text) == ["initialize"]
         @test outcomes(text)["position after initialize"] == ["NOT RUN"]
-        # a failed shutdown at the end is a failed step, not only a printed line (fix 2)
+        # a failed shutdown at the end is a failed step, not only a printed line
         ok, text = pi_run(setup = () -> F.throw!("PI_CloseConnection"))
         @test !ok
         @test "shutdown at the end" in failed_steps(text)
         # the range read fails in the step (the second PI_qTMN call; initialize made the first): the ranges
-        # `initialize` cached cannot pass (fix 14)
+        # `initialize` cached cannot pass
         ok, text = pi_run(setup = () -> push!(PiStandIn.qtmn_fail_calls, 2))
         @test !ok
         @test failed_steps(text) == ["travel range"] && occursin("the travel range read failed", text)
-        # a refused move that changes the recorded Y target: both targets are compared, not X alone (fix 14)
+        # a refused move that changes the recorded Y target: both targets are compared, not X alone
         ok, text = pi_run(setup = () -> (PiStandIn.corrupt_y_on_refusal[] = true))
         @test !ok
         @test failed_steps(text) == ["target beyond travel refused"] && occursin("changed the recorded targets", text)
-        # the stage never reports stopped after the first move: one stop, no move back, no move beyond, no second initialize (fix 15)
+        # the stage never reports stopped after the first move: one stop, no move back, no move beyond, no second initialize
         ok, text = pi_run(setup = () -> (PiStandIn.moving_forever[] = true), stop_timeout = 0.3)
         @test !ok
         d = outcomes(text)
@@ -833,29 +842,29 @@ const MCL_STEPS = ["initialize", "position as read", "range", "X step from the p
     FK = Main.FakeMCL
     @testset "a passing run prints every step and returns true" begin
         ok, text, facts = mcl_run()
-        @test ok
+        @test passing(ok, text)
         expect(text, (s => "PASSED" for s in MCL_STEPS)...)
         @test occursin("X 10 um, Y 20 um, Z 30 um", text)
         @test occursin("X moved 1 um for a step of 1 um", text)
         @test occursin("targets before the press (10, 20, 30)", text) && !occursin("below zero", text)
-        # the closing block's serial number comes from the fake library (fix 17)
+        # the closing block's serial number comes from the fake library
         @test ("serial number" => "5551234") in facts
     end
     @testset "a reading slightly below zero is printed as it is" begin
         ok, text, _ = mcl_run(setup = () -> (FK.positions[1] = -0.005), step = nothing)
-        @test ok
+        @test passing(ok, text)
         @test occursin("X -0.005 um", text)
         @test outcomes(text)["X step from the panel"] == ["NOT RUN"]
         # the panel would write that small negative back to the axis: the step says so beside the targets
         ok, text, _ = mcl_run(setup = () -> (FK.positions[2] = -0.005))
         @test occursin("targets before the press (10, -0.005, 30), one of them below zero", text)
     end
-    @testset "a negative serial number is an error code, not a serial (fix 17)" begin
+    @testset "a negative serial number is an error code, not a serial" begin
         ok, text, facts = mcl_run(setup = () -> (MclStandIn.serial[] = -3), step = nothing)
-        @test ok
+        @test passing(ok, text)
         @test ("serial number" => "not reported (Madlib returned -3)") in facts
     end
-    @testset "the step must be above twice the tolerance (fix 16)" begin
+    @testset "the step must be above twice the tolerance" begin
         m = load_script("mcl_stage")
         for bad in (0.4, 0.0, -1.0)
             @test_throws ArgumentError callm(m, :check, nothing, IOBuffer(), nothing; step = bad, tol = 0.2)
@@ -868,7 +877,7 @@ const MCL_STEPS = ["initialize", "position as read", "range", "X step from the p
         @test failed_steps(text) == ["X step from the panel"]
         @test occursin("Y moved -20 um", text)
         # the panel writes X, then Y, and Y is refused: X moved and Y stayed, which the positions alone cannot tell from
-        # a good step; the error the panel raised is what fails the step (fix 16)
+        # a good step; the error the panel raised is what fails the step
         ok, text, _ = mcl_run(before_press = _ -> (FK.write_codes[2] = Cint(-5)))
         @test !ok
         @test failed_steps(text) == ["X step from the panel"]
@@ -887,7 +896,7 @@ const MCL_STEPS = ["initialize", "position as read", "range", "X step from the p
         @test !ok
         @test "initialize" in failed_steps(text)
         @test outcomes(text)["shutdown"] == ["NOT RUN"]
-        # a release that fails: the shutdown step and the closing shutdown are failed steps (fix 2)
+        # a release that fails: the shutdown step and the closing shutdown are failed steps
         ok, text, _ = mcl_run(setup = () -> (MclStandIn.release_fails[] = true), step = nothing)
         @test !ok
         @test "shutdown" in failed_steps(text) && "shutdown at the end" in failed_steps(text)
@@ -975,7 +984,7 @@ tcube_steps(tag) = ["initialize [$tag]", "light_on at 0 V [$tag]", "P8 MOD IN ar
         @test_throws "all of wa=, tia=, closed_max_current= and max_power=" callm(m, :build_lasers, merge(base, Dict("wa" => "200")))
         @test_throws "give open_max_current=" callm(m, :build_lasers, base)
     end
-    @testset "the step may not exceed vmax (fix 18)" begin
+    @testset "the step may not exceed vmax" begin
         m = load_script("tcube_modin")
         for bad in (3.5, 0.0, -1.0)
             @test_throws ArgumentError callm(m, :check, Any[], IOBuffer(), nothing; vmax = 3.0, vstep = bad)
@@ -992,17 +1001,17 @@ tcube_steps(tag) = ["initialize [$tag]", "light_on at 0 V [$tag]", "P8 MOD IN ar
     end
     @testset "a passing run in both loops prints every step and returns true" begin
         ok, text = tcube_run()
-        @test ok
+        @test passing(ok, text)
         expect(text, (s => "PASSED" for tag in ("open loop", "closed loop") for s in tcube_steps(tag))...)
         @test occursin("slope", text) && occursin("mA/V", text) && occursin("mW/V", text)
         @test !FK.enabled() && FK.ext_words[] == 0 && isempty(FK.violations)
     end
-    @testset "a step with no sample outside the band after the limit is NOT RUN (fix 20)" begin
+    @testset "a step with no sample outside the band after the limit is NOT RUN" begin
         # MOD IN acts at once and the reading caches follow it at once, so no sample lies outside the band; the first one
         # comes later than a nanosecond
         instant(p) = (default_sink(p); FK.current_raw[] = FK.enabled() ? FK.held_total() : 0; FK.poll!(); nothing)
         ok, text = tcube_run((:open,); sink = instant, settle_limit = 1e-9, register_limit = 1e-9)
-        @test ok
+        @test passing(ok, text)
         d = outcomes(text)
         @test d["P5 readings settle [open loop]"] == ["NOT RUN"] && d["P9 setpoint shows the step [open loop]"] == ["NOT RUN"]
         @test occursin("the first sample came", text) && occursin("cannot be told", text)
@@ -1021,18 +1030,18 @@ tcube_steps(tag) = ["initialize [$tag]", "light_on at 0 V [$tag]", "P8 MOD IN ar
         ok, text = tcube_run((:open,); current_offset = 500)
         @test !ok
         @test "P7 dark at 0 V [open loop]" in failed_steps(text)
-        # the reading falls when the setpoint rises: P5 needs a rise, not a change (fix 20)
+        # the reading falls when the setpoint rises: P5 needs a rise, not a change
         ok, text = tcube_run((:open,); reading = held -> 3000 - held)
         @test !ok
         @test "P5 readings settle [open loop]" in failed_steps(text) && occursin("did not rise after a step", text)
-        # MOD IN acts half a second late: the readings and the register settle after the limits; the late writes are waited for (fix 30)
+        # MOD IN acts half a second late: the readings and the register settle after the limits; the late writes are waited for
         ok, text = tcube_run((:open,); sink = p -> (push!(LATE_WRITES, @async(begin
             sleep(0.5)
             default_sink(p)
         end)); nothing))
         @test !ok
         @test "P5 readings settle [open loop]" in failed_steps(text) && "P9 setpoint shows the step [open loop]" in failed_steps(text)
-        # the photodiode reads its over-range word from the step on: dark, the line and the trace all say so (fix 20)
+        # the photodiode reads its over-range word from the step on: dark, the line and the trace all say so
         ok, text = tcube_run((:closed,); sink = p -> (p >= 1.4 && (FK.photocurrent_raw[] = -32768); default_sink(p)))
         @test !ok
         failed = failed_steps(text)
@@ -1051,7 +1060,7 @@ tcube_steps(tag) = ["initialize [$tag]", "light_on at 0 V [$tag]", "P8 MOD IN ar
         @test failed_steps(text) == ["initialize [open loop]"]
         @test length(outcomes(text)) == 1   # nothing else runs on a controller that did not open
     end
-    @testset "the cleanup runs whatever happened, step by step (fix 19)" begin
+    @testset "the cleanup runs whatever happened, step by step" begin
         # An interrupt in the sweep, and a modulator that then fails every 0 V write: the 0 V write is a failed step,
         # light_off is still attempted and the controller is still closed.
         mode = Ref(:ok)
@@ -1075,7 +1084,7 @@ tcube_steps(tag) = ["initialize [$tag]", "light_on at 0 V [$tag]", "P8 MOD IN ar
         @test "0 V at the end [open loop]" in failed_steps(text)
         @test "LD_DisableOutput" in FK.calls[something(findlast(==("LD_SetLaserSetPoint"), FK.calls), 1):end]   # light_off ran after the failure
         @test !FK.opened[] && !lasers[1].connected   # and shutdown closed the controller
-        # a controller whose close fails: its cleanup is a failed step and the second loop does not start (fix 19)
+        # a controller whose close fails: its cleanup is a failed step and the second loop does not start
         lasers, timer = TcubeStandIn.controller((:open, :closed); sink = default_sink)
         FK.throw!("LD_Close", "close failed")
         io = IOBuffer()
@@ -1213,26 +1222,26 @@ const DAQ_STEPS = ["initialize, then setpower while off", "setpower then light_o
     DS = DaqStandIn
     @testset "a one-line light, the analog input wired, no second light" begin
         ok, text, daq, facts = daq_run("crysta"; wires = (("DevA/ai0", nothing), (nothing, nothing)))
-        @test ok
+        @test passing(ok, text)
         expect(text, (s => (s == "lights_off with one device unplugged" ? "NOT RUN" : "PASSED") for s in DAQ_STEPS)...)
         @test isempty(daq.unplugged)
         @test all(==(0.0), values(daq.lines))
-        # the closing block names the NI device's product type (fix 28)
+        # the closing block names the NI device's product type
         @test ("NI device DevA" => "USB-TEST (DevA)") in facts
     end
     @testset "an enable-line light, both inputs wired, a second light on another device" begin
         ok, text, daq, facts = daq_run("vortran"; do1 = "DevA/port0/line1", second = (kind = "crysta",),
             wires = (("DevA/ai0", "DevA/port0/line2"), ("DevB/ai0", nothing)))
-        @test ok
+        @test passing(ok, text)
         expect(text, (s => "PASSED" for s in DAQ_STEPS)...)
         @test occursin("naming only \"first light\"", text)
-        # every analog line ends at 0 V: the Vortran's `light_off` writes only its enable line, its `shutdown` both (fix 21)
+        # every analog line ends at 0 V: the Vortran's `light_off` writes only its enable line, its `shutdown` both
         @test all(==(0.0), values(daq.lines))
         @test ("NI device DevA" => "USB-TEST (DevA)") in facts && ("NI device DevB" => "USB-TEST (DevB)") in facts
     end
-    @testset "this process's light is initialized again after the restart, the second one before it is used (fix 22)" begin
+    @testset "this process's light is initialized again after the restart, the second one before it is used" begin
         ok, text, daq, _ = daq_run("crysta"; second = (kind = "crysta",))
-        @test ok
+        @test passing(ok, text)
         # without the second initialize the light fell back to the driver's default level of 1 V after the restart
         @test !any(==(("DevA/ao0", 1.0)), daq.writes)
         # the second light's first write is its initialize, 0 V, before its level
@@ -1242,29 +1251,29 @@ const DAQ_STEPS = ["initialize, then setpower while off", "setpower then light_o
     @testset "no wires: the person answers" begin
         for (kind, doline) in (("daqtr", nothing), ("daqtr", "DevA/port0/line1"))
             ok, text, daq, _ = daq_run(kind; do1 = doline)
-            @test ok
+            @test passing(ok, text)
             @test count(l -> occursin("PASSED", l), split(text, '\n')) == 5
         end
     end
-    @testset "a bare Enter at a yes or no question is asked again (fix 24)" begin
+    @testset "a bare Enter at a yes or no question is asked again" begin
         ok, text, _, _ = daq_run("daqtr"; person_opts = (enter_first = true,))
-        @test ok
+        @test passing(ok, text)
         @test count(l -> occursin("PASSED", l), split(text, '\n')) == 5
         @test !occursin("standard input is closed", text)
         # nothing but Enter: the step is NOT RUN with the true reason, not "standard input is closed"
         ok, text, _, _ = daq_run("daqtr"; person_opts = (junk = true,))
-        @test ok
+        @test passing(ok, text)
         @test outcomes(text)["initialize, then setpower while off"] == ["NOT RUN"]
         @test occursin("no yes or no answer", text) && occursin("after 3 tries", text) && !occursin("standard input is closed", text)
     end
     @testset "a device that cannot be unplugged: the person types skip" begin
         ok, text, daq, _ = daq_run("crysta"; second = (kind = "crysta",), skip_unplug = true)
-        @test ok
+        @test passing(ok, text)
         expect(text, (s => (occursin("unplugged", s) ? "NOT RUN" : "PASSED") for s in DAQ_STEPS)...)
         @test occursin("the unplug was skipped", text)
         @test all(<=(0.0), values(daq.lines))   # both one-line lights end dark
     end
-    @testset "arguments: levels, the digital input, and the second process's time (fixes 25, 26, 27)" begin
+    @testset "arguments: levels, the digital input, and the second process's time" begin
         m = load_script("daq_lights")
         main_out(args) = mktemp() do path, io
             ok = redirect_stdout(io) do
@@ -1307,19 +1316,19 @@ const DAQ_STEPS = ["initialize, then setpower while off", "setpower then light_o
         ok, text, _, _ = daq_run("crysta"; wires = (("DevA/ai0", nothing), (nothing, nothing)), stuck = Dict("DevA/ao0" => 1.0))
         @test !ok
         @test "setpower then light_on" in failed_steps(text)
-        # the light is not lit when the restart step starts: it would certify a transition that never happened (fix 25)
+        # the light is not lit when the restart step starts: it would certify a transition that never happened
         ok, text, _, _ = daq_run("crysta"; wires = (("DevA/ai0", nothing), (nothing, nothing)), stuck = Dict("DevA/ao0" => 0.0))
         @test "restart goes dark at initialize" in failed_steps(text) && occursin("is not lit before the restart", text)
         ok, text, _, _ = daq_run("daqtr"; person_opts = (unlit = true,))
         @test "restart goes dark at initialize" in failed_steps(text) && occursin("is not lit before the restart", text)
-        # the second light is not lit before the unplug: nobody is asked to unplug anything (fix 25)
+        # the second light is not lit before the unplug: nobody is asked to unplug anything
         ok, text, daq, _ = daq_run("crysta"; second = (kind = "crysta",), wires = (("DevA/ai0", nothing), ("DevB/ai0", nothing)),
             stuck = Dict("DevB/ao0" => 0.0))
         @test !ok
         @test failed_steps(text) == ["lights_off with one device unplugged"] && occursin("is not lit before the unplug", text)
         @test isempty(daq.unplugged)
         # both lights on the unplugged device: lights_off cannot darken the second; the cable is still out when the step
-        # ends, so the closing actions ask for it to be plugged back in before they shut the lights down (fix 23)
+        # ends, so the closing actions ask for it to be plugged back in before they shut the lights down
         ok, text, daq, _ = daq_run("crysta"; second = (kind = "crysta",), same_device = true)
         @test !ok
         @test failed_steps(text) == ["lights_off with one device unplugged"]
@@ -1330,7 +1339,7 @@ const DAQ_STEPS = ["initialize, then setpower while off", "setpower then light_o
         @test failed_steps(text) == ["lights_off with one device unplugged", "shutdown of second light"]   # its device is still out at the end
         @test count(==(("DevA/ao0", 2.0)), daq.writes) == 2   # the first light's two earlier lightings, none in this step
         # the person cannot plug the cable back in: the first light's shutdown fails and is a failed step; the second
-        # light is shut down all the same (fixes 2, 21)
+        # light is shut down all the same
         ok, text, daq, _ = daq_run("crysta"; second = (kind = "crysta",), person_opts = (plug_works = false,))
         @test !ok
         @test "shutdown of first light" in failed_steps(text) && !("shutdown of second light" in failed_steps(text))

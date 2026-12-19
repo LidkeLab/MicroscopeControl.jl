@@ -22,13 +22,14 @@
 #                              `edge` (default 1 micrometer, chosen here) of the axis's range.
 #   range                      the calibrated range of each axis is read; each maximum is above zero.
 #   X step from the panel      with `step=`: the person presses the panel's X step once. The positions are read before
-#                              and after; X must have moved by `step` and Y and Z must be unchanged, each within `tol`
-#                              (and the step fails when the panel's button raised an error or logged one: a refused
-#                              write surfaces under GLMakie as an exception out of the window's event handling, which
-#                              GLMakie logs as "error in renderloop", and the panel logs its own refusals as errors)
-#                              (default 0.2 micrometer, chosen here: a Y or Z driven to a stale target moves by tens
-#                              of micrometers) after `settle` seconds (default 0.5, chosen here as time for a piezo
-#                              stage to come to rest after a step).
+#                              the press and `settle` seconds after the person's Enter (default 0.5, chosen here as
+#                              time for a piezo stage to come to rest after a step); X must have moved by `step` and
+#                              Y and Z must be unchanged, each within `tol` (default 0.2 micrometer, chosen here: a Y
+#                              or Z driven to a stale target moves by tens of micrometers). The step also fails when
+#                              the panel's button raised an error or logged one: a refused write surfaces under
+#                              GLMakie as an exception out of the window's event handling, which GLMakie logs as
+#                              "error in renderloop", and the panel logs its own refusals as errors. That path is
+#                              read from GLMakie's code and has not been seen in a window.
 #   shutdown                   afterwards the stage reads disconnected and its handle is 0.
 #   second initialize          `initialize` on the same object takes a handle again and reads a position.
 #
