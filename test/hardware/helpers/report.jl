@@ -9,7 +9,7 @@ using Dates
 # The logging interface from Base: the Logging standard library is not in this package's environment.
 const CL = Base.CoreLogging
 
-export Arg, parse_args, usage_text, number, numbers, Step, Report, NotRun, StepFailure, NoAnswer, fail, step!, cleanup!,
+export Arg, parse_args, usage_text, number, numbers, Step, Report, NotRun, StepFailure, NoAnswer, fail, step!, cleanup!, closing!,
     passed, fact!, prompt, ask_yes, ask_number, LogTap, with_log_tap, closing_block, say, round_sig, oneline,
     program_status, run_program
 
@@ -181,10 +181,10 @@ end
 """
     cleanup!(f, report, label) -> Bool
 
-Run `f()`, a closing action (a shutdown, a light off, a stage stop). Nothing is printed when it works. When it throws,
-a failed step named `label` is printed and recorded, so the script exits with status 1 and the closing block shows it.
-Each action of a cleanup goes through its own call, so one failure does not skip the next. An interrupt is a failure
-like any other here, not rethrown: a second Ctrl-C ends the action it lands in, and the switch-offs after it still run.
+Run `f()`, a closing action (a shutdown, a light off, a stage stop), inside [`closing!`](@ref). Nothing is printed when
+it works. When it throws, a failed step named `label` is printed and recorded, so the script exits with status 1 and the
+closing block shows it. Each action of a cleanup goes through its own call, so one failure does not skip the next; an
+interrupt is recorded and thrown on, for `closing!` to start over.
 """
 function cleanup!(f, report::Report, label::AbstractString)
     try
@@ -194,8 +194,33 @@ function cleanup!(f, report::Report, label::AbstractString)
         st = Step(String(label), :failed, "ERROR " * oneline(sprint(showerror, e)), String[])
         push!(report.steps, st)
         print_step(report.io, st)
+        # A driver that tries two lines and reports both failures in one error leaves an interrupt only in its text.
+        occursin("InterruptException", st.text) && throw(InterruptException())
         return false
     end
+end
+
+"""
+    closing!(f, report; tries = 5)
+
+Run `f()`, all the closing actions of a script. A Ctrl-C that lands in them may have stopped a switch-off before its
+write, so they run again from the first, up to `tries` times in all, and the interrupt is thrown on afterward. Every
+action must therefore be safe to repeat.
+"""
+function closing!(f, report::Report; tries::Int = 5)
+    interrupted = nothing
+    for _ in 1:tries
+        try
+            interrupted === nothing || say(report, "Ctrl-C in the closing actions: they run again from the first")
+            f()
+            interrupted === nothing && return nothing
+            break
+        catch e
+            e isa InterruptException || rethrow()
+            interrupted = e
+        end
+    end
+    throw(interrupted)
 end
 
 "Print one line outside any step."

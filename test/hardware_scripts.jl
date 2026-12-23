@@ -80,6 +80,43 @@ passing(ok, text) = (ok === true || println("a check that should have passed did
 # Every step line carries a status, and these steps FAILED.
 failed_steps(text) = sort([l for (l, s) in outcomes(text) if "FAILED" in s])
 
+"""
+One Ctrl-C at a chosen device call of a run. A stand-in passes each device call through `device_call`; while `counting`,
+the call numbered `at` throws an `InterruptException`, before it takes effect or (`after`) once it has.
+"""
+module CtrlC
+const counting = Ref(false)
+const calls = Ref(0)
+const at = Ref(0)
+const after = Ref(false)
+arm!(k, late; now) = (calls[] = 0; at[] = k; after[] = late; counting[] = now; nothing)
+function device_call(f)
+    counting[] || return f()
+    here = (calls[] += 1) == at[]
+    here && !after[] && throw(InterruptException())
+    result = f()
+    here && throw(InterruptException())
+    return result
+end
+end
+
+# Run `run(now)` once to count its device calls, then with a Ctrl-C at each of them, before and after it takes effect.
+# `now` is whether the calls count from the start; if not, `run` starts the count itself. Returns the number of
+# interrupted runs and those for which `ended_off()` was false.
+function interrupt_every_call(run, ended_off; now)
+    CtrlC.arm!(0, false; now)
+    run()
+    total = CtrlC.calls[]
+    bad = Tuple{Int,Bool}[]
+    for k in 1:total, late in (false, true)
+        CtrlC.arm!(k, late; now)
+        run()
+        ended_off() || push!(bad, (k, late))
+    end
+    CtrlC.counting[] = false
+    return 2total, bad
+end
+
 # ==================================================================================================================
 # The shared helper, and the scripts' own argument checks
 # ==================================================================================================================
@@ -198,9 +235,26 @@ failed_steps(text) = sort([l for (l, s) in outcomes(text) if "FAILED" in s])
         @test !r(:cleanup!, () -> error("close failed\nbadly"), report, "shutdown at the end")
         @test !r(:passed, report)
         @test occursin(r"^shutdown at the end\s+FAILED\s+ERROR close failed \| badly$", String(take!(io)))
-        # an interrupt too: rethrown, it would skip the closing actions after it
-        @test !r(:cleanup!, () -> throw(InterruptException()), report, "interrupted")
+        @test_throws InterruptException r(:cleanup!, () -> throw(InterruptException()), report, "interrupted")
         @test report.steps[end].label == "interrupted" && report.steps[end].status === :failed
+        # an interrupt that a driver reports inside another error counts as one
+        @test_throws InterruptException r(:cleanup!, () -> error("shutdown failed: DO: InterruptException:"), report, "wrapped")
+    end
+
+    @testset "closing!: an interrupt runs the closing actions again, then goes on" begin
+        report = r(:Report, IOBuffer())
+        runs = Ref(0)
+        r(:closing!, () -> (runs[] += 1), report)
+        @test runs[] == 1
+        runs[] = 0
+        @test_throws InterruptException r(:closing!, () -> (runs[] += 1) < 3 && throw(InterruptException()), report)
+        @test runs[] == 3
+        runs[] = 0
+        @test_throws InterruptException r(:closing!, () -> (runs[] += 1; throw(InterruptException())), report)
+        @test runs[] == 5
+        runs[] = 0
+        @test_throws "not an interrupt" r(:closing!, () -> (runs[] += 1; error("not an interrupt")), report)
+        @test runs[] == 1
     end
 
     @testset "the program entry: a Ctrl-C ends the step, runs the cleanup and exits with status 1" begin
@@ -634,9 +688,17 @@ const halts = Ref(0)
 "The range read, numbered from 1 in a run, in which `PI_qTMX` fails (0: none); a Ctrl-C in the wait for a move."
 const qtmx_fails_on = Ref(0)
 const interrupt_move = Ref(false)
+"Whether the device calls after that Ctrl-C are counted, for a second one."
+const count_closing = Ref(false)
 const travel = (0.0, 25.0)
 end
 
+# Every call to the fake library can be the one a Ctrl-C lands in.
+@eval Main.FakePIStage function record!(op)
+    $(CtrlC).device_call(() -> push!(calls, op))
+    op in throwing && error("FakePIStage: $op threw")
+    return nothing
+end
 # The fake library records `PI_MOV` and moves nothing. This one moves the fake's stage to the target, and refuses a
 # target beyond the travel with GCS error 7, as the controller does, unless a test has made it faulty.
 @eval MicroscopeControl.HardwareImplementations.PI begin
@@ -663,7 +725,11 @@ end
     function PI_IsMoving(ID, axes, values)
         S = $(PiStandIn)
         st = S.F.status!("PI_IsMoving")
-        S.interrupt_move[] && !isempty(S.F.moves) && throw(InterruptException())   # Ctrl-C in the wait for a move
+        if S.interrupt_move[] && !isempty(S.F.moves)   # Ctrl-C in the wait for a move; the calls after it are the closing ones
+            S.interrupt_move[] = false
+            S.count_closing[] && ($(CtrlC).counting[] = true)
+            throw(InterruptException())
+        end
         S.F.moving_count[] += 1
         st == 1 && (values[1] = values[2] = S.F.moving_count[] <= S.F.moving_polls[] ? 1 : 0)
         return st
@@ -801,6 +867,14 @@ const PI_STEPS = ["initialize", "position after initialize", "travel range", "mo
         @test F.moves == [("1 2", [5.5, 20.0])]
         @test findlast(==("PI_HLT"), F.calls) < findlast(==("PI_CloseConnection"), F.calls)
         @test !PiStandIn.stage[].connectionstatus
+    end
+    @testset "a second Ctrl-C at any call of the closing actions: the stop is sent and the connection closed" begin
+        PiStandIn.count_closing[] = true
+        n, bad = interrupt_every_call(() -> PiStandIn.halts[] >= 1 && isempty(F.open_ids); now = false) do
+            @test_throws InterruptException pi_run(setup = () -> (PiStandIn.interrupt_move[] = true))
+        end
+        PiStandIn.count_closing[] = false
+        @test n >= 6 && isempty(bad)
     end
 end
 
@@ -1119,6 +1193,28 @@ tcube_steps(tag) = ["initialize [$tag]", "light_on at 0 V [$tag]", "P8 MOD IN ar
             @test "LD_DisableOutput" in FK.calls[something(findlast(==("LD_SetLaserSetPoint"), FK.calls), 1):end]   # light_off ran after the failure
             @test !FK.opened[] && !lasers[1].connected   # and shutdown closed the controller
         end
+        # a second Ctrl-C at each Kinesis call of the closing actions
+        for op in ("LD_DisableOutput", "LD_StopPolling", "LD_Close")
+            fired = Ref(false)
+            sink = function (p)
+                if !fired[] && p >= 1.4
+                    fired[] = true
+                    FK.hook!(op, get(FK.op_counts, op, 0) + 1, () -> throw(InterruptException()))
+                    throw(InterruptException())
+                end
+                default_sink(p)
+            end
+            lasers, timer = TcubeStandIn.controller((:open,); sink)
+            io = IOBuffer()
+            try
+                redirect_stderr(devnull) do
+                    @test_throws InterruptException callm(m, :check, lasers, io, nothing; vmax = 3.0, points = 5, dwell = 0.05)
+                end
+            finally
+                close(timer)
+            end
+            @test (op, FK.enabled(), FK.opened[], lasers[1].connected) == (op, false, false, false)
+        end
         # a controller whose close fails: its cleanup is a failed step and the second loop does not start
         lasers, timer = TcubeStandIn.controller((:open, :closed); sink = default_sink)
         FK.throw!("LD_Close", "close failed")
@@ -1144,6 +1240,8 @@ end
 
 module DaqStandIn
 using MicroscopeControl
+using ..CtrlC
+using ..CtrlC: device_call
 const MC = MicroscopeControl
 
 struct Task
@@ -1173,14 +1271,16 @@ function gate(d::ScriptDAQ, channel)
     device(channel) in d.unplugged && error("DAQmx error -200220: the device $(device(channel)) is not present")
     return nothing
 end
-MC.createtask(d::ScriptDAQ, kind::String, channel::String; min_val = nothing, max_val = nothing) = (gate(d, channel); Task(kind, channel))
-MC.setvoltage(d::ScriptDAQ, t::Task, v::Float64) = (gate(d, t.channel); push!(d.writes, (t.channel, v)); d.lines[t.channel] = v; 1)
+MC.createtask(d::ScriptDAQ, kind::String, channel::String; min_val = nothing, max_val = nothing) =
+    device_call(() -> (gate(d, channel); Task(kind, channel)))
+MC.setvoltage(d::ScriptDAQ, t::Task, v::Float64) =
+    device_call(() -> (gate(d, t.channel); push!(d.writes, (t.channel, v)); d.lines[t.channel] = v; 1))
 function MC.readvoltage(d::ScriptDAQ, t::Task)
     gate(d, t.channel)
     source = d.wires[t.channel]
     return get(d.stuck, source, get(d.lines, source, 0.0))
 end
-MC.deletetask(d::ScriptDAQ, t::Task) = nothing
+MC.deletetask(d::ScriptDAQ, t::Task) = device_call(() -> nothing)
 MC.export_state(d::ScriptDAQ) = (Dict{String,Any}("unique_id" => "ScriptDAQ"), nothing, Dict{String,Any}())
 
 ao_of(light) = hasproperty(light, :ao_channel) ? light.ao_channel : light.channel
@@ -1193,12 +1293,18 @@ The person: answers what the model says, and unplugs and plugs the device the te
 unplug prompt; `enter_first` answers each yes or no question with a bare Enter the first time it is asked; `junk`
 answers every yes or no question with a bare Enter; `unlit` says no to "is the light lit?"; `plug_works = false` leaves
 the cable out when asked to plug it back in; `interrupt_plug` presses Ctrl-C at every request to plug the cable back in,
-after doing so; `interrupt_off` presses it in the `light_off` that follows an unplug.
+after doing so; `interrupt_off` presses it in the `light_off` that follows an unplug;
+`interrupt_lit` presses it at the last question asked with every light on, and counts the device calls after it.
 """
 function person(d::ScriptDAQ, lights; device = "DevA", unplug_works = true, skip_unplug = false, enter_first = false,
-        junk = false, unlit = false, plug_works = true, interrupt_plug = false, interrupt_off = false)
+        junk = false, unlit = false, plug_works = true, interrupt_plug = false, interrupt_off = false,
+        interrupt_lit = false)
     asked = Set{String}()
     return function (question)
+        if interrupt_lit && occursin(length(lights) == 1 ? "(the light stays on)" : "carries the FIRST light", question)
+            CtrlC.counting[] = true
+            throw(InterruptException())
+        end
         if startswith(question, "Unplug")
             skip_unplug && return "skip"
             unplug_works && push!(d.unplugged, device)
@@ -1403,6 +1509,19 @@ const DAQ_STEPS = ["initialize, then setpower while off", "setpower then light_o
         @test ok === :interrupted
         @test failed_steps(text) == ["light_off with the DAQ unplugged"]
         @test daq.lines["DevA/ao0"] == 0.0
+    end
+    @testset "Ctrl-C at every device call: the lights end dark" begin
+        for opts in ((kind = "crysta",), (kind = "vortran", do1 = "DevA/port0/line1"), (kind = "crysta", second = (kind = "crysta",)))
+            daq = Ref{Any}(nothing)
+            dark() = all(==(0.0), values(daq[].lines))
+            run_it(; more...) = (daq[] = daq_run(opts.kind; Base.structdiff(opts, (kind = 0,))..., more...)[3])
+            # the only Ctrl-C, anywhere in the run
+            n, bad = interrupt_every_call(run_it, dark; now = true)
+            @test (opts.kind, n > 40, bad) == (opts.kind, true, [])
+            # a second one in the closing actions, after one at a question asked with every light on
+            n, bad = interrupt_every_call(() -> run_it(person_opts = (interrupt_lit = true,)), dark; now = false)
+            @test (opts.kind, n >= 6, bad) == (opts.kind, true, [])
+        end
     end
 end
 

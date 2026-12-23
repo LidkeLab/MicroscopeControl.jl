@@ -67,8 +67,10 @@ function check(stage, io::IO, ask; report::Report = Report(io), step = nothing, 
         try
             run_steps(stage, report, ask, tap; step, tol, edge, settle, panel)
         finally
-            cleanup!(report, "shutdown at the end") do
-                stage.connectionstatus && MicroscopeControl.shutdown(stage)
+            closing!(report) do
+                cleanup!(report, "shutdown at the end") do
+                    stage.connectionstatus && MicroscopeControl.shutdown(stage)
+                end
             end
         end
     end

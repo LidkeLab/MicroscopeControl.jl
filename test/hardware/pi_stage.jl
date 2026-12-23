@@ -59,14 +59,18 @@ const SPEC = [
 mm(x) = string(round_sig(x, 5), " mm")
 
 # Wait for both axes to report stopped (a query only), then read the position into `real_x`, `real_y`.
-# When the wait fails or a Ctrl-C ends it, the stage is stopped once and `halted` says why, so nothing moves it again.
-function settle_checked!(stage, stop_timeout, halted)
+# When the wait fails, the stage is stopped once and `halted` says why, so nothing moves it again. A Ctrl-C leaves
+# `moving` set, and the closing actions send the stop.
+function settle_checked!(stage, stop_timeout, halted, moving)
     try
         PI._waitforstop(stage; timeout = stop_timeout)
+        moving[] = false
     catch e
+        e isa InterruptException && rethrow()
         halted[] = oneline(sprint(showerror, e))
         try
             PI.stopmotion(stage)
+            moving[] = false
         catch stop_error
             stop_error isa InterruptException && rethrow()
             halted[] *= "; the stop failed too: " * oneline(sprint(showerror, stop_error))
@@ -86,22 +90,30 @@ end
 
 function check(stage, io::IO, ask; report::Report = Report(io), move = nothing, tol::Real = 0.01, stop_timeout::Real = 30.0)
     check_move(move, tol)
+    moving = Ref(false)   # a move was commanded and the stage has not yet reported stopped
     tap = LogTap()
     with_log_tap(tap) do
         try
-            run_steps(stage, report; move, tol, stop_timeout)
+            run_steps(stage, report; move, tol, stop_timeout, moving)
         finally
-            cleanup!(report, "shutdown at the end") do
-                stage.connectionstatus && MicroscopeControl.shutdown(stage)
+            closing!(report) do
+                moving[] && stage.connectionstatus && cleanup!(report, "stop at the end") do
+                    PI.stopmotion(stage)
+                    moving[] = false
+                end
+                cleanup!(report, "shutdown at the end") do
+                    stage.connectionstatus && MicroscopeControl.shutdown(stage)
+                end
             end
         end
     end
     return passed(report)
 end
 
-function run_steps(stage, report; move, tol, stop_timeout)
+function run_steps(stage, report; move, tol, stop_timeout, moving)
     halted = Ref{Union{Nothing,String}}(nothing)
-    settle!(stage, stop_timeout) = settle_checked!(stage, stop_timeout, halted)
+    settle!(stage, stop_timeout) = settle_checked!(stage, stop_timeout, halted, moving)
+    move!(x, y) = (moving[] = true; MicroscopeControl.move(stage, x, y))
     stopped() = halted[] === nothing ? nothing :
         NotRun("the stage did not report stopped earlier ($(halted[])) and was sent a stop; no further move is commanded")
     fact!(report, "controller", "PI C-867, the one the GCS2 library enumerates (the driver reads no model or serial)")
@@ -154,9 +166,9 @@ function run_steps(stage, report; move, tol, stop_timeout)
         lo, hi = stage.range_x
         target = x0 + move <= hi ? x0 + move : x0 - move >= lo ? x0 - move : nothing
         target === nothing && fail("a move of $(mm(move)) from $(mm(x0)) does not fit in the X travel $(mm(lo)) to $(mm(hi))")
-        MicroscopeControl.move(stage, target, y0)
+        move!(target, y0)
         x1, y1 = settle!(stage, stop_timeout)
-        MicroscopeControl.move(stage, x0, y0)
+        move!(x0, y0)
         x2, y2 = settle!(stage, stop_timeout)
         st.details = ["start ($(mm(x0)), $(mm(y0))); at the target ($(mm(x1)), $(mm(y1))) for ($(mm(target)), $(mm(y0))); back ($(mm(x2)), $(mm(y2)))"]
         max(abs(x1 - target), abs(y1 - y0)) <= tol ||
@@ -175,7 +187,7 @@ function run_steps(stage, report; move, tol, stop_timeout)
         beyond = stage.range_x[2] + move
         recorded = (stage.targ_x, stage.targ_y)
         msg = try
-            MicroscopeControl.move(stage, beyond, y0)
+            move!(beyond, y0)
             nothing
         catch e
             e isa InterruptException && rethrow()
@@ -191,7 +203,7 @@ function run_steps(stage, report; move, tol, stop_timeout)
             # The controller took it: bring the stage back before reporting.
             try
                 settle!(stage, stop_timeout)
-                MicroscopeControl.move(stage, x0, y0)
+                move!(x0, y0)
                 settle!(stage, stop_timeout)
             catch e
                 e isa InterruptException && rethrow()

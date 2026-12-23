@@ -4,7 +4,8 @@
 # were wrong, 0 otherwise. The last block is written for pasting into the instrument archive's BINDING.md for the
 # light (test/hardware/README.md). One run checks one light; give a second light to check `lights_off` as well.
 # Ctrl-C ends the running step, shuts every light down (asking first to plug a cable back in if one is out) and exits
-# with status 1; a second Ctrl-C at that question goes on to the shutdown. Tested on Linux only, not on Windows.
+# with status 1; a second Ctrl-C at that question goes on to the shutdown, and one during
+# the shutdown runs it again. Tested on Linux only, not on Windows.
 #
 #   julia --project=<a MicroscopeControl checkout> test/hardware/daq_lights.jl light=crysta channel=Dev1/ao0 \
 #       level=2.0 [ai=Dev1/ai0] [di=Dev1/port0/line3] \
@@ -180,15 +181,17 @@ function check(lights, io::IO, ask; report::Report = Report(io), wires = (Wires(
         finally
             # Whatever happened: ask for a cable that is still out, then shut each light down in its own try
             # (a shutdown writes 0 V to the analog line, which `light_off` of a light with an enable line does not).
-            if unplugged[]
-                cleanup!(report, "plug the cable back in") do
-                    ask("A USB cable is still unplugged. Plug it back in, wait until the NI device is recognized, then press Enter.") === nothing &&
-                        error("no answer: standard input is closed, so the lights are shut down with the cable out")
-                    unplugged[] = false
+            closing!(report) do
+                if unplugged[]
+                    unplugged[] = false   # asked once: after a Ctrl-C at the question the lights are shut down
+                    cleanup!(report, "plug the cable back in") do
+                        ask("A USB cable is still unplugged. Plug it back in, wait until the NI device is recognized, then press Enter.") === nothing &&
+                            error("no answer: standard input is closed, so the lights are shut down with the cable out")
+                    end
                 end
-            end
-            for l in lights
-                cleanup!(() -> MicroscopeControl.shutdown(l), report, "shutdown of $(l.unique_id)")
+                for l in lights
+                    cleanup!(() -> MicroscopeControl.shutdown(l), report, "shutdown of $(l.unique_id)")
+                end
             end
         end
     end

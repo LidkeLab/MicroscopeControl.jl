@@ -35,8 +35,8 @@ warnings and errors go to standard error. Later steps run after a failed one whe
 down at the end whatever happened, each device in its own `try`: a shutdown, light-off or stage close that throws is
 a failed step with its own line, and the script exits with status 1. Ctrl-C arrives as an interrupt of the running
 step, the same closing actions run (a cable that is still unplugged is asked about first), and the script exits with
-status 1 and no stack trace; no signal is masked and no action is retried. A second Ctrl-C ends the closing action it
-lands in, which is a failed step, and the actions after it still run. `[limitation]` The real Ctrl-C test is skipped on
+status 1 and no stack trace; no signal is masked. A Ctrl-C that lands in the closing actions may have stopped a
+switch-off before its write, so they run again from the first, up to five times in all. `[limitation]` The real Ctrl-C test is skipped on
 Windows, so the switch-off on Ctrl-C is untested there. The interrupt is delivered when the vendor call that is running
 returns (a camera wait of several seconds, a stage move that has begun), not before. The script exits with status 1 if
 any step failed, and 0 otherwise.

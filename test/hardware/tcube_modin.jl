@@ -193,12 +193,14 @@ function check(lasers, io::IO, ask; report::Report = Report(io), vmax::Real, poi
                 # driver's `shutdown` retries what is pending (a disable, the control source, the modulator's claim)
                 # even when the Kinesis handle is already closed, so it is called whether or not `connected`.
                 tag = " [" * mode_name(laser) * "]"
-                clean = true
-                if laser.connected
-                    clean &= cleanup!(() -> level!(laser, 0.0), report, "0 V at the end" * tag)
-                    clean &= cleanup!(() -> MicroscopeControl.light_off(laser), report, "light_off at the end" * tag)
+                closing!(report) do
+                    clean = true
+                    if laser.connected
+                        clean &= cleanup!(() -> level!(laser, 0.0), report, "0 V at the end" * tag)
+                        clean &= cleanup!(() -> MicroscopeControl.light_off(laser), report, "light_off at the end" * tag)
+                    end
+                    clean &= cleanup!(() -> MicroscopeControl.shutdown(laser), report, "shutdown at the end" * tag)
                 end
-                clean &= cleanup!(() -> MicroscopeControl.shutdown(laser), report, "shutdown at the end" * tag)
             end
         end
     end
