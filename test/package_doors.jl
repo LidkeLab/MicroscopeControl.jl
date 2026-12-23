@@ -34,29 +34,6 @@ using MicroscopeControl
 
 const MC = MicroscopeControl
 
-# The NI-line lights (`CrystaLaserControl`, `TransmissionDaqControl`, `VortranLaserControl`) call helpers that
-# `NIDAQcard` keeps internal: each pair below is one light that may use one helper. They stay expected until a later
-# change makes the three lights one module with their helpers, which deletes this list. Any other pair fails the test,
-# and so does a listed pair that nothing reaches any more.
-const EXPECTED_CROSSINGS = let
-    crysta, transmission, vortran = "CrystaLaserControl", "TransmissionDaqControl", "VortranLaserControl"
-    table = [
-        "_discovered_channel" => (crysta, transmission, vortran),
-        "_light_channels" => (crysta, transmission, vortran),
-        "_voltage_light_state" => (crysta, transmission, vortran),
-        "_voltage_panel_settings" => (crysta, transmission, vortran),
-        "_enable_line_initialize!" => (transmission, vortran),
-        "_enable_line_off!" => (transmission, vortran),
-        "_enable_line_on!" => (transmission, vortran),
-        "_enable_line_setpower!" => (transmission, vortran),
-        "_enable_line_shutdown!" => (transmission, vortran),
-        "_single_line_off!" => (crysta, transmission),
-        "_single_line_on!" => (crysta, transmission),
-        "_single_line_setpower!" => (crysta, transmission),
-    ]
-    Set("NIDAQcard.$name <- $user" for (name, users) in table for user in users)
-end
-
 # The walk must see at least this many methods (8,186 today), so a walk that sees nothing cannot pass.
 const MIN_METHODS_WALKED = 4000
 
@@ -239,9 +216,7 @@ end # module PackageDoors
         crossings = PackageDoors.reach_pairs(w; doors = false)
         # Each of these is a name a package module takes from another's insides: export it or declare it `public` in
         # the module that owns it, with a docstring that says what it promises a driver author.
-        @test sort!(collect(setdiff(crossings, PackageDoors.EXPECTED_CROSSINGS))) == String[]
-        # An expected pair nobody reaches any more is stale: drop it from `EXPECTED_CROSSINGS`.
-        @test sort!(collect(setdiff(PackageDoors.EXPECTED_CROSSINGS, crossings))) == String[]
+        @test sort!(collect(crossings)) == String[]
         # Code that cannot be read is not checked: only the generated wrappers of libnidaqmx.jl may be unreadable.
         @test sort!(["$(m.module).$(m.name) at $(m.file):$(m.line)" for m in w.unreadable
                      if basename(string(m.file)) != "libnidaqmx.jl"]) == String[]

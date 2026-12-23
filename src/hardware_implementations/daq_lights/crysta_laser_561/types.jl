@@ -38,8 +38,8 @@ function CrystaLaser(;
     laser_color::String="561",
     daq::DAQ=NIdaq(), channel::Union{Nothing,String}=nothing)
     if channel === nothing
-        channelsAO, channelsDO = NIDAQcard._light_channels(daq, unique_id, 1)
-        channel = NIDAQcard._discovered_channel(channelsAO, 1)
+        channelsAO, channelsDO = _light_channels(daq, unique_id, 1)
+        channel = _discovered_channel(channelsAO, 1)
     else
         channelsAO, channelsDO = [channel], String[]
     end

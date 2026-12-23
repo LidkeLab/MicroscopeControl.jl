@@ -33,10 +33,10 @@ function VortranLaser(;
     properties::LightSourceProperties=LightSourceProperties("V", 0.0, false, min_voltage, max_voltage),
     laser_color::String="488", daq::DAQ=NIdaq(),
     ao_channel::Union{Nothing,String}=nothing, do_channel::Union{Nothing,String}=nothing)
-    do_channel === nothing || NIDAQcard.digital_line(do_channel, "VortranLaser $unique_id: do_channel")
-    channelsAO, channelsDO = NIDAQcard._light_channels(daq, unique_id, 1; ao=ao_channel, do_line=do_channel)
-    ao_channel === nothing && (ao_channel = NIDAQcard._discovered_channel(channelsAO, 2))
-    do_channel === nothing && (do_channel = NIDAQcard._discovered_channel(channelsDO, 12))
+    do_channel === nothing || digital_line(do_channel, "VortranLaser $unique_id: do_channel")
+    channelsAO, channelsDO = _light_channels(daq, unique_id, 1; ao=ao_channel, do_line=do_channel)
+    ao_channel === nothing && (ao_channel = _discovered_channel(channelsAO, 2))
+    do_channel === nothing && (do_channel = _discovered_channel(channelsDO, 12))
     return VortranLaser(unique_id, properties, laser_color, daq, min_voltage, max_voltage,
         channelsAO, channelsDO, ao_channel, do_channel, NaN, ReentrantLock())
 end

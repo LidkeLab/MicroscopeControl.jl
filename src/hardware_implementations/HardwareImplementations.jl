@@ -63,14 +63,16 @@ include("tcube_laser/TCubeLaserControl.jl")
 include("simulated_diode_laser/SimulatedDiodeLaser.jl")
 @reexport using .SimulatedDiodeLaser
 
+# The three lights on NI-DAQ lines. Each had a module of its own; the old names stay as aliases.
 include("daq_lights/DaqLightControl.jl")
-@reexport using .TransmissionDaqControl
+@reexport using .DaqLightControl
+const CrystaLaserControl = DaqLightControl
+const VortranLaserControl = DaqLightControl
+const TransmissionDaqControl = DaqLightControl
+export CrystaLaserControl, VortranLaserControl, TransmissionDaqControl
 
 include("shutter_ttl/ShutterTTL.jl")
 @reexport using .ShutterTTLControl
-
-include("daq_lights/crysta_laser_561/CrystaLaserControl.jl")
-@reexport using .CrystaLaserControl
 
 # Triggerscope V4 (serial DAC/TTL controller; must come before modules that depend on it)
 include("triggerscope/Triggerscope.jl")
@@ -79,9 +81,6 @@ include("triggerscope/Triggerscope.jl")
 # Attenuator implementation (depends on Triggerscope)
 include("lcc1620_attenuator/LCC1620Attenuator.jl")
 @reexport using .LCC1620Attenuator
-
-include("daq_lights/vortran_laser_488/VortranLaserControl.jl")
-@reexport using .VortranLaserControl
 
 # FPGA implementation (depends on NIDAQcard)
 include("ok_xem/OK_XEM.jl")

@@ -94,7 +94,7 @@ source, not observed. Hardware checks are owed at each instrument's repin.
   level (AO, volts) and `do_channel` the emission (DO), one digital line (`.../portN/lineK`; a port, a range or a
   list throws `ArgumentError`). With `do_channel`, an AO channel that discovery does not find throws `ArgumentError`
   at construction instead of leaving `channel` empty. It behaves as `VortranLaser` does, sharing its
-  implementation, now in NIDAQcard's `voltage_lights.jl` (`_enable_line_*`): `setpower` writes the level whether on
+  implementation, now in `daq_lights/voltage_lights.jl` (`_enable_line_*`): `setpower` writes the level whether on
   or off, `light_on`/`light_off` drive the line, `initialize` drives it low, `shutdown` attempts the line low and
   0 V and reports every failure, and a failed write to the line records possible emission. `export_state` adds
   `do_channel`. Without the keyword (`nothing`, the default) nothing changes: one AO line, as before. The field is
@@ -759,6 +759,11 @@ Answers to the camera and laser items in 0.2.6's "Known issues" are marked "Answ
 
 ### Changed
 
+- The three lights on NI-DAQ lines (`CrystaLaser`, `VortranLaser`, `DaqTrLight`) are one module, `DaqLightControl`
+  (`src/hardware_implementations/daq_lights/`), with the operations they share, which were in `NIDAQcard`. No call
+  behaves differently. `CrystaLaserControl`, `VortranLaserControl` and `TransmissionDaqControl` are now other names for
+  it, so `using` them and calls qualified with them work as before; `parentmodule(CrystaLaser)`, and the module in a
+  type's printed name where Julia prints one, is `DaqLightControl`.
 - `MCLStage`: `singleread`, `singlewrite` and `getcalibration` throw `ArgumentError` for an axis outside 1 to 3.
   They logged an error and returned `false`.
 - **Breaking:** `createtask(::NIdaq, ...)` returns an `NIDAQmx.DAQTask` (`NIDAQmx.AITask`, `AOTask`, `DITask` or

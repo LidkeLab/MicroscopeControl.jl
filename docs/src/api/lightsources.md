@@ -53,10 +53,10 @@ Order = [:module, :type, :function, :constant, :macro]
 Filter = t -> Main.mc_public(t)
 ```
 
-## CrystaLaser 561 nm
+## Lights on NI-DAQ lines: CrystaLaser 561 nm, Vortran 488 nm, transmitted light
 
 ```@autodocs
-Modules = [HardwareImplementations.CrystaLaserControl]
+Modules = [HardwareImplementations.DaqLightControl]
 Order = [:module, :type, :function, :constant, :macro]
 Filter = t -> Main.mc_public(t)
 ```
@@ -65,22 +65,6 @@ Filter = t -> Main.mc_public(t)
 
 ```@autodocs
 Modules = [HardwareImplementations.CoherentSapphireControl]
-Order = [:module, :type, :function, :constant, :macro]
-Filter = t -> Main.mc_public(t)
-```
-
-## Vortran 488 nm
-
-```@autodocs
-Modules = [HardwareImplementations.VortranLaserControl]
-Order = [:module, :type, :function, :constant, :macro]
-Filter = t -> Main.mc_public(t)
-```
-
-## Transmitted light on a DAQ output
-
-```@autodocs
-Modules = [HardwareImplementations.TransmissionDaqControl]
 Order = [:module, :type, :function, :constant, :macro]
 Filter = t -> Main.mc_public(t)
 ```
@@ -94,14 +78,12 @@ modulator claim and switch-off helpers (`holds_output`, `holds_resources`, `zero
 `propagate_interrupt`), the modulator lifecycle (`open_modulator!`, `close_modulator!`, `output_id`,
 `RecordingModulator`, `modulation_violations`, which are public in `MicroscopeControl` too and listed in the interface
 section above), and `power_settings`. The section also holds the Kinesis SDK bindings of the TCube driver and the
-Coherent Sapphire driver's `query`, `status` and `getpower`, which are called qualified. The helpers the NI-line lights
-take from `NIDAQcard` are internal and are on the [DAQ and FPGA boards](daq.md) page.
+Coherent Sapphire driver's `query`, `status` and `getpower`, which are called qualified. The write-and-record helpers
+the lights on NI-DAQ lines share are internal to `DaqLightControl` and listed here too.
 
 ```@autodocs
 Modules = [HardwareInterfaces.LightSourceInterface, HardwareImplementations.SimulatedLight,
            HardwareImplementations.SimulatedDiodeLaser, HardwareImplementations.TCubeLaserControl,
-           HardwareImplementations.CrystaLaserControl, HardwareImplementations.CoherentSapphireControl,
-           HardwareImplementations.VortranLaserControl,
-           HardwareImplementations.TransmissionDaqControl]
+           HardwareImplementations.DaqLightControl, HardwareImplementations.CoherentSapphireControl]
 Filter = t -> Main.mc_internal(t)
 ```
