@@ -8,6 +8,7 @@ const exposure_error = Ref(Cint(0))
 const timeout_error = Ref(Cint(0))
 const exposures = Int64[]
 const timeouts = Cint[]
+const closes = Tuple{Symbol,Int}[]   # each close, with the camera's `is_running` when it was made
 end
 @eval MicroscopeControl.HardwareImplementations.ThorCamCSC begin
     function _sdk_pending_frame(handle, image, count, metadata, metadata_size)
@@ -38,6 +39,29 @@ end
     setframespertrigger!(camera::ThorCamCSCCamera, value::Cint) = Cint(0)
     armcamera(camera::ThorCamCSCCamera) = Cint(0)
     issuesoftwaretrigger(camera::ThorCamCSCCamera) = Cint(0)
+    closecamera(camera::ThorCamCSCCamera) = (push!(Main.FakeCSC.closes, (:camera, camera.is_running)); Cint(0))
+    thorcamsdkuninit() = (push!(Main.FakeCSC.closes, (:sdk, 0)); Cint(0))
+end
+
+@testset "CSC abort ends the live view's reader before it closes the camera" begin
+    CSC = MicroscopeControl.HardwareImplementations.ThorCamCSC
+    CI = MicroscopeControl.HardwareInterfaces.CameraInterface
+    F = Main.FakeCSC
+    F.missing[] = 0
+    empty!(F.closes)
+    cam = CSC.ThorCamCSCCamera(camera_format=CameraFormat(8, 6, 1, 0, "CMOS"), roi=CameraROI(3, 2, 4, 3))
+    live(cam)
+    shown = Ref(0)
+    reader, display_task, stop = CI.run_live_loop(frame -> (shown[] += 1), cam; fps = 200)
+    try
+        @test timedwait(() -> shown[] > 0, 10.0; pollint = 0.005) === :ok
+        abort(cam)
+        @test cam.is_running == 0
+        @test F.closes == [(:camera, 0), (:sdk, 0)]
+        @test timedwait(() -> istaskdone(reader) && istaskdone(display_task), 5.0; pollint = 0.005) === :ok
+    finally
+        stop[] = true   # end the reader if the abort did not
+    end
 end
 
 @testset "M5: CSC missing frames and exposure" begin

@@ -39,16 +39,14 @@
             @test ncalls("PI_qPOS") == 1 && F.calls[end] == "PI_qPOS"
         end
 
-        @testset "connect receives the first enumerated description, as a String" begin
+        @testset "connect: the one controller's description as a String; two controllers are refused by name" begin
             F.reset!()
-            F.enum_bytes[] = UInt8[codeunits("first-ctrl\nsecond-ctrl")..., 0x00]
+            F.enum_bytes[] = UInt8[codeunits("first-ctrl\nsecond-ctrl\n")..., 0x00]
             F.enum_count[] = 2
-            push!(F.connect_ids, 5)
             stage = PIStage()
-            initialize(stage)
-            @test F.connect_args == ["first-ctrl"]
-            @test F.connect_args[1] isa String
-            @test stage.connectionstatus
+            @test_throws "2 PI C-867 controllers found (first-ctrl; second-ctrl)" initialize(stage)
+            @test F.calls == ["PI_EnumerateUSB"]   # nothing was connected to, and nothing moved
+            @test !stage.connectionstatus && stage.id == -1
 
             # One controller: the description ends at the first NUL, without the line break before it.
             F.reset!()

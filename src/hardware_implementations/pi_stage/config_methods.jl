@@ -1,5 +1,5 @@
 """
-Initialize the PI stage. Connects to the first PI C-867 the GCS2 library enumerates, turns both
+Initialize the PI stage. Connects to the PI C-867 the GCS2 library enumerates, turns both
 servos on, starts the reference move, waits for the controller and for both axes to report
 referenced, reads the travel range, waits for motion to stop, sets `stage.velocity`, and reads the position
 into `real_x`/`real_y` and the targets `targ_x`/`targ_y`.
@@ -7,6 +7,9 @@ into `real_x`/`real_y` and the targets `targ_x`/`targ_y`.
 `connectionstatus` becomes true only when all of that succeeded. A failure after the connect
 closes the connection and throws. Enumeration and connect failures log `@error` and return with
 `connectionstatus == false`.
+
+With more than one C-867 attached it throws, naming the controllers found, and connects to none: a
+`PIStage` has no field that says which is its own, and `initialize` moves the stage it connects to.
 
 `[limitation]` Not yet run on hardware; the wait for `PI_IsControllerReady` needs a rig check on
 the C-867. The stage needs calibration using PiMikroMove to work correctly; there is no
@@ -44,13 +47,16 @@ function initialize_original(stage::PIStage)
         @error "No PI C-867 found by the GCS2 library — controller absent, or held by another process"
         return
     end
-    # Descriptions are '\n'-separated with one NUL at the end. Pass the first as a String, which is
-    # NUL-terminated for the library's char pointer; the raw buffer would hand it every description.
+    # Descriptions are '\n'-separated with one NUL at the end. Pass the one found as a String, which is
+    # NUL-terminated for the library's char pointer.
     nul = findfirst(==(0x00), bufferstring)
-    devstring = String(strip(first(split(String(bufferstring[1:(nul === nothing ? end : nul - 1)]), '\n'))))
+    found = strip.(split(strip(String(bufferstring[1:(nul === nothing ? end : nul - 1)])), '\n'))
+    # The connect is followed by a reference move, and a PIStage does not say which controller is its own.
+    numconnected > 1 && error("$numconnected PI C-867 controllers found ($(join(found, "; "))); PIStage cannot tell " *
+        "which one is this stage's, so it connected to none. Leave only this stage's controller connected or powered.")
 
     #Connect to usb device
-    stage.id = PI_ConnectUSB(devstring)
+    stage.id = PI_ConnectUSB(String(first(found)))
 
     @info "Device ID: " * string(stage.id)
 

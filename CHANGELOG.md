@@ -726,14 +726,17 @@ Answers to the camera and laser items in 0.2.6's "Known issues" are marked "Answ
 - `progttl` no longer throws a `MethodError` after sending its command: it wrote the value into `ttloutputs` (the TTL
   channel count); it now stores it in `ttlvalues`, after the reply.
 - `PIStage`'s `initialize` passed the whole enumeration buffer, a `Vector{UInt8}`, to `PI_ConnectUSB`, so with more than one
-  controller enumerated the library received all their descriptions as one string; it now passes the first
-  description as a `String`, as the N-472 driver does. With one controller the library now receives the description
-  without a line break that may have followed it in the buffer. Not tried on a controller.
+  controller enumerated the library received all their descriptions as one string. With one controller it now passes
+  that description as a `String`, without a line break that may have followed it in the buffer. With more than one it
+  throws, naming the controllers found, and connects to none: `initialize` runs a reference move, and a `PIStage` has
+  no way to say which controller is its own. Not tried on a controller.
 - `gui` of `SimStage1d`, `SimStage2d` and `SimStage3d` no longer throws: the stage panel read a `stagelabel` field
   they do not have. It now titles its window with `StageInterface.panel_title(stage)`, a new public function that
   returns `stagelabel` unless the stage type has its own method; the simulated stages' method returns `label`.
 - `gui` of a `ThorCamCSCCamera` no longer throws on its `Vector{UInt8}` `unique_id`: the panel shows it as text up to
   the first NUL, as `export_state` reports it.
+- `ThorCamCSCCamera`: `shutdown`, and so `abort`, clears `is_running` before it closes the camera. It stayed 1, so
+  after Abort on the panel a live window went on asking the closed camera for frames.
 - `genblazed!` with its default `blaze_end = -1` no longer throws `UndefVarError`: a negative `blaze_end`, or one
   past the axis length (which threw the same way), covers the whole axis to its end.
 - `SimCamera`: the timer of an aborted sequence, or of one replaced by `live` or a later `sequence`, no longer clears

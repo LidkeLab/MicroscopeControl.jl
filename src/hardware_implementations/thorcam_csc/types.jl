@@ -24,8 +24,8 @@ or logs an error and does not throw. A missing DLL still throws, and so does a n
 `poll_timeout` is left to follow it (the default). `[limitation]` After a
 failed discovery, `camera_handle` keeps the keyword's value (`C_NULL` by default); after a failed open it holds
 whatever the SDK left in an uninitialized reference. So a non-null handle does not prove the camera opened. `[limitation]` There is no `initialize` method for this type, so
-`initialize(camera)` throws `"initialize not implemented"`. `shutdown` closes the camera and uninitializes the
-SDK for the whole process, and returns both SDK codes. `[limitation]` `abort` calls `shutdown`, so after an `abort` (including closing a
+`initialize(camera)` throws `"initialize not implemented"`. `shutdown` clears `is_running`, closes the camera and
+uninitializes the SDK for the whole process, and returns both SDK codes. `[limitation]` `abort` calls `shutdown`, so after an `abort` (including closing a
 [`start_live`](@ref) window) the object cannot be used again; construct a new one.
 
 # Keywords and fields

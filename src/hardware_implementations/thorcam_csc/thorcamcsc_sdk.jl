@@ -18,6 +18,7 @@ function thorcamsdkuninit()
 end
 
 function shutdown(cam::ThorCamCSCCamera)
+    cam.is_running = 0   # first, so a live window's reader asks the closed camera for no more frames
     is_closed = closecamera(cam)
     is_sdk_uninit = thorcamsdkuninit()
 

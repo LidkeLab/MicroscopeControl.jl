@@ -15,8 +15,8 @@ module StageInterface
     # export initialize, shutdown
     export move, getposition, stopmotion, driftcorrection, servo, getrange,home
     export gui
+    public panel_title
     # `Dimensions` was exported but never defined anywhere in the codebase
     # (stage dimensionality is just the `dimensions::Int` field); dropped.
     export Stage
-    public panel_title
 end
