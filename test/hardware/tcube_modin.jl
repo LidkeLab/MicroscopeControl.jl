@@ -4,7 +4,7 @@
 # seen, or NOT RUN and why. The script exits with status 1 if a step failed or the arguments were wrong, 0 otherwise.
 # The last block is written for pasting into the instrument archive's BINDING.md for the TLD001
 # (test/hardware/README.md). Ctrl-C ends the running step, writes 0 V, turns the laser off, closes the controller and
-# exits with status 1.
+# exits with status 1. Tested on Linux only, not on Windows.
 #
 #   julia --project=<a MicroscopeControl checkout> test/hardware/tcube_modin.jl serial=<the controller's serial> \
 #       channel=Dev1/ao0 vmax=<volts> open_max_current=<the diode's ceiling in mA> \

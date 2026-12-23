@@ -1,7 +1,8 @@
 # Check a Hamamatsu camera (DCAM4Camera) on the computer it is attached to. One line per step: its result, or FAILED
 # and what was expected and seen, or NOT RUN and why. The script exits with status 1 if a step failed or the arguments
 # were wrong, 0 otherwise. The last block is written for pasting into the instrument archive's BINDING.md for the
-# camera's model (test/hardware/README.md). Ctrl-C ends the running step, shuts the camera down and exits with status 1.
+# camera's model (test/hardware/README.md). Ctrl-C ends the running step, shuts the camera down and exits with status 1
+# (tested on Linux only, not on Windows).
 #
 #   julia --project=<a MicroscopeControl checkout> [-t 2] test/hardware/dcam4.jl [camera=0] [second=1] \
 #       [roi=x,y,w,h] [readout=<seconds>] [long_exposure=6]

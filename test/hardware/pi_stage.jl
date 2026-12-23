@@ -1,16 +1,17 @@
 # Check a PI C-867 stage controller through PIStage on the computer it is attached to. One line per step: its result,
 # or FAILED and what was expected and seen, or NOT RUN and why. The script exits with status 1 if a step failed or the
 # arguments were wrong, 0 otherwise. The last block is written for pasting into the instrument archive's BINDING.md
-# for the stage (test/hardware/README.md). Ctrl-C ends the running step, shuts the stage down (a move already sent
-# finishes) and exits with status 1.
+# for the stage (test/hardware/README.md). Ctrl-C ends the running step, shuts the stage down and exits with status 1.
+# While the script waits for one of its own moves, Ctrl-C also sends the stage one stop; during the reference move of
+# `initialize` it sends none, and that move finishes. Tested on Linux only, not on Windows.
 #
 #   julia --project=<a MicroscopeControl checkout> test/hardware/pi_stage.jl reference=yes [move=0.2] [tol=0.01]
 #
 # THIS SCRIPT MOVES THE STAGE IN EVERY RUN, so it runs only with `reference=yes`, which says the travel is clear.
-# What it commands: `initialize` connects to the first PI C-867 controller the PI GCS2 library finds, switches both
-# axes' servos on and runs the reference move of both axes (the stage drives to its reference position, which can be
-# most of its travel), waits for the controller and for both axes, reads the travel range, the velocity and the
-# position. `initialize` also sets the velocity of both axes to the object's default, `PIStage.velocity` = 1.0 on each
+# What it commands: `initialize` connects to the PI C-867 controller the PI GCS2 library finds (with more than one
+# attached it names them and connects to none), switches both axes' servos on and runs the reference move of both axes
+# (the stage drives to its reference position, which can be most of its travel), waits for the controller and for both
+# axes, reads the travel range, the velocity and the position. `initialize` also sets the velocity of both axes to the object's default, `PIStage.velocity` = 1.0 on each
 # axis (the controller's length unit per second), and the script does not restore the controller's earlier velocity.
 # That happens in every run. With `move=<amount in mm>` (above twice `tol`) it also moves the X axis by that amount
 # and back (+X if the amount fits below the X maximum, else -X) and sends one target beyond the end of the X travel
@@ -30,7 +31,7 @@
 #                               that position, so the panel's first step moves only the axis it steps.
 #   travel range                the range of each axis is read with the driver call whose status is checked (the
 #                               ranges are cleared first, so values `initialize` cached cannot pass) and each minimum
-#                               is below its maximum.
+#                               is below its maximum. The two move steps are NOT RUN when it was not read.
 #   move X by <amount> and back with `move=`: each reading, once the stage reports it has stopped, is within `tol` of
 #                               its target (X) and of the unchanged Y.
 #   target beyond travel refused with `move=`: `move` to a target `amount` past the X maximum throws the driver's
@@ -58,12 +59,11 @@ const SPEC = [
 mm(x) = string(round_sig(x, 5), " mm")
 
 # Wait for both axes to report stopped (a query only), then read the position into `real_x`, `real_y`.
-# When the wait fails, the stage is stopped once and `halted` says why, so nothing moves it again.
+# When the wait fails or a Ctrl-C ends it, the stage is stopped once and `halted` says why, so nothing moves it again.
 function settle_checked!(stage, stop_timeout, halted)
     try
         PI._waitforstop(stage; timeout = stop_timeout)
     catch e
-        e isa InterruptException && rethrow()
         halted[] = oneline(sprint(showerror, e))
         try
             PI.stopmotion(stage)
@@ -104,7 +104,7 @@ function run_steps(stage, report; move, tol, stop_timeout)
     settle!(stage, stop_timeout) = settle_checked!(stage, stop_timeout, halted)
     stopped() = halted[] === nothing ? nothing :
         NotRun("the stage did not report stopped earlier ($(halted[])) and was sent a stop; no further move is commanded")
-    fact!(report, "controller", "PI C-867, the first the GCS2 library enumerates (the driver reads no model or serial)")
+    fact!(report, "controller", "PI C-867, the one the GCS2 library enumerates (the driver reads no model or serial)")
     fact!(report, "GCS2 library", PI.gcs2path * " (the driver reads no version)")
     start = Ref((NaN, NaN))
     connected() = stage.connectionstatus ? nothing : NotRun("the stage is not connected")
@@ -132,6 +132,7 @@ function run_steps(stage, report; move, tol, stop_timeout)
         "getposition ($(mm(x1)), $(mm(y1))) equals the position initialize read within $(mm(tol)); the targets equal it"
     end
 
+    ranged = Ref(false)   # the two move steps take their targets from the travel range
     step!(report, "travel range") do st
         connected() === nothing || return connected()
         stage.range_x = (NaN, NaN)
@@ -140,6 +141,7 @@ function run_steps(stage, report; move, tol, stop_timeout)
         rx, ry = stage.range_x, stage.range_y
         all(isfinite, (rx..., ry...)) && rx[1] < rx[2] && ry[1] < ry[2] ||
             fail("the travel range read X $(rx), Y $(ry); expected finite limits with the minimum below the maximum")
+        ranged[] = true
         "X $(mm(rx[1])) to $(mm(rx[2])), Y $(mm(ry[1])) to $(mm(ry[2]))"
     end
 
@@ -147,6 +149,7 @@ function run_steps(stage, report; move, tol, stop_timeout)
         move === nothing && return NotRun("no move given: move=<mm>")
         connected() === nothing || return connected()
         stopped() === nothing || return stopped()
+        ranged[] || return NotRun("the travel range was not read")
         x0, y0 = settle!(stage, stop_timeout)
         lo, hi = stage.range_x
         target = x0 + move <= hi ? x0 + move : x0 - move >= lo ? x0 - move : nothing
@@ -167,6 +170,7 @@ function run_steps(stage, report; move, tol, stop_timeout)
         move === nothing && return NotRun("no move given: move=<mm>")
         connected() === nothing || return connected()
         stopped() === nothing || return stopped()
+        ranged[] || return NotRun("the travel range was not read")
         x0, y0 = settle!(stage, stop_timeout)
         beyond = stage.range_x[2] + move
         recorded = (stage.targ_x, stage.targ_y)

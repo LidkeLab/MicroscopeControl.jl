@@ -198,7 +198,8 @@ failed_steps(text) = sort([l for (l, s) in outcomes(text) if "FAILED" in s])
         @test !r(:cleanup!, () -> error("close failed\nbadly"), report, "shutdown at the end")
         @test !r(:passed, report)
         @test occursin(r"^shutdown at the end\s+FAILED\s+ERROR close failed \| badly$", String(take!(io)))
-        @test_throws InterruptException r(:cleanup!, () -> throw(InterruptException()), report, "interrupted")
+        # an interrupt too: rethrown, it would skip the closing actions after it
+        @test !r(:cleanup!, () -> throw(InterruptException()), report, "interrupted")
         @test report.steps[end].label == "interrupted" && report.steps[end].status === :failed
     end
 
@@ -630,6 +631,9 @@ const corrupt_y_on_refusal = Ref(false)
 const qtmn_fail_calls = Set{Int}()
 const qtmn_calls = Ref(0)
 const halts = Ref(0)
+"The range read, numbered from 1 in a run, in which `PI_qTMX` fails (0: none); a Ctrl-C in the wait for a move."
+const qtmx_fails_on = Ref(0)
+const interrupt_move = Ref(false)
 const travel = (0.0, 25.0)
 end
 
@@ -650,11 +654,26 @@ end
         S.frozen[] || for (i, a) in enumerate(order)
             S.F.position[a] = values[i]
         end
-        if S.moving_forever[]
+        if S.moving_forever[] || S.interrupt_move[]
             S.F.moving_polls[] = 10^9
             S.F.moving_count[] = 0
         end
         return Cint(1)
+    end
+    function PI_IsMoving(ID, axes, values)
+        S = $(PiStandIn)
+        st = S.F.status!("PI_IsMoving")
+        S.interrupt_move[] && !isempty(S.F.moves) && throw(InterruptException())   # Ctrl-C in the wait for a move
+        S.F.moving_count[] += 1
+        st == 1 && (values[1] = values[2] = S.F.moving_count[] <= S.F.moving_polls[] ? 1 : 0)
+        return st
+    end
+    function PI_qTMX(ID, axes, values)
+        S = $(PiStandIn)
+        st = S.F.status!("PI_qTMX")
+        S.qtmn_calls[] == S.qtmx_fails_on[] && return Cint(0)
+        st == 1 && (values[1] = values[2] = 25.0)
+        return st
     end
     # The range read fails on chosen calls, so `initialize` can read it and the step cannot.
     function PI_qTMN(ID, axes, values)
@@ -675,12 +694,14 @@ function pi_run(; setup = nothing, opts...)
     F.reset!()
     push!(F.connect_ids, 5, 6)
     F.position .= (5.0, 20.0)
-    for r in (PiStandIn.accept_all, PiStandIn.frozen, PiStandIn.moving_forever, PiStandIn.corrupt_y_on_refusal)
+    for r in (PiStandIn.accept_all, PiStandIn.frozen, PiStandIn.moving_forever, PiStandIn.corrupt_y_on_refusal,
+            PiStandIn.interrupt_move)
         r[] = false
     end
     empty!(PiStandIn.qtmn_fail_calls)
     PiStandIn.qtmn_calls[] = 0
     PiStandIn.halts[] = 0
+    PiStandIn.qtmx_fails_on[] = 0
     setup === nothing || setup()
     stage = PI.PIStage()
     PiStandIn.stage[] = stage
@@ -755,6 +776,11 @@ const PI_STEPS = ["initialize", "position after initialize", "travel range", "mo
         ok, text = pi_run(setup = () -> push!(PiStandIn.qtmn_fail_calls, 2))
         @test !ok
         @test failed_steps(text) == ["travel range"] && occursin("the travel range read failed", text)
+        # the same for the maximum alone: with no travel read, no move is commanded (one was sent to NaN)
+        ok, text = pi_run(setup = () -> (PiStandIn.qtmx_fails_on[] = 2))
+        @test !ok
+        @test failed_steps(text) == ["travel range"] && isempty(F.moves)
+        @test all(s -> outcomes(text)[s] == ["NOT RUN"], ("move X and back", "target beyond travel refused"))
         # a refused move that changes the recorded Y target: both targets are compared, not X alone
         ok, text = pi_run(setup = () -> (PiStandIn.corrupt_y_on_refusal[] = true))
         @test !ok
@@ -768,6 +794,13 @@ const PI_STEPS = ["initialize", "position after initialize", "travel range", "mo
         @test occursin("did not report stopped earlier", text)
         @test PiStandIn.halts[] == 1
         @test F.moves == [("1 2", [5.5, 20.0])]   # the move to X + move only: nothing was commanded after the stop
+    end
+    @testset "Ctrl-C while the script waits for a move stops the stage, then closes it" begin
+        @test_throws InterruptException pi_run(setup = () -> (PiStandIn.interrupt_move[] = true))
+        @test PiStandIn.halts[] == 1
+        @test F.moves == [("1 2", [5.5, 20.0])]
+        @test findlast(==("PI_HLT"), F.calls) < findlast(==("PI_CloseConnection"), F.calls)
+        @test !PiStandIn.stage[].connectionstatus
     end
 end
 
@@ -1061,29 +1094,31 @@ tcube_steps(tag) = ["initialize [$tag]", "light_on at 0 V [$tag]", "P8 MOD IN ar
         @test length(outcomes(text)) == 1   # nothing else runs on a controller that did not open
     end
     @testset "the cleanup runs whatever happened, step by step" begin
-        # An interrupt in the sweep, and a modulator that then fails every 0 V write: the 0 V write is a failed step,
-        # light_off is still attempted and the controller is still closed.
-        mode = Ref(:ok)
-        sink = function (p)
-            mode[] == :interrupt_at_step && p >= 1.4 && (mode[] = :zero_fails; throw(InterruptException()))
-            mode[] == :zero_fails && p == 0.0 && error("modulator write failed")
-            default_sink(p)
-        end
-        mode[] = :interrupt_at_step
-        lasers, timer = TcubeStandIn.controller((:open,); sink)
+        # An interrupt in the sweep, and then 0 V writes that fail, or a second Ctrl-C in the first of them: the 0 V
+        # write is a failed step, light_off is still attempted and the controller is still closed.
         m = load_script("tcube_modin")
-        io = IOBuffer()
-        try
-            redirect_stderr(devnull) do
-                @test_throws InterruptException callm(m, :check, lasers, io, nothing; vmax = 3.0, points = 5, dwell = 0.05)
+        for second in (:error, :interrupt)
+            mode = Ref(:interrupt_at_step)
+            sink = function (p)
+                mode[] == :interrupt_at_step && p >= 1.4 && (mode[] = second; throw(InterruptException()))
+                mode[] == :error && p == 0.0 && error("modulator write failed")
+                mode[] == :interrupt && p == 0.0 && (mode[] = :ok; throw(InterruptException()))
+                default_sink(p)
             end
-        finally
-            close(timer)
+            lasers, timer = TcubeStandIn.controller((:open,); sink)
+            io = IOBuffer()
+            try
+                redirect_stderr(devnull) do
+                    @test_throws InterruptException callm(m, :check, lasers, io, nothing; vmax = 3.0, points = 5, dwell = 0.05)
+                end
+            finally
+                close(timer)
+            end
+            text = String(take!(io))
+            @test "0 V at the end [open loop]" in failed_steps(text)
+            @test "LD_DisableOutput" in FK.calls[something(findlast(==("LD_SetLaserSetPoint"), FK.calls), 1):end]   # light_off ran after the failure
+            @test !FK.opened[] && !lasers[1].connected   # and shutdown closed the controller
         end
-        text = String(take!(io))
-        @test "0 V at the end [open loop]" in failed_steps(text)
-        @test "LD_DisableOutput" in FK.calls[something(findlast(==("LD_SetLaserSetPoint"), FK.calls), 1):end]   # light_off ran after the failure
-        @test !FK.opened[] && !lasers[1].connected   # and shutdown closed the controller
         # a controller whose close fails: its cleanup is a failed step and the second loop does not start
         lasers, timer = TcubeStandIn.controller((:open, :closed); sink = default_sink)
         FK.throw!("LD_Close", "close failed")
@@ -1127,11 +1162,14 @@ mutable struct ScriptDAQ <: MC.DAQ
     wires::Dict{String,String}
     stuck::Dict{String,Float64}
     writes::Vector{Tuple{String,Float64}}
+    interrupt::Base.RefValue{Bool}   # the next call is where a Ctrl-C lands
 end
-ScriptDAQ(; wires = Dict{String,String}()) = ScriptDAQ(Dict{String,Float64}(), Set{String}(), wires, Dict{String,Float64}(), Tuple{String,Float64}[])
+ScriptDAQ(; wires = Dict{String,String}()) =
+    ScriptDAQ(Dict{String,Float64}(), Set{String}(), wires, Dict{String,Float64}(), Tuple{String,Float64}[], Ref(false))
 
 device(channel) = String(first(split(channel, '/')))
 function gate(d::ScriptDAQ, channel)
+    d.interrupt[] && (d.interrupt[] = false; throw(InterruptException()))
     device(channel) in d.unplugged && error("DAQmx error -200220: the device $(device(channel)) is not present")
     return nothing
 end
@@ -1154,18 +1192,21 @@ emits(d::ScriptDAQ, light) = has_do(light) ? get(d.lines, light.do_channel, 0.0)
 The person: answers what the model says, and unplugs and plugs the device the test names. `skip_unplug` types skip at an
 unplug prompt; `enter_first` answers each yes or no question with a bare Enter the first time it is asked; `junk`
 answers every yes or no question with a bare Enter; `unlit` says no to "is the light lit?"; `plug_works = false` leaves
-the cable out when asked to plug it back in.
+the cable out when asked to plug it back in; `interrupt_plug` presses Ctrl-C at every request to plug the cable back in,
+after doing so; `interrupt_off` presses it in the `light_off` that follows an unplug.
 """
 function person(d::ScriptDAQ, lights; device = "DevA", unplug_works = true, skip_unplug = false, enter_first = false,
-        junk = false, unlit = false, plug_works = true)
+        junk = false, unlit = false, plug_works = true, interrupt_plug = false, interrupt_off = false)
     asked = Set{String}()
     return function (question)
         if startswith(question, "Unplug")
             skip_unplug && return "skip"
             unplug_works && push!(d.unplugged, device)
+            interrupt_off && (d.interrupt[] = true)
             return ""
         elseif startswith(question, "Plug") || occursin("Plug it back in", question)
             plug_works && delete!(d.unplugged, device)
+            interrupt_plug && throw(InterruptException())
             return ""
         end
         if endswith(question, "[y/n]")
@@ -1185,7 +1226,8 @@ function person(d::ScriptDAQ, lights; device = "DevA", unplug_works = true, skip
 end
 end
 
-# Returns (ok, text, daq, facts); `unplugged0` are devices unplugged from the start.
+# Returns (ok, text, daq, facts); `ok` is `:interrupted` when the check ended on an interrupt; `unplugged0` are devices
+# unplugged from the start.
 function daq_run(kinds; second = nothing, wires = ((nothing, nothing), (nothing, nothing)), do1 = nothing, levels = (2.0, 2.0),
         same_device = false, unplug_works = true, skip_unplug = false, restart_works = true, stuck = Dict{String,Float64}(),
         unplugged0 = (), person_opts = NamedTuple(), opts...)
@@ -1208,7 +1250,12 @@ function daq_run(kinds; second = nothing, wires = ((nothing, nothing), (nothing,
     facts = Ref{Any}(nothing)
     ok, text = run_check() do io
         report = callm(m, :Report, io)
-        result = callm(m, :check, lights, io, ask; report, o...)
+        result = try
+            callm(m, :check, lights, io, ask; report, o...)
+        catch e
+            e isa InterruptException || rethrow()
+            :interrupted
+        end
         facts[] = copy(report.facts)
         return result
     end
@@ -1344,6 +1391,18 @@ const DAQ_STEPS = ["initialize, then setpower while off", "setpower then light_o
         @test !ok
         @test "shutdown of first light" in failed_steps(text) && !("shutdown of second light" in failed_steps(text))
         @test daq.lines["DevB/ao0"] == 0.0
+    end
+    @testset "Ctrl-C: the lights end dark, and an interrupted light_off is not a passed step" begin
+        # Ctrl-C at the request to plug the cable back in, and a second one when the closing actions ask again
+        ok, text, daq, _ = daq_run("crysta"; person_opts = (interrupt_plug = true,))
+        @test ok === :interrupted
+        @test "plug the cable back in" in failed_steps(text)
+        @test daq.lines["DevA/ao0"] == 0.0
+        # Ctrl-C inside the light_off that should fail because the cable is out
+        ok, text, daq, _ = daq_run("crysta"; person_opts = (interrupt_off = true,))
+        @test ok === :interrupted
+        @test failed_steps(text) == ["light_off with the DAQ unplugged"]
+        @test daq.lines["DevA/ao0"] == 0.0
     end
 end
 

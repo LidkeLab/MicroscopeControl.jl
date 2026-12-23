@@ -182,9 +182,9 @@ end
     cleanup!(f, report, label) -> Bool
 
 Run `f()`, a closing action (a shutdown, a light off, a stage stop). Nothing is printed when it works. When it throws,
-a failed step named `label` is printed and recorded, so the script exits with status 1 and the closing block shows it;
-an interrupt is recorded and rethrown. Each action of a cleanup goes through its own call, so one failure does not skip
-the next.
+a failed step named `label` is printed and recorded, so the script exits with status 1 and the closing block shows it.
+Each action of a cleanup goes through its own call, so one failure does not skip the next. An interrupt is a failure
+like any other here, not rethrown: a second Ctrl-C ends the action it lands in, and the switch-offs after it still run.
 """
 function cleanup!(f, report::Report, label::AbstractString)
     try
@@ -194,7 +194,6 @@ function cleanup!(f, report::Report, label::AbstractString)
         st = Step(String(label), :failed, "ERROR " * oneline(sprint(showerror, e)), String[])
         push!(report.steps, st)
         print_step(report.io, st)
-        e isa InterruptException && rethrow()
         return false
     end
 end

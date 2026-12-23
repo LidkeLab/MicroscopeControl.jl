@@ -4,7 +4,7 @@
 # were wrong, 0 otherwise. The last block is written for pasting into the instrument archive's BINDING.md for the
 # light (test/hardware/README.md). One run checks one light; give a second light to check `lights_off` as well.
 # Ctrl-C ends the running step, shuts every light down (asking first to plug a cable back in if one is out) and exits
-# with status 1.
+# with status 1; a second Ctrl-C at that question goes on to the shutdown. Tested on Linux only, not on Windows.
 #
 #   julia --project=<a MicroscopeControl checkout> test/hardware/daq_lights.jl light=crysta channel=Dev1/ao0 \
 #       level=2.0 [ai=Dev1/ai0] [di=Dev1/port0/line3] \
@@ -257,6 +257,7 @@ function run_steps(lights, report, ask; wires, levels, tol_v, restart, library, 
             MicroscopeControl.light_off(light)
             nothing
         catch e
+            e isa InterruptException && rethrow()
             sprint(showerror, e)
         end
         msg === nothing && fail("light_off returned although the DAQ is unplugged; it should throw")
