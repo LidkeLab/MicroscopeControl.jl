@@ -28,7 +28,7 @@ tr_light_gui
 
 # `nidaq_gui` is documented once, in CrystaLaserControl: the three light modules export the same binding.
 
-include("types.jl")
-include("interface_methods.jl")
+include("daq_transmission_light/types.jl")
+include("daq_transmission_light/interface_methods.jl")
 
 end
