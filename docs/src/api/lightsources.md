@@ -79,7 +79,7 @@ modulator claim and switch-off helpers (`holds_output`, `holds_resources`, `zero
 `RecordingModulator`, `modulation_violations`, which are public in `MicroscopeControl` too and listed in the interface
 section above), and `power_settings`. The section also holds the Kinesis SDK bindings of the TCube driver and the
 Coherent Sapphire driver's `query`, `status` and `getpower`, which are called qualified. The write-and-record helpers
-the lights on NI-DAQ lines share are internal to `DaqLightControl` and listed here too.
+the lights on NI-DAQ lines share are internal to `DaqLightControl`.
 
 ```@autodocs
 Modules = [HardwareInterfaces.LightSourceInterface, HardwareImplementations.SimulatedLight,

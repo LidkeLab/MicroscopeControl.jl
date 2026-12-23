@@ -24,6 +24,13 @@ export CrystaLaser, VortranLaser, DaqTrLight
 export laser_561_gui, laser_488_gui, tr_light_gui, nidaq_gui
 export light_on, light_off, setpower
 
+# Each light had a module of its own. The old names are bound and exported here, not in the enclosing module, so that
+# `using MicroscopeControl.CrystaLaserControl` still brings the name `CrystaLaserControl` into scope.
+const CrystaLaserControl = @__MODULE__
+const VortranLaserControl = @__MODULE__
+const TransmissionDaqControl = @__MODULE__
+export CrystaLaserControl, VortranLaserControl, TransmissionDaqControl
+
 """
     laser_561_gui(light::LightSource) -> GLMakie.Screen
 

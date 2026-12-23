@@ -240,6 +240,16 @@ end
             @test getproperty(getproperty(MC, old), nameof(T)) === T
             @test getproperty(getproperty(MC.HardwareImplementations, old), nameof(T)) === T
             @test Base.isexported(MC, old)
+            # `using` the old module brings its name, its light and the shared verbs into a caller's module.
+            for parent in (:(MicroscopeControl), :(MicroscopeControl.HardwareImplementations))
+                caller = Module()
+                Core.eval(caller, :(import MicroscopeControl))
+                Core.eval(caller, Expr(:using, Expr(:., (parent isa Symbol ? (parent,) :
+                    (:MicroscopeControl, :HardwareImplementations))..., old)))
+                @test Core.eval(caller, :($old.$(nameof(T)))) === T
+                @test Core.eval(caller, nameof(T)) === T
+                @test Core.eval(caller, :light_on) === light_on
+            end
         end
     end
 

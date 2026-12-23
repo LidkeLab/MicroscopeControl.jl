@@ -57,8 +57,7 @@ of every method the package defines (the world age `runtests.jl` records right a
 signatures, the supertypes and fields of the package's types, and every name a module imports or aliases, and fails on any
 other reach. The helpers a driver author may rely on (for example `LightSourceInterface.status_snapshot`,
 `CameraInterface.rowmajor_to_yx`, `StageInterface.export_position`) are `public` in the module that owns them, not exported,
-with a docstring that says what they promise; a new cross-module helper gets a `public` line and a docstring. The NI-line
-lights' calls of 12 `NIDAQcard` helpers are listed in the testset, by light, until the three lights become one module. The
+with a docstring that says what they promise; a new cross-module helper gets a `public` line and a docstring. The
 walk needs Julia 1.12 or later (it is skipped on 1.11); the test's header comment says what it cannot see.
 
 ## Architecture

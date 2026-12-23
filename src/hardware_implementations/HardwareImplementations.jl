@@ -63,13 +63,9 @@ include("tcube_laser/TCubeLaserControl.jl")
 include("simulated_diode_laser/SimulatedDiodeLaser.jl")
 @reexport using .SimulatedDiodeLaser
 
-# The three lights on NI-DAQ lines. Each had a module of its own; the old names stay as aliases.
+# The three lights on NI-DAQ lines. Each had a module of its own; `DaqLightControl` exports the old names.
 include("daq_lights/DaqLightControl.jl")
 @reexport using .DaqLightControl
-const CrystaLaserControl = DaqLightControl
-const VortranLaserControl = DaqLightControl
-const TransmissionDaqControl = DaqLightControl
-export CrystaLaserControl, VortranLaserControl, TransmissionDaqControl
 
 include("shutter_ttl/ShutterTTL.jl")
 @reexport using .ShutterTTLControl
