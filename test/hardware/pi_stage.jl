@@ -18,8 +18,10 @@
 # that the controller must refuse. Nothing else moves: Y stays where the reference move left it. What must be in place:
 # the stage's travel is clear, nothing else (PIMikroMove, another Julia) holds the controller, and `move` fits in the
 # room left in X on one side. When a wait for the stage to report stopped fails, the script sends one stop
-# (`stopmotion`) and commands no further move: the steps that would move the stage, the second `initialize`
-# included, report NOT RUN.
+# (`stopmotion`), waits up to 2 s for the stage to report stopped, and commands no further move: the steps that would
+# move the stage, the second `initialize` included, report NOT RUN. A stage that still does not report stopped is sent
+# one more stop at the end, if it is still connected. When the script ends with a move that the stage never reported
+# finished, or when `initialize` failed or was interrupted (it sends no stop), a last line says that the stage may still be moving.
 #
 # Steps:
 #   initialize                  `initialize` returns with the stage connected; the time it took is printed. It covers
@@ -58,6 +60,13 @@ const SPEC = [
 
 mm(x) = string(round_sig(x, 5), " mm")
 
+# Stop the stage; `moving` is cleared once it reports stopped.
+function halt!(stage, moving)
+    PI.stopmotion(stage)   # logs a refused stop and returns, so only the stage's own report counts
+    PI._waitforstop(stage; timeout = 2.0)
+    moving[] = false
+end
+
 # Wait for both axes to report stopped (a query only), then read the position into `real_x`, `real_y`.
 # When the wait fails, the stage is stopped once and `halted` says why, so nothing moves it again. A Ctrl-C leaves
 # `moving` set, and the closing actions send the stop.
@@ -69,8 +78,7 @@ function settle_checked!(stage, stop_timeout, halted, moving)
         e isa InterruptException && rethrow()
         halted[] = oneline(sprint(showerror, e))
         try
-            PI.stopmotion(stage)
-            moving[] = false
+            halt!(stage, moving)
         catch stop_error
             stop_error isa InterruptException && rethrow()
             halted[] *= "; the stop failed too: " * oneline(sprint(showerror, stop_error))
@@ -91,18 +99,17 @@ end
 function check(stage, io::IO, ask; report::Report = Report(io), move = nothing, tol::Real = 0.01, stop_timeout::Real = 30.0)
     check_move(move, tol)
     moving = Ref(false)   # a move was commanded and the stage has not yet reported stopped
+    unfinished() = moving[] ? "THE STAGE MAY STILL BE MOVING: look at it before anyone reaches in" : nothing
     tap = LogTap()
     with_log_tap(tap) do
         try
             run_steps(stage, report; move, tol, stop_timeout, moving)
         finally
-            closing!(report) do
-                moving[] && stage.connectionstatus && cleanup!(report, "stop at the end") do
-                    PI.stopmotion(stage)
-                    moving[] = false
-                end
+            closing!(report; unfinished) do
+                moving[] && stage.connectionstatus && cleanup!(() -> halt!(stage, moving), report, "stop at the end")
                 cleanup!(report, "shutdown at the end") do
                     stage.connectionstatus && MicroscopeControl.shutdown(stage)
+                    stage.connectionstatus && error("the stage still reads connected (the driver logged the reason)")
                 end
             end
         end
@@ -114,6 +121,9 @@ function run_steps(stage, report; move, tol, stop_timeout, moving)
     halted = Ref{Union{Nothing,String}}(nothing)
     settle!(stage, stop_timeout) = settle_checked!(stage, stop_timeout, halted, moving)
     move!(x, y) = (moving[] = true; MicroscopeControl.move(stage, x, y))
+    # `initialize` waits for its reference move. When it throws, a Ctrl-C included, it has closed the connection and sent
+    # no stop, and does not say whether the move had begun: `moving` stays set.
+    initialize!() = (moving[] = true; MicroscopeControl.initialize(stage); moving[] = false)
     stopped() = halted[] === nothing ? nothing :
         NotRun("the stage did not report stopped earlier ($(halted[])) and was sent a stop; no further move is commanded")
     fact!(report, "controller", "PI C-867, the one the GCS2 library enumerates (the driver reads no model or serial)")
@@ -123,7 +133,7 @@ function run_steps(stage, report; move, tol, stop_timeout, moving)
 
     step!(report, "initialize") do st
         t0 = time()
-        MicroscopeControl.initialize(stage)
+        initialize!()
         dt = time() - t0
         stage.connectionstatus || fail("initialize returned with the stage not connected (the driver logged the reason)")
         start[] = (stage.real_x, stage.real_y)
@@ -232,7 +242,7 @@ function run_steps(stage, report; move, tol, stop_timeout, moving)
         isnan(start[][1]) && return NotRun("the first initialize did not connect")
         stopped() === nothing || return stopped()
         t0 = time()
-        MicroscopeControl.initialize(stage)
+        initialize!()
         dt = time() - t0
         stage.connectionstatus || fail("the second initialize returned with the stage not connected (the driver logged the reason)")
         isfinite(stage.real_x) && isfinite(stage.real_y) || fail("the second initialize left the position at ($(stage.real_x), $(stage.real_y))")

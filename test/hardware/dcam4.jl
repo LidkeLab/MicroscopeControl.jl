@@ -606,25 +606,29 @@ function main(args)
     report = Report(stdout)
     cams = Any[nothing, nothing]
     try
-        opened = step!(report, "open the camera") do st
-            index = Int(number(opts, "camera"))
-            cams[1] = DC.DCAM4Camera(index)
-            "opened camera $index"
-        end
-        if opened && haskey(opts, "second")
-            opened = step!(report, "open the second camera") do st
-                index = Int(number(opts, "second"))
-                cams[2] = DC.DCAM4Camera(index)
+        opened = false
+        try
+            opened = step!(report, "open the camera") do st
+                index = Int(number(opts, "camera"))
+                cams[1] = DC.DCAM4Camera(index)
                 "opened camera $index"
             end
-        end
-        if !opened
-            closing!(report) do
+            if opened && haskey(opts, "second")
+                opened = false   # a Ctrl-C while the second camera opens closes the first one too
+                opened = step!(report, "open the second camera") do st
+                    index = Int(number(opts, "second"))
+                    cams[2] = DC.DCAM4Camera(index)
+                    "opened camera $index"
+                end
+            end
+        finally
+            opened || closing!(report) do
                 for (c, label) in zip(cams, ("shutdown of the camera", "shutdown of the second camera"))
                     c === nothing || cleanup!(() -> MicroscopeControl.shutdown(c), report, label)
                 end
             end
-        else
+        end
+        if opened
             check(cams[1], stdout, prompt; report, second = cams[2],
                 options.roi, options.readout, options.exposures, options.captures, options.padwidths,
                 options.long_exposure, options.stall_limit, options.stall_seconds, options.timeout_slack,

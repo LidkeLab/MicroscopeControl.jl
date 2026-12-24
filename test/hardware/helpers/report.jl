@@ -201,26 +201,49 @@ function cleanup!(f, report::Report, label::AbstractString)
 end
 
 """
-    closing!(f, report; tries = 5)
+    closing!(f, report; unfinished = () -> nothing, tries = 5)
 
 Run `f()`, all the closing actions of a script. A Ctrl-C that lands in them may have stopped a switch-off before its
 write, so they run again from the first, up to `tries` times in all, and the interrupt is thrown on afterward. Every
 action must therefore be safe to repeat.
+
+After them, `unfinished()` answers from the driver's own record: `nothing` when the light is off (the laser off, the
+stage stopped), or else what may still be on or moving and what the person does about it, which is printed as a
+failed step `closing actions`. A failed action that a later one made good is thus no alarm. The step is also printed
+when a Ctrl-C stopped every try or an error ended them. A Ctrl-C that lands while it is worked out or printed prints
+it again.
 """
-function closing!(f, report::Report; tries::Int = 5)
-    interrupted = nothing
+function closing!(f, report::Report; unfinished = () -> nothing, tries::Int = 5)
+    thrown = nothing   # a Ctrl-C that the actions ran again after, or what ended them
+    ended = "Ctrl-C stopped the closing actions $tries times; "
     for _ in 1:tries
         try
-            interrupted === nothing || say(report, "Ctrl-C in the closing actions: they run again from the first")
+            thrown === nothing || say(report, "Ctrl-C in the closing actions: they run again from the first")
             f()
-            interrupted === nothing && return nothing
+            ended = ""
+            break
+        catch e
+            thrown = e
+            e isa InterruptException && continue
+            ended = "an error ended the closing actions; "
+            break
+        end
+    end
+    while true   # a Ctrl-C in here must not lose the message, so it is said again until it is out
+        try
+            left = unfinished()
+            if !isempty(ended) || left !== nothing
+                text = ended * something(left, "check the device: the switch-off or the close may not have been sent")
+                step!(st -> fail(text), report, "closing actions")
+            end
             break
         catch e
             e isa InterruptException || rethrow()
-            interrupted = e
+            thrown = e
         end
     end
-    throw(interrupted)
+    thrown === nothing || throw(thrown)
+    return nothing
 end
 
 "Print one line outside any step."
@@ -283,14 +306,15 @@ end
     program_status(main, args) -> Int
 
 Run `main(args)` and return the exit status: 0 when it returns true, 1 when it returns false or throws. An interrupt
-(`InterruptException`) prints one line and gives 1; any other error prints one line, never a stack trace.
+(`InterruptException`) prints one line and gives 1; [`closing!`](@ref) has by then said what may still be on. Any other
+error prints one line, never a stack trace.
 """
 function program_status(main, args)
     try
         return main(args) === true ? 0 : 1
     catch e
         println()
-        println(e isa InterruptException ? "interrupted: the closing actions ran and the script ends" :
+        println(e isa InterruptException ? "interrupted: the script ends" :
             "ERROR " * oneline(sprint(showerror, e)))
         return 1
     end
@@ -301,8 +325,8 @@ end
 
 The entry of a script: a Ctrl-C arrives as an `InterruptException` in the running step instead of ending the process
 at once (`Base.exit_on_sigint(false)`), so the `finally` blocks that turn a light off and shut a device down run, and the
-process exits with status 1. Nothing more: no signal is masked and no action is retried. The test calls
-[`program_status`](@ref) instead, because this exits.
+process exits with status 1. Nothing more: no signal is masked, and only [`closing!`](@ref) runs anything again. The
+test calls [`program_status`](@ref) instead, because this exits.
 """
 function run_program(main, args)
     Base.exit_on_sigint(false)
