@@ -3,7 +3,7 @@
 
 Open the Triggerscope serial port (if not already open — the scope may be
 shared with another attenuator), set the DAC channel range to 0-5 V, and
-drive to `min_voltage`.
+drive to `min_voltage`. Throws when any of these fails.
 """
 function initialize(attenuator::LCC1620)
     isopen(attenuator.scope.sp) || initialize(attenuator.scope)
@@ -12,15 +12,13 @@ function initialize(attenuator::LCC1620)
     return nothing
 end
 
+# A command that is not sent throws: a caller that goes on believes the light is at the power it asked for.
 function AttenuatorInterface.setdrivevoltage(attenuator::LCC1620, voltage::Float64)
-    if !isopen(attenuator.scope.sp)
-        @warn "Triggerscope port is not open for LCC1620, call initialize first"
-        return
-    end
-    if voltage < attenuator.properties.min_voltage || voltage > attenuator.properties.max_voltage
-        @error "The voltage should be between $(attenuator.properties.min_voltage) and $(attenuator.properties.max_voltage)"
-        return
-    end
+    lo, hi = attenuator.properties.min_voltage, attenuator.properties.max_voltage
+    isopen(attenuator.scope.sp) || error("LCC1620 \"$(attenuator.unique_id)\": $voltage V was not sent, the " *
+        "Triggerscope's serial port $(attenuator.scope.portname) is not open; call initialize first")
+    lo <= voltage <= hi || throw(ArgumentError(
+        "LCC1620 \"$(attenuator.unique_id)\": $voltage V was not sent, the drive voltage goes from $lo to $hi V"))
     setdac(attenuator.scope, attenuator.dac_channel, voltage)
     attenuator.properties.drive_voltage = voltage
     attenuator.properties.transmission = voltage_to_transmission(attenuator, voltage)
@@ -32,14 +30,10 @@ function AttenuatorInterface.getdrivevoltage(attenuator::LCC1620)
 end
 
 function AttenuatorInterface.settransmission(attenuator::LCC1620, transmission::Float64)
-    if isempty(attenuator.properties.cal_voltages)
-        @error "No calibration set for LCC1620, call set_calibration! first"
-        return
-    end
-    if transmission < 0.0 || transmission > 1.0
-        @error "The transmission should be between 0 and 1"
-        return
-    end
+    isempty(attenuator.properties.cal_voltages) && error("LCC1620 \"$(attenuator.unique_id)\": a transmission of " *
+        "$transmission was not sent, no calibration is set; call set_calibration! first")
+    0.0 <= transmission <= 1.0 || throw(ArgumentError(
+        "LCC1620 \"$(attenuator.unique_id)\": a transmission of $transmission was not sent, it goes from 0 to 1"))
     voltage = interp1(attenuator.properties.cal_transmissions,
         attenuator.properties.cal_voltages, transmission)
     setdrivevoltage(attenuator, voltage)
@@ -52,22 +46,13 @@ end
 
 function AttenuatorInterface.set_calibration!(attenuator::LCC1620,
     voltages::Vector{Float64}, transmissions::Vector{Float64})
-    if length(voltages) != length(transmissions)
-        @error "voltages and transmissions must have the same length"
-        return
-    end
-    if length(voltages) < 2
-        @error "The calibration table needs at least 2 points"
-        return
-    end
-    if !issorted(voltages)
-        @error "voltages must be sorted in increasing order"
-        return
-    end
-    if !(issorted(transmissions) || issorted(transmissions; rev=true))
-        @error "transmissions must be monotonic so settransmission can invert the table"
-        return
-    end
+    # a table that is refused throws too: a caller that goes on would have its transmissions read in the old one
+    length(voltages) == length(transmissions) || throw(DimensionMismatch(
+        "$(length(voltages)) voltages and $(length(transmissions)) transmissions; they must have the same length"))
+    length(voltages) >= 2 || throw(ArgumentError("the calibration table needs at least 2 points"))
+    issorted(voltages) || throw(ArgumentError("voltages must be sorted in increasing order"))
+    issorted(transmissions) || issorted(transmissions; rev=true) || throw(ArgumentError(
+        "transmissions must be monotonic so settransmission can invert the table"))
     attenuator.properties.cal_voltages = copy(voltages)
     attenuator.properties.cal_transmissions = copy(transmissions)
     attenuator.properties.transmission =
@@ -116,7 +101,8 @@ end
 Drive the DAC channel to `min_voltage` (0 V = full transmission on the
 LCC1620). The Triggerscope serial port is left open — it may be shared with
 another attenuator; shut the scope down separately when done with all
-channels.
+channels. With the port already closed it sends nothing and returns: the
+channel, and the recorded drive voltage, stay at the last voltage sent.
 """
 function shutdown(attenuator::LCC1620)
     if !isopen(attenuator.scope.sp)

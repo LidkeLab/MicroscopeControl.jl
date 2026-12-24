@@ -82,7 +82,8 @@ only works for cameras whose `capture` returns the frame.
 `power` and `power_unit`. `CrystaLaser`, `VortranLaser` and `DaqTrLight` use
 `min_voltage`, `max_voltage`, `level_requested` and unit `V`, independent of
 `properties.power`. The attenuator panel continues to read `unique_id` and
-`AttenuatorProperties`.
+`AttenuatorProperties`. **[guarantee, 0.3.0-DEV]** A drive voltage that could not
+be sent shows its reason in the attenuator panel.
 
 **[guarantee, 0.2.7-DEV]** Opening the light panel issues no command (since 0.2.1). Since 0.2.7 the slider spans
 the full native range; a NaN or out-of-range start falls back to the bottom.

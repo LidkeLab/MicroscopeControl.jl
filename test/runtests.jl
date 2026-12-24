@@ -373,5 +373,6 @@ lab_summary("Core") do
     end
     # Likewise for the Triggerscope serial port (see the file).
     include("triggerscope.jl")
+    include("attenuator.jl")
 end
 end  # lab_summary

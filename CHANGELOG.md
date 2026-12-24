@@ -800,6 +800,15 @@ Answers to the camera and laser items in 0.2.6's "Known issues" are marked "Answ
 
 ### Changed
 
+- **Breaking:** the `LCC1620` attenuator throws when it does not send a command. `setdrivevoltage` and
+  `settransmission` logged a message and returned, so a caller went on as if the light were at the power it had asked
+  for. With the Triggerscope's port closed, or for `settransmission` with no calibration set, they now throw an
+  `ErrorException`; for a voltage or a transmission outside its range (`NaN` included) an `ArgumentError`. Nothing is
+  sent and `getdrivevoltage` still gives the last voltage sent. `set_calibration!` throws an `ArgumentError`
+  (`DimensionMismatch` for vectors of two lengths) for a table it cannot use, which it logged while keeping the old one.
+  Code that sets a voltage or a transmission before `initialize`, or before `set_calibration!`, now stops there: call them
+  first. `shutdown` with the port already closed still returns without sending. The control panel shows the reason a
+  voltage was not sent. Tested on a fake serial port; not run on a device.
 - The three lights on NI-DAQ lines (`CrystaLaser`, `VortranLaser`, `DaqTrLight`) are one module, `DaqLightControl`
   (`src/hardware_implementations/daq_lights/`), with the operations they share, which were internal to `NIDAQcard`
   and are no longer reachable there. No call of a light behaves differently. `CrystaLaserControl`,

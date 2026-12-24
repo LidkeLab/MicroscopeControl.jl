@@ -1,14 +1,20 @@
 """
     gui(attenuator::Attenuator)
 
-Create a GUI for the attenuator.
+Create a GUI for the attenuator. A drive voltage that could not be sent is reported in the window, in red.
 
 # Arguments
 - `attenuator::Attenuator`: An Attenuator type.
 """
 function gui(attenuator::Attenuator)
     println(typeof(attenuator))
+    control_fig = _attenuator_panel(attenuator)
+    GLMakie.activate!(title = attenuator.unique_id)
+    display(GLMakie.Screen(), control_fig)
+end
 
+"The figure of `gui(attenuator)`, not shown."
+function _attenuator_panel(attenuator::Attenuator)
     # Create the figure for the control window
     control_fig = Figure(size = (700, 200), title = attenuator.unique_id)
 
@@ -22,6 +28,8 @@ function gui(attenuator::Attenuator)
     textbox = Textbox(control_fig[1, 3],
         placeholder = string(attenuator.properties.drive_voltage), validator = Float64)
 
+    message = Label(control_fig[2, 1:3], "", halign = :left, color = :firebrick, tellwidth = false, word_wrap = true)
+
     # call back for changing textbox and slider value
     on(textbox.stored_string) do s
         set_close_to!(slider, parse(Float64, s))
@@ -29,10 +37,12 @@ function gui(attenuator::Attenuator)
 
     on(slider.value) do x
         textbox.displayed_string = string(x)
-        setdrivevoltage(attenuator, Float64(x))
+        try   # shown in the window, not thrown into its event loop
+            setdrivevoltage(attenuator, Float64(x))
+            message.text = ""
+        catch e
+            message.text = sprint(showerror, e)
+        end
     end
-
-    GLMakie.activate!(title = attenuator.unique_id)
-    display(GLMakie.Screen(), control_fig)
-
+    return control_fig
 end

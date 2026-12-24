@@ -2,7 +2,9 @@
 """
     setdrivevoltage(attenuator::Attenuator, voltage::Float64)
 
-Set the raw drive voltage of the attenuator.
+Set the raw drive voltage of the attenuator. When it returns, the command was sent. A
+command that was not sent throws (no open connection, or a voltage the attenuator does not
+take), and `getdrivevoltage` then still gives the last voltage sent.
 
 # Arguments
 - `attenuator::Attenuator`: An Attenuator type.
@@ -33,7 +35,8 @@ end
     settransmission(attenuator::Attenuator, transmission::Float64)
 
 Set the transmission of the attenuator (0 to 1) using the stored
-voltage-to-transmission calibration (see `set_calibration!`).
+voltage-to-transmission calibration (see `set_calibration!`). Like `setdrivevoltage`, it
+throws when nothing was sent, and also when no calibration is set.
 
 # Arguments
 - `attenuator::Attenuator`: An Attenuator type.
@@ -66,7 +69,8 @@ end
 
 Store a voltage-to-transmission calibration lookup table, measured externally
 (e.g. with a photodiode in a characterization script). The table is used by
-`settransmission` and `gettransmission` via linear interpolation.
+`settransmission` and `gettransmission` via linear interpolation. A table that cannot be
+used throws, and the one stored before stays.
 
 # Arguments
 - `attenuator::Attenuator`: An Attenuator type.
