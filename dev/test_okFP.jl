@@ -30,7 +30,7 @@ serialnumber = String(serialstring)
 println("FPGA board serial number: " * serialnumber)
 
 # configure the FPGA
-bitfile = raw"C:\Users\sheng\Documents\Vivado\dac_clk_fp_1\dac_clk_fp_1.runs\impl_1\dac_clk_fp.bit"
+bitfile = raw"<your Vivado folder>\dac_clk_fp_1\dac_clk_fp_1.runs\impl_1\dac_clk_fp.bit"
 err = okFrontPanel_ConfigureFPGA(devicehandle, bitfile)
 if err != ok_ErrorCode(0)
     println("Failed to configure FPGA: " * string(err))

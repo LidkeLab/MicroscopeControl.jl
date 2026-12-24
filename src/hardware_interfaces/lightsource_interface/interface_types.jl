@@ -154,7 +154,8 @@ delivered power drifts while photocurrent is held steady. That is why
   write, ~10 ms. A finite value in mW makes the driver walk any larger upward
   step in increments of that size, `ramp_step_s` apart; downward steps are
   always one write. A TLD001 can lock its loop when the setpoint is jumped up
-  from 0: the output then stays at one fixed power whatever is requested. The
+  from 0: the output then stays at one fixed power whatever is requested, well
+  above a low request and bounded only by the current clamp. The
   lock is intermittent, the same target reached in steps has not locked, and the
   cause is not known. The jump is the default because it is the fastest and was
   reliable when last tested; if the lock recurs (the symptom: one power whatever

@@ -249,7 +249,7 @@ with `mode = ConstantPhotocurrent()`. The default will not change.
 # Closed loop. The numbers are made up: measure yours as CALIBRATION.md beside this file says.
 laser = TCubeLaser("00000000";
     mode              = ConstantPhotocurrent(),
-    wa_calibration    = 200.0,     # W/A, measured with a power meter before the fiber
+    wa_calibration    = 150.0,     # W/A, measured with a power meter before the fiber
     tia_range         = 1e-3,      # A: the rear-panel DIP switch, as set
     tec_stabilised    = missing,   # honest until checked
     threshold_current = 60.0,      # mA, from a bench sweep
@@ -258,7 +258,7 @@ laser = TCubeLaser("00000000";
 
 # The same diode in open loop.
 laser = TCubeLaser("00000000"; mode = ConstantCurrent(), # mode is optional here: the default
-    min_current = 60.0, max_current = 120.0)             # max_current: your diode's rating
+    min_current = 70.0, max_current = 120.0)             # max_current: your diode's rating
 ```
 
 In `ConstantPhotocurrent` mode `wa_calibration`, `tia_range`, `tec_stabilised`,

@@ -242,7 +242,7 @@ positional order is `(hpos, hsize, vpos, vsize)` — that is
 `(x_start, y_start, width, height)`. Passing a `CameraROI`'s fields
 positionally in their own order therefore swaps `y_start` with `width`, and
 before v0.2.3 the resulting mismatch was only warned about, so the wrong
-region went through.
+region went through (seen with an ORCA C11440-22CU).
 
 Positions are **0-based**, and the ORCA wants positions and sizes in multiples
 of 4; a value the camera does not accept now throws.

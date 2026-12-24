@@ -12,7 +12,7 @@
 #
 # Control source 3 (software + external) is used, never 5 or 7: the front potentiometer adds an offset, and a cube
 # can come up at 5. A source of 2 (external only) would make the register absolute in both loops and skip the settle
-# wait (-1.3 s per `light_on`) but needs premises shown on one cube only; it is not implemented. Where it
+# wait (-1.3 s per `light_on`) but needs premises not yet established; it is not implemented. Where it
 # would go: `MODULATED_SOURCE`, and `light_on_modulated`'s steps 3 and 4 (and `check_scale!`, whose reference is a
 # USB setpoint, would set source 3 around its emission).
 
@@ -59,8 +59,8 @@ end
 
 Seconds after a setpoint write (`LD_SetLaserSetPoint`) during which a MOD IN change is NOT safe. On the TLD001s
 tested in closed loop a change made up to about 1 s after the last write was LOST, entirely or in part, and from 1.1 s
-every change was applied, whatever the power and the step. Status and photocurrent reads do not cause it, and MOD IN
-changes alone were applied at every rate tried. 1.3 s leaves about 0.2 s of margin. A `Ref`, so tests can shorten it.
+every change was applied, at the powers and steps tested. Status and photocurrent reads do not cause it, and MOD IN
+changes alone were applied at every rate tried, up to 2 kHz. 1.3 s leaves about 0.2 s of margin. A `Ref`, so tests can shorten it.
 
 With a modulator, [`light_on`](@ref) waits this long between its USB zero and the first level it puts on MOD IN.
 Every later level change is a MOD IN change alone, so none of them waits.
@@ -228,7 +228,7 @@ contribution) until it is within `max(MOD_CONFIRM_WORDS, MOD_CONFIRM_FRACTION * 
 request asks for, or [`SETPOINT_CONFIRM_TIMEOUT_S`](@ref); throw if it never is. This is the check on the modulator's
 `per_volt`: a scale that disagrees with the laser's own (the manual's can be about 3x too high in closed loop), a dead
 cable, an unarmed control source and a MOD IN change the controller lost all leave the register elsewhere. It also
-catches interleavings: a `light_off` during the wait leaves a stale read-back (65530), a level change from another
+catches interleavings: a `light_off` during the wait leaves a stale read-back, a level change from another
 task is lost and the register shows the old level.
 """
 function confirm_modulated_setpoint(light::TCubeLaser, code::UInt16; superseded=() -> false)

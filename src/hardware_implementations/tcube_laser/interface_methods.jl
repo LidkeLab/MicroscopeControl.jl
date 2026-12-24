@@ -43,9 +43,9 @@ const REQUEST_WAIT_S = Ref(0.1)
     request_twice(request, name, serialNo)
 
 Send `request` (an `LD_Request*` wrapper) twice, waiting `REQUEST_WAIT_S` after each, so the
-`LD_Get*` that follows returns the controller's state at the first request. A TLD001
-answers one request behind: the first request after a change returns the state before it,
-even 0.5 s later, and the next one is current. Every fresh read in this
+`LD_Get*` that follows returns the controller's state at the first request. The TLD001
+this was seen on answers one request behind: the first request after a change returned the state
+before it, even 0.5 s later, and the next one was current. Every fresh read in this
 driver goes through here.
 
 `[limitation]` whether this driver's polling already hides the lag for the limit and the status
@@ -277,9 +277,9 @@ Open loop only, run by `initialize` after the controller's limit is recorded: if
 `max_current` the potentiometer is not touched: a rig that lowered it by hand
 keeps it. Closed loop programs its clamp in `enter_mode!` and this does nothing.
 
-If no potentiometer position gives a limit at or below `max_current` (the
-header puts the lowest at 17.3 mA), the search fails and it warns as below; `light_on`
-then refuses while the current limit stored in the controller is above `max_current`
+If no potentiometer position gives a limit at or below `max_current`, the
+search fails and it warns as below; `light_on` then refuses while the current
+limit stored in the controller is above `max_current`
 (see [`light_on`](@ref)). The search runs with `raise = false`, so no position above
 the starting one is ever set.
 
@@ -326,8 +326,8 @@ const TLD001_TIA_RANGES = (10e-6, 100e-6, 1e-3, 10e-3)
 """
     DIGPOT_MIN_POS, DIGPOT_MAX_POS, DIGPOT_STEP_ESTIMATE_mA
 
-The TLD001's max-current potentiometer: positions 20..255. The manual gives a step of
-about 0.863 mA per position (the header's step, 220/255), used only to choose the next
+The TLD001's max-current potentiometer: positions 20..255. The header gives a step of
+about 0.863 mA per position (220/255), used only to choose the next
 position. The header's scale, `position * 220 / 255` mA, is **not** the limit: the
 controller does not follow it. The TLD001 this was checked on reported limits well
 below the header's figure, and about 0.83 mA per position. So no clamp value is ever
