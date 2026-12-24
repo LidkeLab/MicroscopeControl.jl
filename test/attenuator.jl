@@ -67,33 +67,37 @@ end
         @test_throws ArgumentError LCC1620(scope = openscope(), dac_channel = 17)
     end
 
-    @testset "a channel on another range is put on 0-5 V, not refused" begin
+    @testset "only initialize sends a range: a command to go dark is not refused, and opens no other attenuator" begin
+        # the board as some versions of its firmware have it: a range command sets every other output to its lowest voltage
+        lines = fill(0.0, 16)
+        function board(command)
+            m = match(r"^(DAC|RANGE)(\d+),(\d+)\n$", command)
+            m === nothing && return "!OK"
+            channel, n = parse(Int, m[2]), parse(Int, m[3])
+            m[1] == "RANGE" ? (lines[setdiff(1:16, channel)] .= 0.0) : (lines[channel] = n)
+            return "!OK"
+        end
+        replay() = (fill!(lines, 0.0); foreach(board, sent()); lines)
         scope = openscope()
-        first_att, second = LCC1620(; scope, dac_channel = 1), LCC1620(; scope, dac_channel = 2)
-        initialize(first_att)
-        # the port is open, and the second attenuator was never initialized: a command to go dark is carried out
+        a, b = LCC1620(; scope, dac_channel = 1), LCC1620(; scope, dac_channel = 2)
+        set_calibration!(b, [0.0, 3.0], [1.0, 0.0])
+        initialize(a)
+        setdrivevoltage(a, 5.0)
+        setdrivevoltage(b, 5.0)                      # never initialized: sent for the range on record, -10 to 10 V
+        @test sent() == ["RANGE1,1\n", "DAC1,0\n", "DAC1,65535\n", "DAC2,49151\n"]
+        @test replay()[1] == 65535                   # the first attenuator is still dark, as its record says
+        @test getdrivevoltage(a) == 5.0 && isnan(getdrivevoltage(b)) && isnan(gettransmission(b))
         Fake.reset!()
-        setdrivevoltage(second, 5.0)
-        setdrivevoltage(first_att, 5.0)
-        @test sent() == ["RANGE2,1\n", "DAC2,65535\n", "DAC1,65535\n"]
-        @test getdrivevoltage(second) == 5.0 && getdrivevoltage(first_att) == 5.0
-        # someone changed the range on the scope
-        TS.setrange(scope, 1, TS.PLUSMINUS5)
+        @test shutdown(b) === nothing                # teardown takes one that was never initialized
+        @test sent() == ["DAC2,32768\n"] && isnan(getdrivevoltage(b))
+        initialize(b)
+        setdrivevoltage(b, 5.0)
+        @test sent()[end] == "DAC2,65535\n" && getdrivevoltage(b) == 5.0 && gettransmission(b) == 0.0
+        # someone changed the range on the scope: the right voltage goes out, and is not taken for known
+        TS.setrange(scope, 1, TS.ZEROTOTEN)
         Fake.reset!()
-        setdrivevoltage(first_att, 5.0)
-        setdrivevoltage(first_att, 4.0)              # and an ordinary command sends nothing more than its voltage
-        @test sent() == ["RANGE1,1\n", "DAC1,65535\n", "DAC1,$(code(4.0))\n"]
-        # shutdown of one that was never initialized: 0 V in the code of the 0-5 V range
-        third = LCC1620(; scope, dac_channel = 3)
-        Fake.reset!()
-        @test shutdown(third) === nothing
-        @test sent() == ["RANGE3,1\n", "DAC3,0\n"] && getdrivevoltage(third) == 0.0
-        # the range command itself fails: no voltage is sent, and the voltage is not known
-        TS.setrange(scope, 1, TS.PLUSMINUS5)
-        Fake.reset!()
-        Fake.STATE.fail_send = true
-        @test thrown(() -> setdrivevoltage(first_att, 5.0)) isa ErrorException && isnan(getdrivevoltage(first_att))
-        @test !any(startswith("DAC"), sent())
+        setdrivevoltage(a, 5.0)
+        @test sent() == ["DAC1,32768\n"] && isnan(getdrivevoltage(a))
     end
 
     @testset "a command waits while another attenuator's failure resets the port" begin
@@ -232,6 +236,11 @@ end
         @test textbox.placeholder[] == "unknown" && isempty(sent())
         textbox.stored_string[] = "0.0"              # the slider is there already, and it is sent
         @test sent() == ["DAC2,0\n"] && message.text[] == "" && getdrivevoltage(att) == 0.0
+        # and one on an attenuator that was never initialized says so after a voltage was sent
+        other = LCC1620(; scope = att.scope, dac_channel = 5)
+        fig = AI._attenuator_panel(other)
+        set_close_to!(only(filter(x -> x isa Slider, fig.content)), 5.0)
+        @test startswith(sent()[end], "DAC5,") && any(x -> x isa Label && occursin("not initialized", x.text[]), fig.content)
     end
     foreach(p -> p.is_open = false, PORTS)
 end
