@@ -121,8 +121,15 @@ function create_display(camera, display_function; on_close=nothing)
     return display_task
 end
 
+# A camera's `unique_id` as the panel shows it: text as it is, and an SDK's NUL-terminated bytes up to the first NUL.
+_idtext(id::AbstractString) = id
+_idtext(id::AbstractVector{UInt8}) = String(first(split(String(copy(id)), '\0')))
+
 """
     gui(camera::Camera)
+
+Open the camera's control panel and return its `GLMakie.Screen`. The window title and the "Unique ID" label show
+`camera.unique_id`, which is a `String` or the SDK's NUL-terminated bytes (shown as text up to the first NUL).
 """
 function gui(camera::Camera)
     println(typeof(camera))
@@ -158,11 +165,13 @@ function gui(camera::Camera)
         create_button(control_fig, index + 5, 1, label, action, camera)
     end
 
+    id = _idtext(camera.unique_id)
+
     # Display the unique_id string in the window
-    id_label = Label(control_fig[1, 1], "Unique ID: " * camera.unique_id)
+    id_label = Label(control_fig[1, 1], "Unique ID: " * id)
 
     # Display the control figure in a new window
-    GLMakie.activate!(title=camera.unique_id)
+    GLMakie.activate!(title=id)
     display(GLMakie.Screen(), control_fig)
 end
 

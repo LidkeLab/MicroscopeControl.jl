@@ -27,7 +27,9 @@ Every frame is `(roi.height, roi.width)` indexed `[y, x]`, and a sequence's stac
 # Behavior
 - `initialize` and `shutdown` do nothing.
 - `live` and `sequence` set `is_running`; a sequence clears it after `sequence_length * exposure_time` on an
-  `@async` task, and `abort` clears it at once.
+  `@async` task, and `abort` clears it at once. The task of a sequence that `abort`, `live` or a later `sequence`
+  has since replaced still runs to its end but leaves `is_running` alone (for calls made from one thread: `SimCamera`
+  takes no lock).
 - `getdata` returns at once, without waiting for a running sequence: a stack in `SEQUENCE` mode, one frame
   otherwise.
 - `[limitation]` `capture` only switches to `SINGLE_FRAME` mode and returns no frame, unlike the hardware drivers;
@@ -48,6 +50,13 @@ mutable struct SimCamera <: Camera
     last_error
     camerastate
     is_running::Bool
+    # Counts the calls that start or stop an acquisition; a sequence's timer clears `is_running` only if it is unchanged.
+    capture_generation::Int
+    # Keeps the 12-argument positional constructor the struct had before `capture_generation`.
+    SimCamera(unique_id, camera_format, camera_handle, exposure_time, frame_rate, roi, capture_mode, trigger_mode,
+              sequence_length, last_error, camerastate, is_running) =
+        new(unique_id, camera_format, camera_handle, exposure_time, frame_rate, roi, capture_mode, trigger_mode,
+            sequence_length, last_error, camerastate, is_running, 0)
 end
 
 function SimCamera(;

@@ -137,5 +137,4 @@ nothing # hide
 ```
 
 Most devices also have a control panel, `gui(device)`, which opens a GLMakie window, and a camera has
-[`start_live`](@ref) for a live view. `[limitation]` The stage panel reads a `stagelabel` field that the simulated
-stages do not have, so `gui(SimStage3d())` throws.
+[`start_live`](@ref) for a live view.

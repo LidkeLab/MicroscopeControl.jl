@@ -288,7 +288,7 @@ camera_calls_outside_wrapper(code::AbstractString) = first(camera_call_report(co
 const SKILL_CHECKS_PRELUDE = """
 using Test, MicroscopeControl
 import GLMakie
-# The missing-field exception: a `FieldError` from Julia 1.12, an `ErrorException` before (as in test/gui.jl).
+# The missing-field exception: a `FieldError` from Julia 1.12, an `ErrorException` before.
 missing_field(e, T, f) = @static if isdefined(Core, :FieldError)
     e isa Core.FieldError && e.type === T && e.field === f
 else
@@ -687,7 +687,7 @@ end
 end
 """)
 
-SKILL_EXAMPLE_GROUPS["testing"] = (min_passes = 164, prelude = "", checks = raw"""
+SKILL_EXAMPLE_GROUPS["testing"] = (min_passes = 187, prelude = "", checks = raw"""
 @testset "testing: the blocks' own testsets" begin
     sets = [v for v in block_values if v isa Test.DefaultTestSet]
     @test length(sets) == 4                      # the dispatch check and the three behavioral testsets
@@ -731,8 +731,9 @@ end
         stage = T()
         @test stage.dimensions == dims && stage.range_x == (0.0, 100.0) && stage.connectionstatus == false
         @test hasfield(T, :label) && !hasfield(T, :stagelabel)
-        err = try gui(stage); nothing catch e e end
-        @test missing_field(err, T, :stagelabel)                                       # the unguarded stagelabel read
+        @test MC.HardwareInterfaces.StageInterface.panel_title(stage) == stage.label   # the Sim stages' own method
+        screen = gui(stage)
+        @test screen.config.title == stage.label                                       # so the panel is titled with `label`
         GLMakie.closeall()
     end
     stage = SimStage3d()
@@ -761,9 +762,18 @@ end
 end
 @testset "testing: the shared panels open" begin
     for T in (SimCamera, SimLight, PIStage, MCLStage, MCS2Stage)
-        @test gui(T()) isa GLMakie.Screen                                               # a window, not a no-op
+        dev = T()
+        screen = gui(dev)
+        @test screen isa GLMakie.Screen                                                 # a window, not a no-op
+        hasfield(T, :stagelabel) && @test screen.config.title == dev.stagelabel         # a hardware stage: its `stagelabel`
         GLMakie.closeall()
     end
+    CSC = MC.HardwareImplementations.ThorCamCSC                                         # built positionally: no SDK call
+    csc = CSC.ThorCamCSCCamera(C_NULL, 3_000_000, Cint(1000), UInt8[0x31, 0x32, 0x33, 0x00, 0x7a], Cint(5),
+        CameraFormat(8, 6, 1, 0, "CMOS"), Cint(2), Cint(0), Cint(1), Cint(30),
+        CameraROI(3, 2, 4, 3), 3, CSC.SEQUENCE, CSC.SOFTWARE_TRIGGER, Cint(9), Cint(7), 0)
+    @test gui(csc).config.title == "123"                                                # its byte id, up to the first NUL
+    GLMakie.closeall()
 end
 @testset "testing: SimDiodeLaser" begin
     SDL = MC.HardwareImplementations.SimulatedDiodeLaser
@@ -839,7 +849,7 @@ end
         end
         @test fieldtype(T, :capture_mode) <: Enum && fieldtype(T, :trigger_mode) <: Enum
     end
-    @test fieldtype(ThorCamCSCCamera, :unique_id) == Vector{UInt8}                  # the panel's `"Unique ID: " * id` cannot take it
+    @test fieldtype(ThorCamCSCCamera, :unique_id) == Vector{UInt8}                  # the panel shows it as text up to the first NUL
     for T in (SimStage3d, PIStage, MCLStage, MCS2Stage)
         for f in (:dimensions, :connectionstatus, :stagelabel, :targ_x, :real_x, :range_x)
             T === SimStage3d && f === :stagelabel && continue
@@ -1118,7 +1128,7 @@ SKILL_EXAMPLE_GROUPS["acquire-exposure"] = (min_passes = 6, prelude = "using Mic
 @test fieldtype(DCAM4Camera, :exposure_time) == Float64 && fieldtype(ThorcamDCXCamera, :exposure_time) == Float64
 @test ThorcamDCXCamera().exposure_time == 0.01                                  # the constructor is pure
 """)
-SKILL_EXAMPLE_GROUPS["camera"] = (min_passes = 84, prelude = FAKE_DCAM_PRELUDE, checks = raw"""
+SKILL_EXAMPLE_GROUPS["camera"] = (min_passes = 88, prelude = FAKE_DCAM_PRELUDE, checks = raw"""
 cam = SimCamera(roi = CameraROI(1, 1, 64, 32), exposure_time = 0.01)
 t = @elapsed seq = read_sequence(cam, 5)
 @test size(seq) == (32, 64, 5) && eltype(seq) == UInt16
@@ -1144,6 +1154,35 @@ abort(slow)
 @test stop_camera!(slow) === true                                               # the stop, confirmed
 @test istaskdone(timer) && camera_ok(slow)                                      # stop_camera! waited for it
 @test size(fetch(reading)) == (32, 64, 20)
+stale = SimCamera(roi = CameraROI(1, 1, 64, 32), exposure_time = 0.01, sequence_length = 2)
+old_timer = sequence(stale)
+yield()                                                                         # its timer is under way
+abort(stale)
+stale.sequence_length = 500                                                     # the later sequence outlasts the old timer
+later_timer = sequence(stale)
+wait(old_timer)
+@test stale.is_running == true                                                  # an aborted sequence's timer leaves it alone
+stale.exposure_time = 0.001
+wait(later_timer)
+@test stale.is_running == false                                                 # the latest one still clears its own flag
+stale.exposure_time = 0.01
+stale.sequence_length = 2
+replaced = sequence(stale)
+yield()
+stale.sequence_length = 500
+later_timer = sequence(stale)                                                   # replaces it, with no abort between
+wait(replaced)
+@test stale.is_running == true                                                  # a replaced sequence's timer leaves it alone
+stale.exposure_time = 0.001
+wait(later_timer)
+stale.exposure_time = 0.01
+stale.sequence_length = 2
+replaced = sequence(stale)
+yield()
+live(stale)                                                                     # a live view over a running sequence
+wait(replaced)
+@test stale.is_running == true                                                  # and so does one replaced by `live`
+abort(stale)
 struct UnknownCam <: Camera end
 @test_throws r"^no sequence reader for UnknownCam; write one \(see mc-acquire\)$" read_sequence(UnknownCam(), 1)
 @test camera_ok(UnknownCam()) == false
