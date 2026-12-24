@@ -804,11 +804,20 @@ Answers to the camera and laser items in 0.2.6's "Known issues" are marked "Answ
   `settransmission` logged a message and returned, so a caller went on as if the light were at the power it had asked
   for. With the Triggerscope's port closed, or for `settransmission` with no calibration set, they now throw an
   `ErrorException`; for a voltage or a transmission outside its range (`NaN` included) an `ArgumentError`. Nothing is
-  sent and `getdrivevoltage` still gives the last voltage sent. `set_calibration!` throws an `ArgumentError`
-  (`DimensionMismatch` for vectors of two lengths) for a table it cannot use, which it logged while keeping the old one.
-  Code that sets a voltage or a transmission before `initialize`, or before `set_calibration!`, now stops there: call them
-  first. `shutdown` with the port already closed still returns without sending. The control panel shows the reason a
-  voltage was not sent. Tested on a fake serial port; not run on a device.
+  sent, and `getdrivevoltage` gives what it gave before. They also throw when the port is open but the channel is not on
+  the 0-5 V range that `initialize` sets: two attenuators share the port, and a voltage set on the one that was not
+  initialized went out encoded for another range. Code that sets a voltage or a transmission before `initialize`, or a
+  transmission before `set_calibration!`, now stops there: call them first.
+- **Breaking:** after a command that failed on the way (a serial error, a lost reply, a Ctrl-C), `getdrivevoltage` and
+  `gettransmission` of an `LCC1620` give `NaN` until the next command. They gave the voltage before it, though the new one
+  may have reached the board.
+- **Breaking:** `set_calibration!` of an `LCC1620` throws an `ArgumentError` (`DimensionMismatch` for vectors of two
+  lengths) for a table it cannot use, which it logged while keeping the old one. A table with a `NaN` is now one of them:
+  some were taken, and every transmission then sent the same voltage. `LCC1620(; dac_channel)` throws for a channel the
+  Triggerscope does not have.
+- The attenuator panel shows the reason a voltage was not sent, sends a voltage typed again after a failure, and takes only
+  a number within the range (it sent the nearest end, and 0 V for `NaN`). `shutdown` of an `LCC1620` with the port
+  already closed still returns without sending. All of this was tested on a fake serial port; none has run on a device.
 - The three lights on NI-DAQ lines (`CrystaLaser`, `VortranLaser`, `DaqTrLight`) are one module, `DaqLightControl`
   (`src/hardware_implementations/daq_lights/`), with the operations they share, which were internal to `NIDAQcard`
   and are no longer reachable there. No call of a light behaves differently. `CrystaLaserControl`,

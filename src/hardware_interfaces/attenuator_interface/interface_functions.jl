@@ -3,8 +3,9 @@
     setdrivevoltage(attenuator::Attenuator, voltage::Float64)
 
 Set the raw drive voltage of the attenuator. When it returns, the command was sent. A
-command that was not sent throws (no open connection, or a voltage the attenuator does not
-take), and `getdrivevoltage` then still gives the last voltage sent.
+command that was not sent throws (a device that is not initialized, or a voltage it does not
+take), and `getdrivevoltage` then gives what it gave before. A command that failed on the way
+throws too; the voltage is then unknown, and `getdrivevoltage` gives `NaN` until the next one.
 
 # Arguments
 - `attenuator::Attenuator`: An Attenuator type.
@@ -18,13 +19,14 @@ end
 """
     getdrivevoltage(attenuator::Attenuator)
 
-Get the current drive voltage of the attenuator.
+Get the last drive voltage sent to the attenuator, `NaN` if it is unknown because a command
+failed on the way. The attenuator is not read.
 
 # Arguments
 - `attenuator::Attenuator`: An Attenuator type.
 
 # Returns
-- `voltage::Float64`: The current drive voltage, unit: volt.
+- `voltage::Float64`: The last drive voltage sent, unit: volt.
 """
 function getdrivevoltage(attenuator::Attenuator)
     # get the drive voltage of the attenuator
@@ -51,7 +53,7 @@ end
     gettransmission(attenuator::Attenuator)
 
 Get the current transmission of the attenuator (0 to 1), `NaN` if no
-calibration has been set.
+calibration has been set or the drive voltage is unknown.
 
 # Arguments
 - `attenuator::Attenuator`: An Attenuator type.

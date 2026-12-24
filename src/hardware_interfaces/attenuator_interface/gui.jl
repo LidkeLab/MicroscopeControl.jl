@@ -24,25 +24,33 @@ function _attenuator_panel(attenuator::Attenuator)
         range = attenuator.properties.min_voltage:0.01:attenuator.properties.max_voltage,
         startvalue = attenuator.properties.drive_voltage, width = 400, linewidth = 30)
 
-    # create a textbox for the drive voltage
+    # create a textbox for the drive voltage, which takes only a number within the range
+    lo, hi = attenuator.properties.min_voltage, attenuator.properties.max_voltage
+    in_range(s) = (x = tryparse(Float64, s); x !== nothing && lo <= x <= hi)
     textbox = Textbox(control_fig[1, 3],
-        placeholder = string(attenuator.properties.drive_voltage), validator = Float64)
+        placeholder = string(attenuator.properties.drive_voltage), validator = in_range)
 
     message = Label(control_fig[2, 1:3], "", halign = :left, color = :firebrick, tellwidth = false, word_wrap = true)
 
-    # call back for changing textbox and slider value
-    on(textbox.stored_string) do s
-        set_close_to!(slider, parse(Float64, s))
-    end
-
-    on(slider.value) do x
-        textbox.displayed_string = string(x)
+    function send(x)
         try   # shown in the window, not thrown into its event loop
             setdrivevoltage(attenuator, Float64(x))
             message.text = ""
         catch e
             message.text = sprint(showerror, e)
         end
+    end
+
+    # call back for changing textbox and slider value
+    on(textbox.stored_string) do s
+        before = slider.value[]
+        set_close_to!(slider, parse(Float64, s))
+        slider.value[] == before && send(before)   # the slider did not move, so it sent nothing: a retry after a failure
+    end
+
+    on(slider.value) do x
+        textbox.displayed_string = string(x)
+        send(x)
     end
     return control_fig
 end

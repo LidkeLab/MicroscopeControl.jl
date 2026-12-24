@@ -12,14 +12,30 @@ function initialize(attenuator::LCC1620)
     return nothing
 end
 
-# A command that is not sent throws: a caller that goes on believes the light is at the power it asked for.
+# A command that is not sent throws: a caller that goes on believes the light is at the power it asked for. The
+# attenuators of one scope share its port, so an open port does not say that this one was initialized. Its channel's
+# range does, and a voltage goes out encoded for that range.
 function AttenuatorInterface.setdrivevoltage(attenuator::LCC1620, voltage::Float64)
     lo, hi = attenuator.properties.min_voltage, attenuator.properties.max_voltage
     isopen(attenuator.scope.sp) || error("LCC1620 \"$(attenuator.unique_id)\": $voltage V was not sent, the " *
         "Triggerscope's serial port $(attenuator.scope.portname) is not open; call initialize first")
+    range = attenuator.scope.dacranges[attenuator.dac_channel]
+    range == ZEROTOFIVE || error("LCC1620 \"$(attenuator.unique_id)\": $voltage V was not sent, DAC " *
+        "$(attenuator.dac_channel) of the Triggerscope is on the range $range, not on 0-5 V; call initialize first")
     lo <= voltage <= hi || throw(ArgumentError(
         "LCC1620 \"$(attenuator.unique_id)\": $voltage V was not sent, the drive voltage goes from $lo to $hi V"))
-    setdac(attenuator.scope, attenuator.dac_channel, voltage)
+    return _send!(attenuator, voltage)
+end
+
+# Send a voltage and record it; the only place that does either.
+function _send!(attenuator::LCC1620, voltage::Float64)
+    try
+        setdac(attenuator.scope, attenuator.dac_channel, voltage)
+    catch   # the command may have gone out (a lost reply, a Ctrl-C): which voltage is on the line is not known
+        attenuator.properties.drive_voltage = NaN
+        attenuator.properties.transmission = NaN
+        rethrow()
+    end
     attenuator.properties.drive_voltage = voltage
     attenuator.properties.transmission = voltage_to_transmission(attenuator, voltage)
     return nothing
@@ -50,9 +66,11 @@ function AttenuatorInterface.set_calibration!(attenuator::LCC1620,
     length(voltages) == length(transmissions) || throw(DimensionMismatch(
         "$(length(voltages)) voltages and $(length(transmissions)) transmissions; they must have the same length"))
     length(voltages) >= 2 || throw(ArgumentError("the calibration table needs at least 2 points"))
-    issorted(voltages) || throw(ArgumentError("voltages must be sorted in increasing order"))
-    issorted(transmissions) || issorted(transmissions; rev=true) || throw(ArgumentError(
-        "transmissions must be monotonic so settransmission can invert the table"))
+    # by differences, which are false for NaN: `issorted` takes NaN as the largest number
+    all(>=(0), diff(voltages)) || throw(ArgumentError("voltages must be numbers sorted in increasing order"))
+    steps = diff(transmissions)
+    all(>=(0), steps) || all(<=(0), steps) || throw(ArgumentError(
+        "transmissions must be numbers that only rise or only fall, so settransmission can invert the table"))
     attenuator.properties.cal_voltages = copy(voltages)
     attenuator.properties.cal_transmissions = copy(transmissions)
     attenuator.properties.transmission =
@@ -64,10 +82,10 @@ end
     voltage_to_transmission(attenuator::LCC1620, voltage::Float64)
 
 Look up the transmission for a given drive voltage from the calibration table.
-Returns `NaN` if no calibration is set.
+Returns `NaN` if no calibration is set, or for the `NaN` of an unknown voltage.
 """
 function voltage_to_transmission(attenuator::LCC1620, voltage::Float64)
-    if isempty(attenuator.properties.cal_voltages)
+    if isempty(attenuator.properties.cal_voltages) || isnan(voltage)
         return NaN
     end
     return interp1(attenuator.properties.cal_voltages,
@@ -102,16 +120,10 @@ Drive the DAC channel to `min_voltage` (0 V = full transmission on the
 LCC1620). The Triggerscope serial port is left open — it may be shared with
 another attenuator; shut the scope down separately when done with all
 channels. With the port already closed it sends nothing and returns: the
-channel, and the recorded drive voltage, stay at the last voltage sent.
+channel, and the recorded drive voltage, stay as they are.
 """
 function shutdown(attenuator::LCC1620)
-    if !isopen(attenuator.scope.sp)
-        return nothing
-    end
-    setdac(attenuator.scope, attenuator.dac_channel, attenuator.properties.min_voltage)
-    attenuator.properties.drive_voltage = attenuator.properties.min_voltage
-    attenuator.properties.transmission =
-        voltage_to_transmission(attenuator, attenuator.properties.min_voltage)
+    isopen(attenuator.scope.sp) && _send!(attenuator, attenuator.properties.min_voltage)
     return nothing
 end
 
