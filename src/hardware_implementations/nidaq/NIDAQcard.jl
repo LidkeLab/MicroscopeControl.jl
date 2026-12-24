@@ -19,7 +19,6 @@ public digital_line, write_line
 
 include("types.jl")
 include("interface_methods.jl")
-include("voltage_lights.jl")
 include("modulator.jl")
 
 end

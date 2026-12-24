@@ -234,17 +234,36 @@ end
         @test isempty(daq.open_tasks)
     end
 
+    @testset "The three lights share one module; the old module names reach it" begin
+        for (old, T) in ((:CrystaLaserControl, CrystaLaser), (:VortranLaserControl, VortranLaser),
+                         (:TransmissionDaqControl, DaqTrLight))
+            @test getproperty(getproperty(MC, old), nameof(T)) === T
+            @test getproperty(getproperty(MC.HardwareImplementations, old), nameof(T)) === T
+            @test Base.isexported(MC, old)
+            # `using` the old module brings its name, its light and the shared verbs into a caller's module.
+            for parent in (:(MicroscopeControl), :(MicroscopeControl.HardwareImplementations))
+                caller = Module()
+                Core.eval(caller, :(import MicroscopeControl))
+                Core.eval(caller, Expr(:using, Expr(:., (parent isa Symbol ? (parent,) :
+                    (:MicroscopeControl, :HardwareImplementations))..., old)))
+                @test Core.eval(caller, :($old.$(nameof(T)))) === T
+                @test Core.eval(caller, nameof(T)) === T
+                @test Core.eval(caller, :light_on) === light_on
+            end
+        end
+    end
+
     @testset "DaqTrLight with a do_channel: construction and export" begin
         daq = RecordingDAQ()
         lamp = DaqTrLight(; daq, unique_id="lamp", channel=AO, do_channel=DO)
         @test lamp.channel == AO && lamp.do_channel == DO && lamp.channelsDO == [DO]
         @test isempty(daq.calls)                                   # named channels: no discovery
-        @test MC.HardwareImplementations.TransmissionDaqControl.has_enable_line(lamp)
+        @test MC.HardwareImplementations.DaqLightControl.has_enable_line(lamp)
         attributes = export_state(lamp)[1]
         @test attributes["channel"] == AO && attributes["do_channel"] == DO
         one_line = DaqTrLight(; daq, channel=AO)
         @test one_line.do_channel == "" && !haskey(export_state(one_line)[1], "do_channel")
-        @test !MC.HardwareImplementations.TransmissionDaqControl.has_enable_line(one_line)
+        @test !MC.HardwareImplementations.DaqLightControl.has_enable_line(one_line)
         @test_throws ArgumentError DaqTrLight(; daq, channel=AO, do_channel=" ")
     end
 
@@ -329,7 +348,7 @@ end
         # Without do_channel nothing changes: the empty channel is still built, and still throws at the first command.
         daq = RecordingDAQ(devices=["Fake1"])
         light = @test_logs (:warn, r"not available") DaqTrLight(; daq)
-        @test light.channel == "" && !MC.HardwareImplementations.TransmissionDaqControl.has_enable_line(light)
+        @test light.channel == "" && !MC.HardwareImplementations.DaqLightControl.has_enable_line(light)
     end
 
     @testset "Validation and truthful voltage metadata" begin

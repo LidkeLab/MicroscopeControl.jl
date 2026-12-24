@@ -49,10 +49,10 @@ function DaqTrLight(;
     device_index::Int=2,
     daq::DAQ=NIdaq(), channel::Union{Nothing,String}=nothing,
     do_channel::Union{Nothing,String}=nothing)
-    do_channel === nothing || NIDAQcard.digital_line(do_channel, "DaqTrLight $unique_id: do_channel")
+    do_channel === nothing || digital_line(do_channel, "DaqTrLight $unique_id: do_channel")
     if channel === nothing
-        channelsAO, channelsDO = NIDAQcard._light_channels(daq, unique_id, device_index)
-        channel = NIDAQcard._discovered_channel(channelsAO, 1)
+        channelsAO, channelsDO = _light_channels(daq, unique_id, device_index)
+        channel = _discovered_channel(channelsAO, 1)
         # An enable line with no level channel would switch the lamp on at an unknown level.
         do_channel !== nothing && isempty(channel) && throw(ArgumentError(
             "DaqTrLight $unique_id: no AO channel found on NI-DAQ device $device_index; pass channel with do_channel"))

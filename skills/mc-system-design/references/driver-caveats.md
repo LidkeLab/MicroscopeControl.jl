@@ -185,7 +185,7 @@ on open **[guarantee, 0.2.7-DEV]**.
 ## DAQ voltage-light state (since 0.2.7)
 
 This section is the one statement of these rules in the skills; the others point
-here. Traced from `nidaq/voltage_lights.jl` and `vortran_laser_488/interface_methods.jl`,
+here. Traced from `daq_lights/voltage_lights.jl` and `daq_lights/vortran_laser_488/interface_methods.jl`,
 and tested against a recording `DAQ` (`test/daq_lights.jl`), not on hardware. The
 single-line lights are `CrystaLaser` and a `DaqTrLight` built without `do_channel`:
 one AO line carries both level and emission. `VortranLaser`, and a `DaqTrLight` built with

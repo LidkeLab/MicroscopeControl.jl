@@ -77,9 +77,8 @@ source, not observed. The checks owed on a device are the steps of `test/hardwar
   a driver outside the package that uses them still works. A new testset, "Package doors" (`test/package_doors.jl`),
   fails when a package module takes a name from another package module that the owning module neither exports nor
   declares `public`. It reads the code of every method of the package (comprehension closures included), the types in
-  signatures, the supertypes and fields of the package's types, and every name a module imports or aliases; it lists the
-  NI-line lights' calls of 12 `NIDAQcard` helpers as expected crossings, by light, until the three lights become one
-  module. It needs Julia 1.12 or later and is skipped on 1.11.
+  signatures, the supertypes and fields of the package's types, and every name a module imports or aliases. It needs
+  Julia 1.12 or later and is skipped on 1.11.
 - **`IDSPeakCamera`**: a driver for IDS USB3 Vision cameras through the IDS peak comfortC library
   (`ids_peak_comfort_c.dll`, IDS peak 26.06.2, library 1.16.0), opened by serial number, written by Ali Kazemi against
   a U3-3040CP-M-GL. `capture`, `live`, `sequence`, `abort`, `getlastframe`, `getdata`, `export_state` and the shared
@@ -114,7 +113,7 @@ source, not observed. The checks owed on a device are the steps of `test/hardwar
   level (AO, volts) and `do_channel` the emission (DO), one digital line (`.../portN/lineK`; a port, a range or a
   list throws `ArgumentError`). With `do_channel`, an AO channel that discovery does not find throws `ArgumentError`
   at construction instead of leaving `channel` empty. It behaves as `VortranLaser` does, sharing its
-  implementation, now in NIDAQcard's `voltage_lights.jl` (`_enable_line_*`): `setpower` writes the level whether on
+  implementation, now in `daq_lights/voltage_lights.jl` (`_enable_line_*`): `setpower` writes the level whether on
   or off, `light_on`/`light_off` drive the line, `initialize` drives it low, `shutdown` attempts the line low and
   0 V and reports every failure, and a failed write to the line records possible emission. `export_state` adds
   `do_channel`. Without the keyword (`nothing`, the default) nothing changes: one AO line, as before. The field is
@@ -801,6 +800,16 @@ Answers to the camera and laser items in 0.2.6's "Known issues" are marked "Answ
 
 ### Changed
 
+- The three lights on NI-DAQ lines (`CrystaLaser`, `VortranLaser`, `DaqTrLight`) are one module, `DaqLightControl`
+  (`src/hardware_implementations/daq_lights/`), with the operations they share, which were internal to `NIDAQcard`
+  and are no longer reachable there. No call of a light behaves differently. `CrystaLaserControl`,
+  `VortranLaserControl` and `TransmissionDaqControl` are now other names for it, so `using` them and calls qualified
+  with them still find their light. Two things differ. `using` any one of the three names now brings in all three lights
+  and their panel names, so code that also brings in, say, another module's `VortranLaser` gets `UndefVarError` for that
+  name; import the one name wanted instead (`using MicroscopeControl: CrystaLaser`). And the names of the whole package
+  that could be reached through the old `VortranLaserControl`, such as `VortranLaserControl.SimLight`, are gone from it;
+  take them from `MicroscopeControl`. `parentmodule(CrystaLaser)`, and the module in a type's printed name where Julia
+  prints one, is `DaqLightControl`.
 - `MCLStage`: `singleread`, `singlewrite` and `getcalibration` throw `ArgumentError` for an axis outside 1 to 3.
   They logged an error and returned `false`.
 - **Breaking:** `createtask(::NIdaq, ...)` returns an `NIDAQmx.DAQTask` (`NIDAQmx.AITask`, `AOTask`, `DITask` or
