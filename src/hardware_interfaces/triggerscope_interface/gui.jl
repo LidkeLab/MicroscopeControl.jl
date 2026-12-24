@@ -19,6 +19,11 @@ ex: For the Triggerscope this will initiate serial communication and close seria
 """
 function gui(trig::TRIG)
     @info "Creating GUI for " trig.devicename
+    display(GLMakie.Screen(), _trig_panel(trig))
+end
+
+"The figure of `gui(trig)`, not shown."
+function _trig_panel(trig::TRIG)
 
     #Create the GUI window
     trig_gui_fig = Figure()
@@ -36,6 +41,17 @@ function gui(trig::TRIG)
 
     on(stopbutton.clicks) do event
         shutdown(trig)
+    end
+
+    message = Label(trig_gui_fig[7, 1:4], "", halign = :left, color = :firebrick, tellwidth = false, word_wrap = true)
+    "Send what a box asks for. An error is shown in the window, not thrown into its event loop, which would end it."
+    function send(command)
+        try
+            command()
+            message.text = ""
+        catch e
+            message.text = sprint(showerror, e)
+        end
     end
 
     #Discovery the number of outputs and inputs, in order to create the necessary output and input fields
@@ -61,10 +77,11 @@ function gui(trig::TRIG)
 
         on(outputvalue.stored_string) do event
             outputchannel = Int(outputdropdown.selection[])
-            value = parse(trig.outputs[i].datatype, outputvalue.stored_string[])
-            setoutputvalue(trig, trig.outputs[i], outputchannel, value)
-            outputdisplay.text = string(getoutputvalue(trig, trig.outputs[i], outputchannel))
-
+            send() do
+                value = parse(trig.outputs[i].datatype, outputvalue.stored_string[])
+                setoutputvalue(trig, trig.outputs[i], outputchannel, value)
+                outputdisplay.text = string(getoutputvalue(trig, trig.outputs[i], outputchannel))
+            end
         end
 
         if trig.outputs[i].israngevariable == true #build a range dropdown with range options\
@@ -73,9 +90,11 @@ function gui(trig::TRIG)
 
             on(rangeenter.stored_string) do event
                 outputchannel = Int(outputdropdown.selection[])     #assumed enumerated range type (only integer input is valid)
-                range = parse(Int, rangeenter.stored_string[])
-                setoutputrange(trig, trig.outputs[i], outputchannel, range)
-                rangedisplay.text = string(trig.outputs[i].ranges[outputchannel])
+                send() do
+                    range = parse(Int, rangeenter.stored_string[])
+                    setoutputrange(trig, trig.outputs[i], outputchannel, range)
+                    rangedisplay.text = string(trig.outputs[i].ranges[outputchannel])
+                end
             end
         end
 
@@ -106,5 +125,5 @@ function gui(trig::TRIG)
 
     end
 
-    display(GLMakie.Screen(), trig_gui_fig)
+    return trig_gui_fig
 end

@@ -469,8 +469,7 @@ source, not observed. The checks owed on a device are the steps of `test/hardwar
   `getangle` and `export_state` read the voltages, and `getangle` the calibration, under the device lock, as
   `getvoltage` does. One lock covers both axis writes
   and the update of the recorded voltages, and a panel slider sends the commanded value for the other axis. The
-  Triggerscope backend checks the board's reply to every `RANGE` and `DAC` command (`!` and the command echoed, per the
-  interface specification) and throws on anything else. The NI backend refuses to open a second device on the
+  Triggerscope backend throws when the board does not take a `RANGE` or `DAC` command (see "Changed"). The NI backend refuses to open a second device on the
   tasks it holds, and releases the tasks it created when an open fails. `export_state` of a
   steerer saves with `save_h5`. The Triggerscope backend sends no `CLEAR_ALL`, so a shared board keeps other devices'
   sequences. Public, not exported (`MicroscopeControl.<name>`): the calibration arithmetic, `checklimits`,
@@ -804,12 +803,23 @@ Answers to the camera and laser items in 0.2.6's "Known issues" are marked "Answ
 - **Breaking, not yet run on a board:** a `Triggerscope4` command throws when the board does not take it. The driver read
   the board's reply and returned it without looking, so a refused voltage, range or TTL command looked like one that
   worked, and the driver's record of the range could differ from the board's. The vendor's specification answers a
-  valid command with `!` and the command; for `setdac`, `setrange`, `setttl`, `focus`, `arm`, `clearall`, `cleartable`,
-  `timecycles`, `trigmode`, `progdac`, `progttl`, `progfocus` and `progdelay` any other line is now an `ErrorException`
-  that quotes it, and nothing is recorded. They wait at most `replytimeout` seconds for it, a new keyword of
-  `Triggerscope4` (default 1 s; the limit was `rwtimeout`, 10 s). An `LCC1620` on the scope throws with it. The
+  valid command with `!` and the command. `setdac`, `setrange`, `setttl`, `focus`, `arm`, `clearall`, `cleartable`,
+  `timecycles`, `trigmode`, `progdac`, `progttl`, `progfocus`, `progdelay` and `progwave` wait for that line at most
+  `replytimeout` seconds, a new keyword of `Triggerscope4` (default 1 s; the limit was `rwtimeout`, 10 s), and read past any
+  other: the board sends `!SAFE` on its own after `arm`, and a reply can come late. Without it they throw an
+  `ErrorException` that quotes the lines that came, and nothing is recorded. An `LCC1620` on the scope throws with them. The
   specification does not say what a refused command gets, and no board has been asked: `test/hardware/triggerscope.jl`
-  asks one, prints every reply and how long it took, and is to be run before an instrument takes this version.
+  asks one, prints every line and how long it took, and is to be run before an instrument takes this version. `progwave`
+  sends eight of the ten values that the specification lists, as before, so expect it to throw.
+- **Breaking, not yet run on a board:** when the port of a `Triggerscope4` is opened, `scope.dacranges` goes back to the
+  ranges given to the constructor, or to those last saved with `savesettings` (the new field `savedranges`). The
+  specification says that the board loads its saved ranges each time; the driver kept the ranges set before, so after
+  `shutdown` and `initialize`, or after a serial error, a voltage could go out encoded for another range. Set the
+  ranges again after opening the port. An `LCC1620` throws until its own `initialize` has done so.
+- `Triggerscope4`: a reply that does not come no longer closes and reopens the port, which put the board back on its saved
+  ranges; other serial errors still do. A Ctrl-C during a command comes through as an `InterruptException`; it was turned
+  into a serial error and reset the port. A `rwtimeout` such as 2.01 no longer makes every command fail (LibSerialPort takes
+  whole milliseconds). The Triggerscope panel shows the reason a command failed and goes on; an error ended its event loop.
 - **Breaking:** the `LCC1620` attenuator throws when it does not send a command. `setdrivevoltage` and
   `settransmission` logged a message and returned, so a caller went on as if the light were at the power it had asked
   for. With the Triggerscope's port closed, or for `settransmission` with no calibration set, they now throw an

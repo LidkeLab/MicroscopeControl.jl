@@ -169,4 +169,4 @@ testset checks the backend's write log. Zero writes 0 V once and moves the
 sliders back without writing their grid-rounded values. A refused command is
 shown in the readout, not thrown out of the callback.
 
-`gui(::TRIG)` exists for `Triggerscope4`; `MLSLM` has no `gui` at all.
+`gui(::TRIG)` exists for `Triggerscope4`, and shows the reason a command failed in red; `MLSLM` has no `gui` at all.

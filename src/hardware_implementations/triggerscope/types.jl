@@ -55,19 +55,20 @@ operating system lists: on a machine without the default `"COM3"`, `Triggerscope
 error (`SP_ERR_ARG`), so pass a real `portname`. `initialize` opens the port (see [`openport`](@ref)) and
 sends the acknowledgement test, `shutdown` closes it.
 
-Every command function (`setdac`, `setttl`, `arm`, ...) writes one ASCII command line to the port, sleeps
-`compause`, reads one response line, and returns that line as a `String`. If the write or the read throws, the port is closed and reopened and an error is raised that
-names the port and the cause. Each command runs under `scope.lock`, with the serial timeouts re-armed first,
-so the limit is that of one command. A command that the vendor's specification answers with its echo throws when the
-board answers anything else, or nothing within `replytimeout` seconds: `setdac`, `setrange`, `setttl`, `focus`,
-`arm`, `clearall`, `cleartable`, `timecycles`, `trigmode`, `progdac`, `progttl`, `progfocus` and `progdelay`. The others
-(`acknowledgetest`, `getstatus`, `runtest`, `reset`, `savesettings`, `progwave`) return the line unread and wait up to
-`rwtimeout`. `[limitation]` Written from the specification; not yet run on a board (`test/hardware/triggerscope.jl`).
+Every command function (`setdac`, `setttl`, `arm`, ...) writes one ASCII command line to the port and returns the board's
+reply line as a `String`. The vendor's specification answers a command that the board takes with its echo, and the
+command throws when none comes within `replytimeout` seconds: `setdac`, `setrange`, `setttl`, `focus`, `arm`, `clearall`,
+`cleartable`, `timecycles`, `trigmode`, `progdac`, `progttl`, `progfocus`, `progdelay` and `progwave`. The others
+(`acknowledgetest`, `getstatus`, `runtest`, `reset`, `savesettings`) return the first line that comes within `rwtimeout`,
+whatever it says. When the port itself fails, it is closed and opened anew and an error names the port and the cause.
+Each command runs under `scope.lock`, with a limit of its own.
+`[limitation]` Written from the specification; not yet run on a board (`test/hardware/triggerscope.jl`).
 
 Fields a caller reads or sets: `portname`, `baudrate`, `rwtimeout` (s, read and write timeout), `replytimeout` (s, the
 longest wait for the echo of a command, at most `rwtimeout`),
-`compause` (s, pause after each write and each read), `dacranges` (the range assumed per DAC channel
-when converting volts), `dacvalues` and `ttlvalues`, `trigmode`. `dacvalues` and `ttlvalues` are a cache, not a
+`compause` (s, pause after each write and each reply), `dacranges` (the range assumed per DAC channel
+when converting volts), `savedranges` (the ranges taken to be on the board's card, which it loads when its port is
+opened: those given to the constructor, or the last ones saved with `savesettings`), `dacvalues` and `ttlvalues`, `trigmode`. `dacvalues` and `ttlvalues` are a cache, not a
 readback: the panel's `setoutputvalue`, `progdac` and `progttl` update them once the board has taken the command, and
 `setdac` and `setttl` do not touch them; a voltage whose code falls outside 0 to
 65535 throws before anything is sent. `lock` (a `ReentrantLock`) serializes the commands of tasks that share the scope. The
@@ -110,14 +111,15 @@ mutable struct Triggerscope4 <: TRIG #This is a "Data Aquistion Device
     # one scope. Every command function holds it across its write and its reply read.
     lock::ReentrantLock
     replytimeout::Float64   # seconds to wait for the echo of a command (see `command!`)
+    savedranges::Vector{Range}   # what the board loads when its port is opened (see `openport`)
 end
 
-# The positional form without the lock and the reply limit (the field list before they were added) still works.
+# The positional form without the last three (the field list before they were added) still works.
 Triggerscope4(devicename, portname, baudrate, rwtimeout, compause, sp, dacresolution, dacoutputs, dacvalues, dacranges,
     ttloutputs, ttlvalues, ttloutputranges, ttlinputs, ttlreadings, ttlinputranges, trigmode, outputs, inputs) =
     Triggerscope4(devicename, portname, baudrate, rwtimeout, compause, sp, dacresolution, dacoutputs, dacvalues, dacranges,
         ttloutputs, ttlvalues, ttloutputranges, ttlinputs, ttlreadings, ttlinputranges, trigmode, outputs, inputs,
-        ReentrantLock(), 1.0)
+        ReentrantLock(), 1.0, copy(dacranges))
 
 #constructor for the Triggerscope4 object
 
@@ -132,8 +134,8 @@ is a complete call. The remaining keywords (`dacresolution=16`, `dacvalues`, `tt
 declared element type (`Vector{Int}`, `Vector{Range}`, `Vector{Bool}`, `Vector{Tuple{Bool,Bool}}`).
 `portname` is a serial port name (`"COM3"` is a Windows name) and must exist on the machine, or the call
 throws (see [`Triggerscope4`](@ref)). The constructor does not open the port and does
-not send `dacranges` to the device: the device keeps whatever ranges it has until [`setrange`](@ref) is called,
-so set the ranges to match `dacranges` before relying on voltage conversion.
+not send `dacranges` to the device: the board loads the ranges on its card when its port is opened, and keeps them until
+[`setrange`](@ref) is called. Give those as `dacranges`, or call `setrange` before relying on voltage conversion.
 """
 function Triggerscope4(;
     devicename::String = "Triggerscope4",
@@ -170,7 +172,7 @@ function Triggerscope4(;
     inputs = Vector{Input}(undef, 1) #TTL inputs
     inputs[1] = Input("TTL", Bool, ttlinputs, [false, true], ttlreadings, false)
 
-    return Triggerscope4(devicename, portname, baudrate, rwtimeout, compause, sp, dacresolution, dacoutputs, dacvalues, dacranges, ttloutputs, ttlvalues, ttloutputranges, ttlinputs, ttlreadings, ttlinputranges, trigmode, outputs, inputs, ReentrantLock(), replytimeout)
+    return Triggerscope4(devicename, portname, baudrate, rwtimeout, compause, sp, dacresolution, dacoutputs, dacvalues, dacranges, ttloutputs, ttlvalues, ttloutputranges, ttlinputs, ttlreadings, ttlinputranges, trigmode, outputs, inputs, ReentrantLock(), replytimeout, copy(dacranges))
 end
 
 mutable struct CommandSignal

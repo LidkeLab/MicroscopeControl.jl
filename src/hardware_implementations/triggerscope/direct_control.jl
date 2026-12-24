@@ -69,8 +69,8 @@ end
 
 Set the output range of DAC channel `dacchannel` by sending `RANGE<channel>,<code>` (the integer value of
 `range`) and return the response line. `scope.dacranges[dacchannel]` is updated only once the board has taken the
-command, so a failed or refused one leaves the stored range, and the board, as they were. Later voltage
-conversions use the new range.
+command. Later voltage conversions use the new range. After a call that threw the board may be on either range (its
+echo may have been late): set the range again before a voltage.
 """
 function setrange(scope::Triggerscope4, dacchannel::Int, range::Range)
     # the range-cache update, the write and its reply in one transaction, so no DAC code is encoded against a
@@ -117,14 +117,17 @@ end
 """
     reset(scope::Triggerscope4) -> String
 
-Send `RESET` and return the response line. Extends `Base.reset`; it is not exported from the Triggerscope
-module for that reason.
+Send `RESET` and return the response line. The board loads the ranges on its card, so `scope.dacranges` goes back to
+`scope.savedranges`. Extends `Base.reset`; it is not exported from the Triggerscope module for that reason.
+`[limitation]` The vendor's specification names no reply line, and says that the serial connection closes: without a
+line this throws after `rwtimeout`, though the board may have been reset.
 """
 function Base.reset(scope::Triggerscope4)
     #create the command string
     commandstring = "RESET\n"
     return lock(scope.lock) do   # the write and its reply together: several devices and tasks may share one scope
         writecommand(scope, commandstring)
+        copyto!(scope.dacranges, scope.savedranges)
         readresponse(scope)
     end
 end
@@ -132,14 +135,17 @@ end
 """
     savesettings(scope::Triggerscope4) -> String
 
-Send `SAVESETTINGS` and return the response line. What the device stores is defined by the vendor, not
-by this code.
+Send `SAVESETTINGS` and return the response line. The board writes its DAC ranges and trigger mode to its card, and
+loads them each time its port is opened; `scope.savedranges` takes the ranges of `scope.dacranges`.
+`[limitation]` The vendor's specification names no reply line: without one this throws after `rwtimeout`, though the
+board may have saved them.
 """
 function savesettings(scope::Triggerscope4)
     #create the command string
     commandstring = "SAVESETTINGS\n"
     return lock(scope.lock) do   # the write and its reply together: several devices and tasks may share one scope
         writecommand(scope, commandstring)
+        copyto!(scope.savedranges, scope.dacranges)
         readresponse(scope)
     end
 end

@@ -6,7 +6,6 @@
 function TrigInterface.initialize(scope::Triggerscope4)
     @info "Connecting to serial port '$(scope.portname)'..."
     
-    # Create connection using openport function
     openport(scope)
     
     # Julia assumes connection was successful after opening
@@ -17,6 +16,7 @@ function TrigInterface.initialize(scope::Triggerscope4)
         response = acknowledgetest(scope)
         @info "Triggerscope version: $response"
     catch e
+        e isa InterruptException && rethrow()
         @warn "Could not get version information: $e"
     end
 end

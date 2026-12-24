@@ -397,17 +397,7 @@ end
     @test getvoltage(galvo) == (xs[end], ys[end])
 end
 
-@testset "Triggerscope reply check" begin
-    check = BeamSteeringBackends.check_reply
-    @test check("!DAC1,65535", "DAC1,65535") === nothing
-    @test check("!DAC1, 65535\r", "DAC1,65535") === nothing        # whitespace is not significant
-    for bad in ("", "?", "DAC1,65535", "!DAC2,65535", "!DAC1,6553", "!RANGE1,4", nothing, 3)
-        @test_throws ErrorException check(bad, "DAC1,65535")
-    end
-    @test_throws "did not accept DAC1,65535" check("?", "DAC1,65535")
-end
-
-@testset "Triggerscope backend checks the board's reply" begin
+@testset "Triggerscope backend: a command the board refuses" begin
     scope = fake_triggerscope()
     function newgalvo()
         FakeBoard.reset!()
@@ -431,7 +421,7 @@ end
 
     # A refused park throws from shutdown, after the device is closed.
     push!(FakeBoard.refuse, "DAC1,")
-    @test_throws "did not accept DAC1,32768" shutdown(galvo)
+    @test_throws "DAC1,32768 was not accepted" shutdown(galvo)
     @test !galvo.isopen
     @test all(isnan, getvoltage(galvo))
 
@@ -441,11 +431,6 @@ end
     g2 = Galvo(TriggerscopeBackend(scope; range=PLUSMINUS5, owns_device=false))
     @test_throws ErrorException initialize(g2)
     @test !g2.isopen && FakeBoard.commands == ["RANGE1,3", "RANGE2,3"]
-
-    # An empty reply is refused the same way.
-    FakeBoard.reset!()
-    FakeBoard.reply[] = ""
-    @test_throws ErrorException initialize(Galvo(TriggerscopeBackend(scope; owns_device=false)))
     FakeBoard.reset!()
 end
 
@@ -678,7 +663,7 @@ end
     @test FakeBoard.port == [:open]
     empty!(FakeBoard.commands)
     push!(FakeBoard.refuse, "DAC1,")
-    @test_throws "did not accept DAC1,32768" shutdown(g)
+    @test_throws "DAC1,32768 was not accepted" shutdown(g)
     @test FakeBoard.commands == ["DAC1,32768", "DAC2,32768"]
     @test FakeBoard.port == [:open, :close]
     @test !g.isopen && all(isnan, getvoltage(g))

@@ -1,41 +1,47 @@
 # The Triggerscope driver against a fake serial port.
 #
-# There is no Triggerscope on any build machine. The driver's serial calls go through five one-line wrappers in
-# `triggerscope/helper_functions.jl` (`_new_port`, `_arm_timeouts!`, `_flush_port!`, `_send!`, `_receive!`), and
-# `openport` and `closeport` are plain functions of the same module. Defining methods with the same signatures in
-# that module replaces them (the seam of `tcube_fake_sdk.jl`), so the constructor, `writecommand`, `readresponse`
+# There is no Triggerscope on any build machine. The driver's serial calls go through six short wrappers in
+# `triggerscope/helper_functions.jl` (`_new_port`, `_open!`, `_arm_timeouts!`, `_flush_port!`, `_send!`, `_receive!`), and
+# `closeport` is a plain function of the same module. Defining methods with the same signatures in
+# that module replaces them (the seam of `tcube_fake_sdk.jl`), so the constructor, `openport`, `writecommand`, `next_line`
 # and every command function run unmodified against a recorder, and no test reaches the host's serial layer: the
 # fake `_new_port` builds a never-opened `SerialPort` on a NULL port (`sp_get_port_by_name` refuses a made-up name
 # on Linux, which failed CI), and libserialport's `sp_free_port` ignores NULL when the finalizer runs.
 #
 # The fake models the defect the per-command timeout fixes: LibSerialPort's read timeout is a CUMULATIVE budget.
-# Each `_receive!` spends `cost_s` of it, and once it is spent the read throws, as LibSerialPort's `Timeout` does.
+# Each `_receive!` spends `cost_s` of it, and once it is spent the read throws LibSerialPort's `Timeout`.
 # `_arm_timeouts!` refills it.
 #
 # The board is modeled from the vendor's interface specification: it echoes a command it takes with a leading `!`. What
-# it answers to one it does not take is not in the specification, so the tests try several lines, and none at all.
+# it answers to one it does not take is not in the specification, so the tests try several lines, and none at all. Its
+# lines are on the wire from the moment they arrive until they are read or flushed, so a test can have a reply come late
+# (in real time) or the board send a line that nothing asked for.
 #
 # Like the other fakes, the replacements are global and permanent for the process, which is why runtests.jl includes
 # this file after the others (only `attenuator.jl` and `hardware_scripts.jl`, which use the fake, follow it). Julia
 # prints a "Method definition ... overwritten" warning for each.
 
 module FakeTriggerscopePort
+const LibSerialPort = Main.MicroscopeControl.HardwareImplementations.Triggerscope.LibSerialPort
 
 mutable struct PortState
     budget_s::Float64        # what is left of the read timeout
-    cost_s::Float64          # what one reply read spends of it
+    cost_s::Float64          # what one reply read spends of it, without waiting
     events::Vector{Tuple{Symbol,Any}}   # (:new_port | :arm | :flush | :send | :receive | :open | :close, detail)
-    fail_send::Bool          # the next `_send!` throws
-    send_delay_s::Float64    # a `_send!` yields this long, so another task could interleave
-    command::String          # the last command sent, which the next reply answers ("" once it has)
-    answer::Function         # the board: the reply line to a command, or `nothing` for no reply
+    fail_send::Bool          # the next write throws
+    fail_receive::Union{Nothing,Exception}   # the next read throws this
+    send_delay_s::Float64    # a write yields this long, so another task could interleave
+    answer::Function         # the board: what it sends for a command (see `lines`)
+    wire::Vector{Tuple{Float64,String}}      # when each line on its way arrives, and the line
 end
 
-"A board that takes every command: the echo, or a line of its own for the commands with another reply; no line unasked."
-board(command) = isempty(command) ? nothing : any(p -> startswith(command, p), ("*", "STAT?", "TEST?", "RESET", "SAVESETTINGS", "PROG_WAVE")) ? "OK" :
-    "!" * chomp(command)
+"A board that takes every command: the echo, or a line of its own for the commands with another reply."
+board(command) = any(p -> startswith(command, p), ("*", "STAT?", "TEST?", "RESET", "SAVESETTINGS")) ? "OK" : "!" * chomp(command)
 
-const STATE = PortState(0.0, 0.001, Tuple{Symbol,Any}[], false, 0.0, "", board)
+"What an `answer` returns, as `delay in s => line` pairs: a line comes at once, `nothing` is no line at all."
+lines(answer) = answer === nothing ? () : answer isa AbstractString ? (0.0 => answer,) : answer
+
+const STATE = PortState(0.0, 0.001, Tuple{Symbol,Any}[], false, nothing, 0.0, board, Tuple{Float64,String}[])
 const STATE_LOCK = ReentrantLock()
 
 function reset!(; cost_s = 0.001, send_delay_s = 0.0)
@@ -44,8 +50,10 @@ function reset!(; cost_s = 0.001, send_delay_s = 0.0)
         STATE.cost_s = cost_s
         empty!(STATE.events)
         STATE.fail_send = false
+        STATE.fail_receive = nothing
         STATE.send_delay_s = send_delay_s
         STATE.answer = board
+        empty!(STATE.wire)
     end
     return nothing
 end
@@ -53,6 +61,45 @@ end
 record!(kind, detail = nothing) = lock(() -> push!(STATE.events, (kind, detail)), STATE_LOCK)
 events() = lock(() -> copy(STATE.events), STATE_LOCK)
 count_events(kind) = count(e -> e[1] === kind, events())
+"The commands sent since the last `reset!`, without the newline."
+sent() = [String(chomp(e[2][2])) for e in events() if e[1] === :send]
+
+function arm!(seconds)
+    record!(:arm, seconds)
+    STATE.budget_s = seconds
+    return nothing
+end
+
+function flush!()
+    record!(:flush)
+    now = time()
+    lock(() -> filter!(((arrives, _),) -> arrives > now, STATE.wire), STATE_LOCK)
+    return nothing
+end
+
+function send!(command)
+    STATE.fail_send && (STATE.fail_send = false; error("fake serial write failure"))
+    record!(:send, (current_task(), command))
+    STATE.send_delay_s > 0 && sleep(STATE.send_delay_s)
+    arrivals = [(time() + delay, line) for (delay, line) in lines(STATE.answer(command))]
+    lock(() -> sort!(append!(STATE.wire, arrivals); by = first), STATE_LOCK)
+    return nothing
+end
+
+function receive!()
+    e = STATE.fail_receive
+    e === nothing || (STATE.fail_receive = nothing; throw(e))
+    late = isempty(STATE.wire) ? Inf : max(first(STATE.wire)[1] - time(), 0.0)
+    if late + STATE.cost_s > STATE.budget_s
+        isfinite(late) && sleep(min(late, STATE.budget_s))   # an empty wire is not waited for
+        STATE.budget_s = 0.0
+        throw(LibSerialPort.Timeout())
+    end
+    sleep(late)
+    STATE.budget_s -= late + STATE.cost_s
+    record!(:receive, current_task())
+    return lock(() -> popfirst!(STATE.wire)[2], STATE_LOCK)
+end
 
 end # module
 
@@ -63,36 +110,11 @@ const TS_MODULE = MicroscopeControl.HardwareImplementations.Triggerscope
         Main.FakeTriggerscopePort.record!(:new_port, portname)
         return LibSerialPort.SerialPort(Ptr{LibSerialPort.Lib.SPPort}(C_NULL), false, false)
     end
-    function _arm_timeouts!(sp, seconds)
-        S = Main.FakeTriggerscopePort.STATE
-        lock(() -> (S.budget_s = seconds), Main.FakeTriggerscopePort.STATE_LOCK)
-        Main.FakeTriggerscopePort.record!(:arm, seconds)
-        return nothing
-    end
-    _flush_port!(sp) = (Main.FakeTriggerscopePort.record!(:flush); nothing)
-    function _send!(sp, commandstring)
-        S = Main.FakeTriggerscopePort.STATE
-        S.fail_send && (S.fail_send = false; error("fake serial write failure"))
-        S.command = commandstring
-        Main.FakeTriggerscopePort.record!(:send, (current_task(), commandstring))
-        S.send_delay_s > 0 && sleep(S.send_delay_s)
-        return nothing
-    end
-    function _receive!(sp)
-        S = Main.FakeTriggerscopePort.STATE
-        spent = lock(Main.FakeTriggerscopePort.STATE_LOCK) do
-            S.budget_s < S.cost_s && return false
-            S.budget_s -= S.cost_s
-            true
-        end
-        spent || error("fake LibSerialPort Timeout: the read budget is spent")
-        reply = S.answer(S.command)
-        S.command = ""   # one reply to a command
-        reply === nothing && error("fake LibSerialPort Timeout: no reply")
-        Main.FakeTriggerscopePort.record!(:receive, current_task())
-        return reply
-    end
-    openport(scope::Triggerscope4) = (Main.FakeTriggerscopePort.record!(:open, scope.portname); nothing)
+    _open!(scope) = (Main.FakeTriggerscopePort.record!(:open, scope.portname); nothing)
+    _arm_timeouts!(sp, seconds) = Main.FakeTriggerscopePort.arm!(seconds)
+    _flush_port!(sp) = Main.FakeTriggerscopePort.flush!()
+    _send!(sp, commandstring) = Main.FakeTriggerscopePort.send!(commandstring)
+    _receive!(sp) = Main.FakeTriggerscopePort.receive!()
     closeport(scope::Triggerscope4) = (Main.FakeTriggerscopePort.record!(:close, scope.portname); nothing)
 end
 
@@ -152,8 +174,8 @@ end
     end
 
     @testset "the read timeout is re-armed for every command" begin
-        # A 50 ms budget at 1 ms per reply read lasts 50 commands if it is set once (the fake's openport sets
-        # nothing, so without a re-arm the very first read fails). 500 commands all pass.
+        # A 50 ms budget at 1 ms per reply read lasts 50 commands if it is set once (nothing opened this port, so without
+        # a re-arm the very first read fails). 500 commands all pass.
         scope = newscope()
         scope.rwtimeout = 0.05
         scope.dacranges[4] = TS.ZEROTOFIVE
@@ -272,19 +294,19 @@ end
         end
     end
 
-    @testset "a failed RANGE command leaves the stored range as it was" begin
+    @testset "a RANGE command without an echo leaves the stored range as it was" begin
         for set_range in ((s) -> TS.setrange(s, 1, TS.ZEROTOFIVE),
                           (s) -> TS.TrigInterface.setoutputrange(s, s.outputs[1], 1, Int(TS.ZEROTOFIVE)))   # the panel passes the code
             scope = newscope()
             scope.dacranges[1] = TS.ZEROTOTEN
             scope.outputs[1].ranges[1] = TS.ZEROTOTEN
             Fake.reset!()
-            Fake.STATE.fail_send = true                 # the board refuses the RANGE write
+            Fake.STATE.answer = _ -> nothing
             @test_throws ErrorException set_range(scope)
             @test scope.dacranges[1] == TS.ZEROTOTEN
             @test scope.outputs[1].ranges[1] == TS.ZEROTOTEN
             Fake.reset!()
-            TS.setdac(scope, 1, 5.0)                    # still encoded for the range the board has
+            TS.setdac(scope, 1, 5.0)                    # still encoded for the range last taken
             @test [e[2][2] for e in Fake.events() if e[1] === :send] == ["DAC1,32768\n"]
         end
     end
@@ -307,7 +329,8 @@ end
         (TS.clearall, "CLEAR_ALL"), (TS.cleartable, "CLEARTABLE"), (s -> TS.timecycles(s, 3), "TIMECYCLES,3"),
         (s -> TS.trigmode(s, TS.FALLING), "TRIGMODE,3"), (s -> TS.progdac(s, 4, 1, 5.0), "PROG_DAC,4,1,49151"),
         (s -> TS.progttl(s, 4, 2, true), "PROG_TTL,4,2,1"),
-        (s -> TS.progfocus(s, 0, 10, 5, true, false), "PROG_FOCUS,0,10,5,1,0"), (s -> TS.progdelay(s, 4, 10), "PROG_DEL,4,10")]
+        (s -> TS.progfocus(s, 0, 10, 5, true, false), "PROG_FOCUS,0,10,5,1,0"), (s -> TS.progdelay(s, 4, 10), "PROG_DEL,4,10"),
+        (s -> TS.progwave(s, false, 1, 1, 5.0, 50, 0, 2), "PROG_WAVE,0,1,1,49151,50,0,2,0")]
     "What the driver has recorded of the board."
     record(s) = (copy(s.dacranges), copy(s.dacvalues), copy(s.ttlvalues), s.trigmode)
     message(f) = try f(); nothing catch e; e isa ErrorException ? e.msg : e end
@@ -317,15 +340,15 @@ end
             scope = newscope()
             Fake.reset!()
             @test call(scope) == "!" * line
-            @test [e[2][2] for e in Fake.events() if e[1] === :send] == [line * "\n"]
+            @test Fake.sent() == [line]
             scope = newscope()
             before = record(scope)
             for bad in ("", "?", line, "!" * line * "9", "!SAFE")
                 Fake.reset!()
                 Fake.STATE.answer = _ -> bad
                 msg = message(() -> call(scope))
-                @test msg isa String && occursin("did not accept $line:", msg) && occursin(repr(bad), msg)
-                @test Fake.count_events(:open) == 0      # a refusal is an answer: the port is not reset
+                @test msg isa String && occursin("$line was not accepted within 1.0 s", msg) && occursin(repr(bad), msg)
+                @test Fake.count_events(:open) == 0
             end
             @test record(scope) == before
             Fake.reset!()
@@ -334,12 +357,31 @@ end
     end
 
     @testset "the echo is read as the specifications print it" begin
-        for reply in ("!DAC1,65535", "!DAC1, 65535\r", "!DAC1=65535")      # with a space, a carriage return, an equals sign
-            @test TS.check_reply(reply, "DAC1,65535\n") === nothing
-        end
-        for reply in ("!DAC1,6553", "!DAC2,65535", "DAC1,65535", "!!DAC1,65535")
-            @test_throws ErrorException TS.check_reply(reply, "DAC1,65535\n")
-        end
+        # with a space, a carriage return, an equals sign
+        @test all(l -> TS.is_echo(l, "DAC1,65535\n"), ("!DAC1,65535", "!DAC1, 65535\r", "!DAC1=65535"))
+        @test !any(l -> TS.is_echo(l, "DAC1,65535\n"), ("!DAC1,6553", "!DAC2,65535", "DAC1,65535", "!!DAC1,65535", ""))
+    end
+
+    @testset "a line the board sends on its own is read past" begin
+        # an armed program ends while the next command is on its way
+        scope = newscope()
+        Fake.reset!()
+        Fake.STATE.answer = c -> ["!SAFE", Fake.board(c)] .|> (l -> 0.0 => l)
+        @test TS.setdac(scope, 1, 5.0) == "!DAC1,49151" && TS.setrange(scope, 1, TS.ZEROTOFIVE) == "!RANGE1,1"
+        @test scope.dacranges[1] == TS.ZEROTOFIVE
+    end
+
+    @testset "a late echo: the command throws, the port stays open, and the next command gets its own echo" begin
+        scope = TS.Triggerscope4(portname = "COM_FAKE", compause = 0.0, replytimeout = 0.1)
+        scope.dacranges[1] = TS.ZEROTOFIVE
+        Fake.reset!()
+        Fake.STATE.answer = c -> [1.0 => Fake.board(c)]
+        @test occursin("DAC1,13107 was not accepted within 0.1 s: no reply", message(() -> TS.setdac(scope, 1, 1.0)))
+        # still on its way when the next command is sent, and in front of that one's echo
+        Fake.STATE.answer = c -> [0.0 => "!DAC1,13107", 0.02 => Fake.board(c)]
+        @test TS.setdac(scope, 1, 2.0) == "!DAC1,26214"
+        # opening the port would have put the board on its saved range, with the voltage encoded for another
+        @test Fake.count_events(:open) == 0 && scope.dacranges[1] == TS.ZEROTOFIVE
     end
 
     @testset "a board that does not answer throws within the reply limit" begin
@@ -358,6 +400,77 @@ end
         Fake.reset!()
         @test all(==("OK"), [TS.acknowledgetest(scope), TS.getstatus(scope), TS.runtest(scope), TS.savesettings(scope), reset(scope)])
         @test limits() == fill(10.0, 5)
+        Fake.STATE.answer = _ -> nothing
+        @test occursin("no reply within 10.0 s", message(() -> TS.getstatus(scope))) && Fake.count_events(:open) == 0
+    end
+
+    @testset "a limit is sent to the port in whole milliseconds" begin
+        # LibSerialPort throws an InexactError for 2.01 or 1.001. This is the wrapper the fake replaced, in a module of its own.
+        source = read(joinpath(pkgdir(MicroscopeControl), "src", "hardware_implementations", "triggerscope", "helper_functions.jl"), String)
+        real = Module()
+        Core.eval(real, :(using LibSerialPort))
+        Base.include_string(real, match(r"^function _arm_timeouts!.*?^end"ms, source).match)
+        sp = TS.LibSerialPort.SerialPort(Ptr{TS.LibSerialPort.Lib.SPPort}(C_NULL), false, false)
+        for (seconds, ms) in ((2.01, 2010), (1.001, 1001), (10.0, 10000), (1e-5, 1))
+            Base.invokelatest(getproperty(real, :_arm_timeouts!), sp, seconds)
+            @test (sp.read_timeout_ms, sp.write_timeout_ms) == (ms, ms)
+        end
+    end
+
+    @testset "opening the port puts the ranges back to those on the board's card" begin
+        card = fill(TS.PLUSMINUS5, 16)
+        scope = TS.Triggerscope4(portname = "COM_FAKE", compause = 0.0, dacranges = copy(card))
+        Fake.reset!()
+        TS.setrange(scope, 1, TS.ZEROTOFIVE)
+        MicroscopeControl.shutdown(scope)
+        MicroscopeControl.initialize(scope)
+        @test scope.dacranges == card && scope.outputs[1].ranges == card
+        # so does a port that failed and was opened anew
+        for fault! in (() -> (Fake.STATE.fail_send = true), () -> (Fake.STATE.fail_receive = ErrorException("fake read failure")))
+            TS.setrange(scope, 1, TS.ZEROTOFIVE)
+            fault!()
+            @test occursin("port reset", message(() -> TS.setdac(scope, 1, 1.0))) && scope.dacranges == card
+        end
+        # the ranges that were saved are the ones on the card from then on
+        TS.setrange(scope, 1, TS.ZEROTOFIVE)
+        TS.savesettings(scope)
+        TS.setrange(scope, 1, TS.ZEROTOTEN)
+        reset(scope)
+        @test scope.dacranges == [TS.ZEROTOFIVE; card[2:end]]
+    end
+
+    @testset "a Ctrl-C comes through as it is, and the port stays open" begin
+        Fake.reset!()
+        Fake.STATE.fail_receive = InterruptException()
+        @test_throws InterruptException MicroscopeControl.initialize(newscope())   # which only warns when no firmware line comes
+        for call in (s -> TS.setdac(s, 1, 5.0), TS.getstatus)
+            scope = newscope()
+            Fake.reset!()
+            Fake.STATE.fail_receive = InterruptException()
+            @test_throws InterruptException call(scope)
+            Fake.STATE.answer = _ -> throw(InterruptException())      # as the write returns
+            @test_throws InterruptException call(scope)
+            @test Fake.count_events(:open) == Fake.count_events(:close) == 0
+            Fake.STATE.answer = Fake.board
+            @test call(scope) isa String
+        end
+    end
+
+    @testset "the panel shows why a command failed, and goes on" begin
+        scope = newscope()
+        Fake.reset!()
+        fig = TS.TrigInterface._trig_panel(scope)
+        boxes = filter(b -> b isa TS.TrigInterface.Textbox, fig.content)      # the DAC value, the DAC range, the TTL value
+        labels() = [l.text[] for l in fig.content if l isa TS.TrigInterface.Label]
+        Fake.STATE.answer = _ -> "?"
+        for (box, typed, shown) in ((boxes[1], "2.0", "DAC1,39321 was not accepted"), (boxes[2], "1", "RANGE1,1 was not accepted"),
+                (boxes[3], "true", "TTL1,1 was not accepted"), (boxes[2], "9", "invalid value"))
+            box.stored_string[] = typed
+            @test any(contains(shown), labels())
+        end
+        Fake.STATE.answer = Fake.board
+        boxes[1].stored_string[] = "2.0"
+        @test !any(contains("not accepted"), labels()) && "2.0" in labels() && scope.outputs[1].values[1] == 2.0
     end
 
     @testset "the panel's setters record only what the board took" begin
@@ -372,9 +485,10 @@ end
 
     @testset "positional construction without the lock still works" begin
         s = newscope()
-        fields = [getfield(s, f) for f in fieldnames(TS.Triggerscope4)[1:end-2]]
+        fields = [getfield(s, f) for f in fieldnames(TS.Triggerscope4)[1:end-3]]
         s2 = TS.Triggerscope4(fields...)
         @test s2.lock isa ReentrantLock && s2.lock !== s.lock
         @test s2.portname == "COM_FAKE" && s2.replytimeout == 1.0
+        @test s2.savedranges == s.dacranges && s2.savedranges !== s2.dacranges
     end
 end

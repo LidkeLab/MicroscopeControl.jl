@@ -58,7 +58,7 @@ end
         # initialize opens a closed port, and a step of it that fails throws
         att.scope.sp = port(false)
         Fake.reset!()
-        e = thrown(() -> initialize(att))            # the fake `openport` records the call and leaves the port closed
+        e = thrown(() -> initialize(att))            # the fake records the opening and leaves the port closed
         @test Fake.count_events(:open) == 1 && e isa ErrorException && occursin("not open", e.msg)
         att.scope.sp = port(true)
         Fake.reset!()
@@ -162,6 +162,16 @@ end
         Fake.STATE.fail_send = true
         e = thrown(() -> setdrivevoltage(att, 2.0))
         @test e isa ErrorException && occursin("fake serial write failure", e.msg) && isnan(getdrivevoltage(att))
+        # the port was opened anew, and the board is on the range on its card: a voltage would go out for another range
+        Fake.reset!()
+        e = thrown(() -> setdrivevoltage(att, 2.0))
+        @test e isa ErrorException && occursin("call initialize first", e.msg) && isempty(sent())
+        initialize(att)
+        setdrivevoltage(att, 2.0)
+        @test sent()[end] == "DAC2,$(code(2.0))\n" && getdrivevoltage(att) == 2.0
+        # a Ctrl-C comes through as one
+        Fake.STATE.fail_receive = InterruptException()
+        @test thrown(() -> setdrivevoltage(att, 1.0)) isa InterruptException && isnan(getdrivevoltage(att))
     end
 
     @testset "a command the board does not take throws, and the voltage is unknown" begin
@@ -169,7 +179,7 @@ end
         setdrivevoltage(att, 1.0)
         Fake.STATE.answer = _ -> "?"
         e = thrown(() -> setdrivevoltage(att, 2.0))
-        @test e isa ErrorException && occursin("did not accept DAC2,$(code(2.0))", e.msg)
+        @test e isa ErrorException && occursin("DAC2,$(code(2.0)) was not accepted", e.msg)
         @test isnan(getdrivevoltage(att))            # what the board does with a command it refuses is not known
         @test thrown(() -> initialize(att)) isa ErrorException   # the range is refused: the voltages would mean something else
     end

@@ -6,36 +6,11 @@
 
 # ── Triggerscope ─────────────────────────────────────────────────────────────
 
-# The driver calls this backend makes, each in one place. The driver checks the board's reply itself (`command!`); the
-# backend's own check of the line it gets back is older, and stays until the driver's has run on a board.
+# The driver calls this backend makes, each in one place. Each command throws when the board does not take it.
 triggerscope_setrange(scope::Triggerscope4, channel::Int, range::Range) = setrange(scope, channel, range)
 triggerscope_setdac(scope::Triggerscope4, channel::Int, volts::Float64) = setdac(scope, channel, volts)
 triggerscope_open(scope::Triggerscope4) = initialize(scope)
 triggerscope_close(scope::Triggerscope4) = shutdown(scope)
-
-# A command the board accepted is answered with `!` and the command as it was received (Triggerscope interface
-# specification, "Direct Control Commands"). Anything else, an empty line included, means the board did not take it.
-function check_reply(reply, command::AbstractString)
-    expected = "!" * command
-    reply isa AbstractString && filter(!isspace, reply) == expected || throw(ErrorException(
-        "the Triggerscope did not accept $command: expected the reply \"$expected\", got " *
-        (reply isa AbstractString ? repr(String(reply)) : repr(reply))))
-    return nothing
-end
-
-function set_range!(backend::TriggerscopeBackend, channel::Int)
-    reply = triggerscope_setrange(backend.scope, channel, backend.range)
-    check_reply(reply, "RANGE$channel,$(Int(backend.range))")
-    return nothing
-end
-
-function set_dac!(backend::TriggerscopeBackend, channel::Int, volts::Float64)
-    # The code the driver is about to send; the board echoes it back.
-    code = Triggerscope.volttooutput(backend.scope, channel, volts)
-    reply = triggerscope_setdac(backend.scope, channel, volts)
-    check_reply(reply, "DAC$channel,$code")
-    return nothing
-end
 
 """
     rangelimits(range::Range)
@@ -78,8 +53,8 @@ function BeamSteeringInterface.openbackend!(backend::TriggerscopeBackend)
     try
         # The board resets when the serial port opens and ignores commands until it boots.
         backend.owns_device && sleep(backend.boot_delay)
-        set_range!(backend, backend.x_channel)
-        set_range!(backend, backend.y_channel)
+        triggerscope_setrange(backend.scope, backend.x_channel, backend.range)
+        triggerscope_setrange(backend.scope, backend.y_channel, backend.range)
         write_voltages!(backend, 0.0, 0.0)
     catch
         release!(backend)
@@ -93,10 +68,10 @@ release!(backend::TriggerscopeBackend) = (backend.owns_device && triggerscope_cl
 # Each axis is parked on its own, so a refused X park does not leave Y unparked.
 function BeamSteeringInterface.closebackend!(backend::TriggerscopeBackend)
     try
-        set_dac!(backend, backend.x_channel, 0.0)
+        triggerscope_setdac(backend.scope, backend.x_channel, 0.0)
     finally
         try
-            set_dac!(backend, backend.y_channel, 0.0)
+            triggerscope_setdac(backend.scope, backend.y_channel, 0.0)
         finally
             release!(backend)
         end
@@ -105,8 +80,8 @@ function BeamSteeringInterface.closebackend!(backend::TriggerscopeBackend)
 end
 
 function BeamSteeringInterface.write_voltages!(backend::TriggerscopeBackend, vx::Float64, vy::Float64)
-    set_dac!(backend, backend.x_channel, vx)
-    set_dac!(backend, backend.y_channel, vy)
+    triggerscope_setdac(backend.scope, backend.x_channel, vx)
+    triggerscope_setdac(backend.scope, backend.y_channel, vy)
     return nothing
 end
 

@@ -36,73 +36,99 @@ end
 # LibSerialPort timeouts are a CUMULATIVE budget: every read call uses at least 1 ms of it, and once it is spent the
 # next read throws `Timeout` (and the budget then reads 0 = wait forever). Set once at `openport`, the 10 s budget ran
 # out after a few thousand commands, so a command at that point failed and reset the port, and a DAC write was lost.
-# It is re-armed here for every command, so `rwtimeout` is the limit of ONE command.
+# It is re-armed here for every command, so the limit is that of ONE command, over all the lines read for it.
 #
-# The serial calls go through the five one-line wrappers below, so the tests can replace them with a recorder
-# (`test/triggerscope.jl`) and run the constructor, `writecommand`, `readresponse` and the command functions
-# unmodified, without touching the host's serial layer on any platform.
+# The serial calls go through the six short wrappers below, so the tests can replace them with a recorder
+# (`test/triggerscope.jl`) and run everything else unmodified, without touching the host's serial layer.
 _new_port(portname) = LibSerialPort.SerialPort(portname)   # the constructor's port object, not yet opened
-_arm_timeouts!(sp, seconds) = (set_write_timeout(sp, seconds); set_read_timeout(sp, seconds); nothing)
+_open!(scope) = (scope.sp = open(scope.portname, scope.baudrate); LibSerialPort.sp_set_dtr(scope.sp.ref, SP_DTR_ON); nothing)
+function _arm_timeouts!(sp, seconds)
+    limit = max(1, round(Int, 1000 * seconds)) // 1000   # whole ms: LibSerialPort throws for a fraction of one
+    set_write_timeout(sp, limit)
+    set_read_timeout(sp, limit)
+    return nothing
+end
 _flush_port!(sp) = (sp_flush(sp, SP_BUF_BOTH); nothing)
 _send!(sp, commandstring) = (write(sp, commandstring); nothing)
 _receive!(sp) = readline(sp)
+
+# A serial call threw `e`: open the port anew, and say so. A Ctrl-C goes on as it came, and the port stays as it is.
+function reset_port(scope::Triggerscope4, e)
+    e isa InterruptException && throw(e)
+    closeport(scope)
+    openport(scope)
+    error("Triggerscope $(scope.portname): serial command failed ($(sprint(showerror, e))): port reset")
+end
 
 function writecommand(scope::Triggerscope4, commandstring::String; limit = scope.rwtimeout)
     try
         _arm_timeouts!(scope.sp, limit)   # the reply read that follows gets the full limit too
         _flush_port!(scope.sp)
         _send!(scope.sp, commandstring)
-        sleep(scope.compause)
     catch e
-        closeport(scope)
-        openport(scope)
-        error("Triggerscope $(scope.portname): serial command failed ($(sprint(showerror, e))): port reset")
-        return nothing
+        reset_port(scope, e)
+    end
+    sleep(scope.compause)
+    return nothing
+end
+
+# The next line from the board, or `nothing` when the limit of the command is spent. The port is not reset then: the
+# next command flushes it, and opening it makes the board load its saved ranges (see `openport`).
+function next_line(scope::Triggerscope4)
+    try
+        return String(_receive!(scope.sp))
+    catch e
+        e isa LibSerialPort.Timeout && return nothing
+        reset_port(scope, e)
     end
 end
 
 function readresponse(scope::Triggerscope4)
-    try
-        line = _receive!(scope.sp)
-        sleep(scope.compause)
-        return line
-    catch e
-        closeport(scope)
-        openport(scope)
-        error("Triggerscope $(scope.portname): serial command failed ($(sprint(showerror, e))): port reset")
-        return nothing
-    end
+    line = next_line(scope)
+    sleep(scope.compause)
+    line === nothing && error("Triggerscope $(scope.portname): no reply within $(scope.rwtimeout) s")
+    return line
 end
 
 """
-    check_reply(reply::AbstractString, commandstring::AbstractString) -> nothing
+    is_echo(line::AbstractString, commandstring::AbstractString) -> Bool
 
-Throw an `ErrorException` unless `reply` says that the board took `commandstring`. The vendor's interface
-specification: a command with valid values is answered with `!` and the command as received. Spaces do not count, and
-`=` counts as `,` (the specification of earlier boards answers `!DAC1=65535` to `DAC1,65535`). Any other line, an
-empty one included, is a refusal: the specification does not say what the board answers then.
+Whether `line` says that the board took `commandstring`. The vendor's interface specification: a command with valid
+values is answered with `!` and the command as received. Spaces do not count, and `=` counts as `,` (the specification
+of earlier boards answers `!DAC1=65535` to `DAC1,65535`).
 """
-function check_reply(reply::AbstractString, commandstring::AbstractString)
+function is_echo(line::AbstractString, commandstring::AbstractString)
     plain(s) = replace(filter(!isspace, s), '=' => ',')
-    plain(reply) == "!" * plain(commandstring) || error("the Triggerscope did not accept $(chomp(commandstring)): it " *
-        "answered $(repr(String(reply))), and an accepted command is answered with ! and the command")
-    return nothing
+    return plain(line) == "!" * plain(commandstring)
 end
 
 """
     command!(scope::Triggerscope4, commandstring::String) -> String
 
-Send a command that the board answers with its echo, and return the reply line. The write, the reply and the check
-are one transaction under `scope.lock`. It throws when the board does not take the command (`check_reply`) and
-when no reply comes within `scope.replytimeout` seconds; the port is then closed and reopened, as after any
-failed read. Commands with another reply (`*`, `STAT?`, `TEST?`, `RESET`, `SAVESETTINGS`, `PROG_WAVE`) do not come here.
+Send a command that the board answers with its echo, and return that line (`is_echo`). Any other line is read past
+until `scope.replytimeout` seconds of waiting are spent: the board also sends lines of its own (`!SAFE` when an armed
+program ends), and a reply to an earlier command may come late. Without the echo it throws, with the lines that came.
+What a refused command is answered is not in the specification, so a refusal takes the whole limit too. The write and
+the reads are one transaction under `scope.lock`.
+
+A throw does not say that the board did not take the command: its echo may have been late.
+Commands without an echo in the specification (`*`, `STAT?`, `TEST?`, `RESET`, `SAVESETTINGS`) do not come here.
 """
 function command!(scope::Triggerscope4, commandstring::String)
     return lock(scope.lock) do   # several devices and tasks may share one scope
-        writecommand(scope, commandstring; limit = min(scope.replytimeout, scope.rwtimeout))
-        reply = readresponse(scope)
-        check_reply(reply, commandstring)
-        reply
+        limit = min(scope.replytimeout, scope.rwtimeout)
+        writecommand(scope, commandstring; limit)
+        others = String[]
+        while true
+            line = next_line(scope)
+            line === nothing && error("Triggerscope $(scope.portname): $(chomp(commandstring)) was not accepted within " *
+                "$limit s: " * (isempty(others) ? "no reply" : "the board answered " * join(repr.(others), ", ")))
+            if is_echo(line, commandstring)
+                sleep(scope.compause)
+                return line
+            end
+            push!(others, line)
+        end
     end
 end
 
@@ -113,21 +139,17 @@ Open the serial port `scope.portname` at `scope.baudrate`, store it in `scope.sp
 and write timeouts to `scope.rwtimeout` seconds, flush both buffers and sleep `scope.compause` seconds.
 Called by `initialize`; it does not check that a Triggerscope answers. A port that cannot be
 opened throws the `LibSerialPort` error.
+
+The board loads the ranges on its card each time its port is opened (the vendor's specification, `SAVESETTINGS`), so
+`scope.dacranges` goes back to `scope.savedranges`: a range set before has to be set again.
 """
 function openport(scope::Triggerscope4)
-    # Open the serial port
-    scope.sp = open(scope.portname, scope.baudrate)
-
-    LibSerialPort.sp_set_dtr(scope.sp.ref, SP_DTR_ON)
-    
-    set_read_timeout(scope.sp, scope.rwtimeout)
-    set_write_timeout(scope.sp, scope.rwtimeout)
-    
-    # Flush buffers
-    sp_flush(scope.sp, SP_BUF_BOTH)
-    
-    # Wait for device to stabilize
-    sleep(scope.compause)
+    _open!(scope)
+    copyto!(scope.dacranges, scope.savedranges)
+    _arm_timeouts!(scope.sp, scope.rwtimeout)
+    _flush_port!(scope.sp)
+    sleep(scope.compause)   # wait for the device to stabilize
+    return nothing
 end
 
 """

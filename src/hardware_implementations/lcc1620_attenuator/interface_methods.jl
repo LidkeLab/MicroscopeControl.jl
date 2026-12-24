@@ -14,7 +14,7 @@ end
 
 # A command that is not sent throws: a caller that goes on believes the light is at the power it asked for. The
 # attenuators of one scope share its port, so an open port does not say that this one was initialized. Its channel's
-# range does, and a voltage goes out encoded for that range.
+# range does (opening the port puts the ranges back, `Triggerscope.openport`), and a voltage goes out encoded for it.
 function AttenuatorInterface.setdrivevoltage(attenuator::LCC1620, voltage::Float64)
     lo, hi = attenuator.properties.min_voltage, attenuator.properties.max_voltage
     isopen(attenuator.scope.sp) || error("LCC1620 \"$(attenuator.unique_id)\": $voltage V was not sent, the " *

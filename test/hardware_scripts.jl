@@ -1676,100 +1676,175 @@ end
 
 module TriggerscopeStandIn
 using MicroscopeControl
-const TS = MicroscopeControl.HardwareImplementations.Triggerscope
 const F = Main.FakeTriggerscopePort
 "Faults: closing the port leaves it open; opening it throws."
 const stays_open = Ref(false)
 const open_fails = Ref(false)
-const REFUSED = r"^(DAC\d+,65536|RANGE\d+,9|DAC17,0|NOSUCHCOMMAND)\n$"
+"The code last sent to output 3 and its range, as a board that takes every command has them."
+const output = Ref((code = -1, range = 4))
+const FIRMWARE = "ARC TRIGGERSCOPE 16 R3C BOARD 4v.610"
+const REFUSED = r"^(DAC\d+,65536|RANGE\d+,9|NOSUCHCOMMAND)\n$"
 "A board that answers `?` to what the vendor's specification calls invalid. No line comes that nothing asked for."
-answer(command) = startswith(command, "*") ? "ARC TRIGGERSCOPE 16 R3C BOARD 4v.610" : occursin(REFUSED, command) ? "?" : F.board(command)
+answer(command) = startswith(command, "*") ? FIRMWARE : occursin(REFUSED, command) ? "?" : F.board(command)
+"The same board, which sends `!SAFE` a while after ARM."
+armed(command) = command == "ARM\n" ? [0.0 => "!ARM", 0.005 => "!SAFE"] : answer(command)
+function track!(command)
+    m = match(r"^(DAC|RANGE)3,(\d+)\n$", command)
+    m === nothing && return nothing
+    n = parse(Int, m[2])
+    m[1] == "DAC" ? n <= 65535 && (output[] = (; output[]..., code = n)) : n <= 5 && (output[] = (; output[]..., range = n))
+    return nothing
+end
 end
 
-# The recorder's port, which also opens and closes: the script's last step reads whether the port is open.
+# The recorder's port, which also opens and closes: the script's last step reads whether the port is open. Every call that
+# reaches the port can be where a Ctrl-C lands.
 @eval MicroscopeControl.HardwareImplementations.Triggerscope begin
-    openport(scope::Triggerscope4) = ($(TriggerscopeStandIn).open_fails[] && error("injected open failure");
-        Main.FakeTriggerscopePort.record!(:open, scope.portname); scope.sp.is_open = true; nothing)
-    closeport(scope::Triggerscope4) = (Main.FakeTriggerscopePort.record!(:close, scope.portname);
-        $(TriggerscopeStandIn).stays_open[] || (scope.sp.is_open = false); nothing)
+    _open!(scope) = $(CtrlC).device_call() do
+        $(TriggerscopeStandIn).open_fails[] && error("injected open failure")
+        Main.FakeTriggerscopePort.record!(:open, scope.portname)
+        scope.sp.is_open = true
+        nothing
+    end
+    closeport(scope::Triggerscope4) = $(CtrlC).device_call() do
+        Main.FakeTriggerscopePort.record!(:close, scope.portname)
+        $(TriggerscopeStandIn).stays_open[] || (scope.sp.is_open = false)
+        nothing
+    end
+    _send!(sp, commandstring) = $(CtrlC).device_call() do
+        Main.FakeTriggerscopePort.send!(commandstring)
+        $(TriggerscopeStandIn).track!(commandstring)
+    end
+    function _receive!(sp)   # a read that times out returns its error first, so a Ctrl-C can land after it too
+        line = $(CtrlC).device_call(() -> try Main.FakeTriggerscopePort.receive!() catch e; e end)
+        return line isa Exception ? throw(line) : line
+    end
 end
 
-# Returns (ok, text, facts, the commands sent, the scope).
+# Returns (ok, text, facts, the commands sent, the scope); `ok` is `:interrupted` when a Ctrl-C ended the run. The limits
+# are long, so that a pause of a busy computer is not a late answer; the fake port does not wait for a line that is not
+# coming.
 function triggerscope_run(; answer = TriggerscopeStandIn.answer, setup = nothing, opts...)
     T, F = TriggerscopeStandIn, Main.FakeTriggerscopePort
     F.reset!()
     F.STATE.answer = answer
     T.stays_open[] = T.open_fails[] = false
-    scope = Triggerscope4(portname = "COM_FAKE", compause = 0.0)
+    T.output[] = (code = -1, range = 4)
+    scope = Triggerscope4(portname = "COM_FAKE", compause = 0.0, replytimeout = 10.0)
     setup === nothing || setup(scope)
     m = load_script("triggerscope")
     facts = Ref{Any}(nothing)
     try
         ok, text = run_check() do io
             report = callm(m, :Report, io)
-            result = callm(m, :check, scope, io, nothing; report, dac = 3, repeats = 3, limit = 0.5, boot = 0.05, opts...)
+            result = try
+                callm(m, :check, scope, io, nothing; report, dac = 3, repeats = 3, wait = 10.0, limit = 0.05, opts...)
+            catch e
+                e isa InterruptException || rethrow()
+                :interrupted
+            end
             facts[] = copy(report.facts)
             return result
         end
-        return ok, text, facts[], [chomp(e[2][2]) for e in F.events() if e[1] === :send], scope
+        return ok, text, facts[], F.sent(), scope
     finally
         scope.sp.is_open = false   # the fake's port has nothing to close when it is collected
     end
 end
 
 const TRIGGERSCOPE_STEPS = ["firmware", "accepted commands", "reply time", "refused commands", "no stray lines",
-    "driver takes and refuses", "attenuator on the output"]
+    "armed board", "driver takes and refuses", "attenuator on the output"]
 
 @testset "triggerscope.jl on the fake port" begin
     T, F = TriggerscopeStandIn, Main.FakeTriggerscopePort
-    @testset "a passing run prints every step, and every reply word for word" begin
-        ok, text, facts, sent, _ = triggerscope_run(ttl = 5, program = true)
+    "What the board answers, with `late(command)` seconds of delay for each command."
+    delayed(late; board = T.answer) = c -> [late(c) => board(c)]
+    @testset "a passing run prints every step, and every line word for word" begin
+        ok, text, facts, sent, _ = triggerscope_run(answer = T.armed, ttl = 5, program = true, arm = true)
         @test passing(ok, text)
         expect(text, (s => "PASSED" for s in TRIGGERSCOPE_STEPS)...)
-        @test ("firmware" => repr("ARC TRIGGERSCOPE 16 R3C BOARD 4v.610")) in facts
-        @test occursin("RANGE3,1 -> \"!RANGE3,1\" in ", text) && occursin("NOSUCHCOMMAND -> \"?\" in ", text)
-        # every command goes to the outputs that were named, but the one for an output that is not there
+        @test ("firmware" => repr(T.FIRMWARE)) in facts
+        @test occursin("RANGE3,1 -> \"!RANGE3,1\" after ", text) && occursin("NOSUCHCOMMAND -> \"?\" after ", text)
+        @test occursin("after that -> \"!SAFE\" after ", text)
+        # every command goes to the outputs that were named
         outputs = [match(r"^(?:DAC|RANGE|PROG_DAC,1,)(\d+)", c) for c in sent]
-        @test Set(o.captures[1] for o in outputs if o !== nothing) == Set(["3", "17"])
+        @test Set(o.captures[1] for o in outputs if o !== nothing) == Set(["3"])
         @test all(c -> startswith(c, "TTL5,") || startswith(c, "PROG_TTL,1,5,"), filter(contains("TTL"), sent))
-        @test "CLEAR_ALL" in sent && !("ARM" in sent) && !any(startswith("SAVE"), sent)
-        # closed on the way out, with the output at 0 V
-        @test filter(startswith("DAC3,"), sent)[end] == "DAC3,0" && F.count_events(:close) >= 1
+        @test !any(startswith("SAVE"), sent)
+        # the program is cleared again after the arming; closed on the way out, with the output at 0 V
+        @test findlast(==("CLEAR_ALL"), sent) > findlast(==("ARM"), sent)
+        @test T.output[] == (code = 0, range = 1) && F.count_events(:close) >= 1
     end
     @testset "what was not asked for is not sent, and is named" begin
         ok, text, _, sent, _ = triggerscope_run()
         @test passing(ok, text)
-        @test !any(c -> occursin("TTL", c) || occursin("PROG", c) || occursin("CLEAR", c), sent)
+        expect(text, (s => (s == "armed board" ? "NOT RUN" : "PASSED") for s in TRIGGERSCOPE_STEPS)...)
+        @test !any(c -> occursin("TTL", c) || occursin("PROG", c) || occursin("CLEAR", c) || c == "ARM", sent)
         @test occursin("not asked: TTL (ttl= was not given), the program commands (program=yes was not given), FOCUS", text)
+        @test !("ARM" in triggerscope_run(program = true)[4])
+    end
+    @testset "a late answer is printed with its own command" begin
+        limit(s) = (s.replytimeout = 0.02)
+        "Each command of the accepted ones with the one line that came for it, and the time in ms."
+        pairs(text) = [m.captures for m in eachmatch(r"^    (\S+) -> \"!(\S+)\" after (\S+) ms$"m, text)]
+        # one slow command
+        ok, text, _ = triggerscope_run(answer = delayed(c -> c == "CLEAR_ALL\n" ? 0.05 : 0.0), setup = limit, program = true)
+        @test !ok && "accepted commands" in failed_steps(text)
+        @test occursin(r"echoed later than the 0.02 s that the driver waits: .*CLEAR_ALL", text) && !occursin("not echoed in", text)
+        @test length(pairs(text)) == 11 && all(((sent, came, _),) -> sent == came, pairs(text))
+        # every command slow: the times are the true ones
+        ok, text, _ = triggerscope_run(answer = delayed(_ -> 0.05), setup = limit)
+        @test !ok && issubset(["accepted commands", "reply time", "driver takes and refuses"], failed_steps(text))
+        @test length(pairs(text)) == 4 && all(((sent, came, t),) -> sent == came && parse(Float64, t) >= 45, pairs(text))
+        # a board that needs a while after its port is opened, and then answers each `*` it was sent
+        ok, text, _ = triggerscope_run(answer = c -> startswith(c, "*") ? [0.05 => T.FIRMWARE, 0.07 => T.FIRMWARE] : T.answer(c))
+        @test passing(ok, text)
     end
     @testset "injected faults are caught by their steps" begin
         # no answer at all: the one step fails, the rest would fail for the same reason and is not run
-        ok, text, _ = triggerscope_run(answer = _ -> nothing)
-        @test !ok && failed_steps(text) == ["firmware", "output 3 to 0 V"]
+        ok, text, _ = triggerscope_run(answer = _ -> nothing, wait = 0.05)
+        @test !ok && failed_steps(text) == ["firmware", "output 3 to 0 V"] && occursin("measure the output", text)
         ok, text, _ = triggerscope_run(setup = _ -> (T.open_fails[] = true))
         @test !ok && failed_steps(text) == ["firmware"] && occursin("injected open failure", text)
         # a firmware that answers a good command in another way: the driver would throw at every one
-        ok, text, _ = triggerscope_run(answer = c -> (r = T.answer(c); r isa AbstractString && startswith(r, "!") ? "OK" : r))
+        ok, text, _ = triggerscope_run(answer = c -> (r = T.answer(c); startswith(r, "!") ? "OK" : r))
         @test !ok && "accepted commands" in failed_steps(text)
-        @test occursin("DAC3,0 -> \"OK\"", text) && occursin("so the driver would throw: RANGE3,1, DAC3,0, DAC3,13107", text)
+        @test occursin("DAC3,0 -> \"OK\"", text) && occursin("not echoed in 10 s: RANGE3,1, DAC3,0, DAC3,13107", text)
         # a reply that takes more than half the driver's limit
-        ok, text, _ = triggerscope_run(answer = c -> (startswith(c, "DAC") && sleep(0.05); T.answer(c)), setup = s -> (s.replytimeout = 0.08))
-        @test !ok && failed_steps(text) == ["reply time"] && occursin("give the scope a longer replytimeout", text)
-        # a board that echoes whatever it gets
+        ok, text, _ = triggerscope_run(answer = delayed(c -> startswith(c, "DAC") ? 0.05 : 0.0), setup = s -> (s.replytimeout = 0.09))
+        @test !ok && "reply time" in failed_steps(text) && occursin("give the scope a longer replytimeout", text)
+        # a board that echoes values out of range, which the driver never sends, and one that echoes whatever it gets
+        ok, text, _ = triggerscope_run(answer = c -> contains(c, "65536") ? F.board(c) : T.answer(c))
+        @test passing(ok, text) && occursin("DAC3,65536 echoed, though out of range", text)
         ok, text, _ = triggerscope_run(answer = c -> startswith(c, "*") ? "firmware" : F.board(c))
         @test !ok && failed_steps(text) == ["driver takes and refuses", "refused commands"]
-        @test occursin("cannot tell that it is wrong: DAC3,65536, RANGE3,9, DAC17,0, NOSUCHCOMMAND", text)
-        # a line nobody asked for
-        ok, text, _ = triggerscope_run(answer = c -> isempty(c) ? "!SAFE" : T.answer(c))
+        # a line nobody asked for, which does not disturb the commands
+        ok, text, _ = triggerscope_run(answer = c -> c == "DAC3,0\n" ? [0.0 => T.answer(c), 0.02 => "!SAFE"] : T.answer(c))
         @test !ok && failed_steps(text) == ["no stray lines"] && occursin("\"!SAFE\"", text)
+        # a board that is deaf while it is armed, takes the voltage afterward, or never says that it stopped waiting
+        deaf = c -> c == "DAC3,6554\n" ? [0.05 => "!SAFE", 0.06 => T.answer(c)] : T.answer(c)
+        ok, text, _ = triggerscope_run(answer = deaf, setup = s -> (s.replytimeout = 0.04), program = true, arm = true)
+        @test !ok && "armed board" in failed_steps(text) && occursin("so the driver would throw after 0.04 s", text)
+        ok, text, _ = triggerscope_run(program = true, arm = true)
+        @test !ok && failed_steps(text) == ["armed board"] && occursin("no !SAFE came", text)
         # an open port after the scope was shut down: the attenuator's voltage goes out
         ok, text, _ = triggerscope_run(setup = _ -> (T.stays_open[] = true))
         @test !ok && failed_steps(text) == ["attenuator on the output"]
     end
+    @testset "a Ctrl-C at any call to the port: the output ends at 0 V, the port is closed, and the run did not pass" begin
+        last = Ref{Any}(nothing)
+        run_it() = (last[] = triggerscope_run(answer = T.armed, program = true, arm = true, repeats = 1, limit = 0.001))
+        # a port that was opened is closed again, with the output at 0 V if anything was sent to it
+        ended() = (T.output[] == (code = 0, range = 1) || T.output[].code == -1) &&
+            F.count_events(:open) <= F.count_events(:close) && (!CtrlC.counting[] || last[][1] !== true)
+        n, bad = interrupt_every_call(run_it, ended; now = true)
+        @test n > 100 && isempty(bad)
+    end
     @testset "arguments are read before the port is opened" begin
         m = load_script("triggerscope")
         F.reset!()
-        for bad in (["port=COM_FAKE", "dac=17"], ["port=COM_FAKE", "dac=2.5"], ["port=COM_FAKE", "dac=3", "program=no"], ["dac=3"])
+        for bad in (["port=COM_FAKE", "dac=17"], ["port=COM_FAKE", "dac=2.5"], ["port=COM_FAKE", "dac=3", "program=no"], ["dac=3"],
+                ["port=COM_FAKE", "dac=3", "arm=yes"], ["port=COM_FAKE", "dac=3", "wait=0"])
             out = mktemp() do path, io
                 ok = redirect_stdout(() -> callm(m, :main, bad), io)
                 flush(io)

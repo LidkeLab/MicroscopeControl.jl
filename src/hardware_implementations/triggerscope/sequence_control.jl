@@ -6,7 +6,10 @@
     arm(scope::Triggerscope4) -> String
 
 Send `ARM` to arm the program written to the device (see `progdac`, `progttl`, [`trigmode`](@ref)) and
-return the response line.
+return the response line. The board then waits for a trigger, and sends `!SAFE` when the program has ended or when no
+trigger came in time (typically 1 s, the vendor's specification says). A later command reads past that line.
+`[limitation]` Whether the board answers a command while it is armed is not known; if it does not, the command throws
+after `replytimeout`, though the board may take it afterward.
 """
 function arm(scope::Triggerscope4)
     #Build string
@@ -103,28 +106,25 @@ function progdelay(scope::Triggerscope4, programline::Int, delayms::Int)
     commandstring = "PROG_DEL," * string(programline) * "," * string(delayms) * "\n"
     return command!(scope, commandstring)
 end
-# NOTE: Does not appear to function, also not present in offical documentation
 """
     progwave(scope::Triggerscope4, arrayindex::Bool, dacnum::Int, waveform::Int, centervolt::Float64,
              dutycycle::Int, phase::Int, trigtype::Int; programstep::Int=0) -> String
 
 Program a waveform on DAC channel `dacnum` by sending `PROG_WAVE,...` and return the response line.
+`[limitation]` The command sent here is incomplete, so expect it to throw: the vendor's specification lists ten values,
+and the amplitude and the step size, its fifth and sixth, are missing from the eight sent.
 A program line holds two waveforms; `arrayindex` (sent as 0 or 1) selects which. `waveform` is 1 sine,
 2 sawtooth, 3 triangle, 4 square; `centervolt` (V) is converted to a DAC code with the channel's stored
 range; `dutycycle` is in percent and `phase` in degrees. `trigtype` and `programstep` are passed to the
-device unchanged. `[limitation]` A source comment says the command does not appear to function and is not in
-the official documentation.
+device unchanged.
 """
 function progwave(scope::Triggerscope4, arrayindex::Bool, dacnum::Int, waveform::Int, centervolt::Float64, dutycycle::Int, phase::Int, trigtype::Int; programstep::Int = 0)
     # the range lookup, the encoding, the write and its reply in one transaction (see `setdac`)
     return lock(scope.lock) do
         #Build string
         commandstring = "PROG_WAVE," * string(Int(arrayindex)) * "," * string(dacnum) * "," * string(waveform) * "," * string(volttooutput(scope, dacnum, centervolt)) * "," * string(dutycycle) * "," * string(phase) * "," * string(trigtype) * "," * string(programstep) * "\n"
-        #Write command
-        writecommand(scope, commandstring)
-        readresponse(scope)
+        command!(scope, commandstring)
     end
-    
 end
 
 """

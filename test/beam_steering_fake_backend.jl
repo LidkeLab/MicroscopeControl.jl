@@ -69,7 +69,7 @@ end
 
 # A Triggerscope4 that never touches a serial port: its `SerialPort` is the never-opened one on a NULL port, and
 # the two driver calls the Triggerscope backend makes (`triggerscope_setrange`, `triggerscope_setdac`) are answered
-# by `FakeBoard`, which echoes a command with a leading "!" as the board does, or answers what a test tells it to.
+# by `FakeBoard`, which echoes a command with a leading "!" or, for one that a test has it refuse, throws as the driver does.
 # The replacement is global and permanent for the process, like the other fakes.
 const BeamSteeringBackends = MicroscopeControl.HardwareImplementations.BeamSteeringBackends
 const TriggerscopeDriver = MicroscopeControl.HardwareImplementations.Triggerscope
@@ -92,17 +92,15 @@ end
 module FakeBoard
 "Every command the backend sent, in order, as the driver would write it (without the newline)."
 const commands = String[]
-"A command starting with one of these is answered `?` instead of being echoed."
+"A command starting with one of these is refused: the driver throws."
 const refuse = String[]
-"When set, the reply to every command, whatever it was."
-const reply = Ref{Any}(nothing)
 "`:open` and `:close` for each time the backend opened or closed the board's serial port (an owned board)."
 const port = Symbol[]
-reset!() = (empty!(commands); empty!(refuse); empty!(port); reply[] = nothing; nothing)
+reset!() = (empty!(commands); empty!(refuse); empty!(port); nothing)
 function answer(command::String)
     push!(commands, command)
-    reply[] === nothing || return reply[]
-    return any(p -> startswith(command, p), refuse) ? "?" : "!" * command
+    any(p -> startswith(command, p), refuse) && error("$command was not accepted")
+    return "!" * command
 end
 end
 
