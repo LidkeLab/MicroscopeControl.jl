@@ -199,3 +199,11 @@ units. A driver whose smallest move is larger defines a method for its type (`Pr
 in whole um). Public, not exported.
 """
 panel_step(stage::Stage) = 0.1
+
+"""
+    StageInterface.panel_title(stage::Stage) -> String
+
+The title of the stage's control panel window: `stage.stagelabel`. A stage type that keeps its name in another field
+defines a method for its type (the simulated stages return `label`). Public, not exported.
+"""
+panel_title(stage::Stage) = stage.stagelabel

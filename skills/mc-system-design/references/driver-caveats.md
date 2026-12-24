@@ -142,9 +142,7 @@ Resolving to a device-specific method is not the same as the operation working:
 ## Shared GUI facts
 
 Owned by `mc-api-map`'s `references/gui-fields.md` (fields each panel reads,
-their types, per-device status). The two that still bite a system author:
-`gui(SimStage*())` throws a missing-field error on `stagelabel` (a `FieldError`
-on Julia 1.12 and later, an `ErrorException` on 1.11; suite: testing);
+their types, per-device status). The one that still bites a system author:
 `gui(::Camera)` uses `capture`'s return value as the frame, so "Start Capture"
 misbehaves on `SimCamera`. `MLSLM` has no `gui`; `gui(::TRIG)` exists for
 `Triggerscope4`. **Fixed in 0.2.1:** `gui(::LightSource)` used to call
