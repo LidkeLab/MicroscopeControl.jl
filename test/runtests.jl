@@ -364,6 +364,9 @@ lab_summary("Core") do
     # Likewise for the MCL stage's Madlib wrappers (see the file).
     include("mcl_stage.jl")
     include("stage_exports.jl")
+    # Likewise for the Triggerscope serial port (see the file), and the attenuator that is driven through it.
+    include("triggerscope.jl")
+    include("attenuator.jl")
     # The hardware check scripts of test/hardware/ against the stand-ins above, so after every fake they use.
     include("hardware_scripts.jl")
 
@@ -371,8 +374,5 @@ lab_summary("Core") do
     @testset "no call reached NI-DAQmx's library" begin
         @test FakeNIDAQmx.unexpected == Symbol[]
     end
-    # Likewise for the Triggerscope serial port (see the file).
-    include("triggerscope.jl")
-    include("attenuator.jl")
 end
 end  # lab_summary

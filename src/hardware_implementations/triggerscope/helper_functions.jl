@@ -47,9 +47,9 @@ _flush_port!(sp) = (sp_flush(sp, SP_BUF_BOTH); nothing)
 _send!(sp, commandstring) = (write(sp, commandstring); nothing)
 _receive!(sp) = readline(sp)
 
-function writecommand(scope::Triggerscope4, commandstring::String)
+function writecommand(scope::Triggerscope4, commandstring::String; limit = scope.rwtimeout)
     try
-        _arm_timeouts!(scope.sp, scope.rwtimeout)   # the reply read that follows gets the full limit too
+        _arm_timeouts!(scope.sp, limit)   # the reply read that follows gets the full limit too
         _flush_port!(scope.sp)
         _send!(scope.sp, commandstring)
         sleep(scope.compause)
@@ -71,6 +71,38 @@ function readresponse(scope::Triggerscope4)
         openport(scope)
         error("Triggerscope $(scope.portname): serial command failed ($(sprint(showerror, e))): port reset")
         return nothing
+    end
+end
+
+"""
+    check_reply(reply::AbstractString, commandstring::AbstractString) -> nothing
+
+Throw an `ErrorException` unless `reply` says that the board took `commandstring`. The vendor's interface
+specification: a command with valid values is answered with `!` and the command as received. Spaces do not count, and
+`=` counts as `,` (the specification of earlier boards answers `!DAC1=65535` to `DAC1,65535`). Any other line, an
+empty one included, is a refusal: the specification does not say what the board answers then.
+"""
+function check_reply(reply::AbstractString, commandstring::AbstractString)
+    plain(s) = replace(filter(!isspace, s), '=' => ',')
+    plain(reply) == "!" * plain(commandstring) || error("the Triggerscope did not accept $(chomp(commandstring)): it " *
+        "answered $(repr(String(reply))), and an accepted command is answered with ! and the command")
+    return nothing
+end
+
+"""
+    command!(scope::Triggerscope4, commandstring::String) -> String
+
+Send a command that the board answers with its echo, and return the reply line. The write, the reply and the check
+are one transaction under `scope.lock`. It throws when the board does not take the command (`check_reply`) and
+when no reply comes within `scope.replytimeout` seconds; the port is then closed and reopened, as after any
+failed read. Commands with another reply (`*`, `STAT?`, `TEST?`, `RESET`, `SAVESETTINGS`, `PROG_WAVE`) do not come here.
+"""
+function command!(scope::Triggerscope4, commandstring::String)
+    return lock(scope.lock) do   # several devices and tasks may share one scope
+        writecommand(scope, commandstring; limit = min(scope.replytimeout, scope.rwtimeout))
+        reply = readresponse(scope)
+        check_reply(reply, commandstring)
+        reply
     end
 end
 

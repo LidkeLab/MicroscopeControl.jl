@@ -8,7 +8,8 @@ CurrentModule = MicroscopeControl
 with a selectable voltage range, and TTL outputs (16 of each by default), set directly (`setdac`, `setttl`) or
 programmed as a triggered sequence (the `prog*` functions, then `arm`). `[limitation]` Part of sequence
 programming does not work today: `progarray` cannot complete; its docstring says why. Its abstract type, `TRIG`, describes channel groups for
-the shared control panel and is not an `AbstractInstrument`. An `LCC1620` attenuator takes its drive voltage from
+the shared control panel and is not an `AbstractInstrument`. A command that the board does not echo as its
+specification says throws; `[limitation]` this has not been run on a board (`test/hardware/triggerscope.jl` checks it). An `LCC1620` attenuator takes its drive voltage from
 one of its DAC channels.
 
 ## Trigger controller interface

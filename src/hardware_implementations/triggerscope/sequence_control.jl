@@ -11,11 +11,7 @@ return the response line.
 function arm(scope::Triggerscope4)
     #Build string
     commandstring = "ARM\n"
-    #Write command
-    return lock(scope.lock) do   # the write and its reply together: several devices and tasks may share one scope
-        writecommand(scope, commandstring)
-        readresponse(scope)
-    end
+    return command!(scope, commandstring)
 end
 
 #Clears the program written to the triggerscope
@@ -27,11 +23,7 @@ Send `CLEAR_ALL`, which clears the program held on the device, and return the re
 function clearall(scope::Triggerscope4)
     #Build string
     commandstring = "CLEAR_ALL\n"
-    #Write command
-    return lock(scope.lock) do   # the write and its reply together: several devices and tasks may share one scope
-        writecommand(scope, commandstring)
-        readresponse(scope)
-    end
+    return command!(scope, commandstring)
 end
 #Focus settings for the triggerscope, see manual for more information
 """
@@ -45,11 +37,7 @@ The source comment refers to the vendor manual for their meaning.
 function progfocus(scope::Triggerscope4, startpos::Int, stepsize::Int, numsteps::Int, direction::Bool, priority::Bool)
     #Build string
     commandstring = "PROG_FOCUS," * string(startpos) * "," * string(stepsize) * "," * string(numsteps) * "," * string(Int(direction)) * "," * string(Int(priority)) * "\n"
-    #Write command
-    return lock(scope.lock) do   # the write and its reply together: several devices and tasks may share one scope
-        writecommand(scope, commandstring)
-        readresponse(scope)
-    end
+    return command!(scope, commandstring)
 end
 
 """
@@ -57,16 +45,14 @@ end
 
 Program TTL output `ttlnum` to go high or low at program line `programline` by sending
 `PROG_TTL,<line>,<ttl>,<0 or 1>`, and return the response line. `scope.ttlvalues[ttlnum]` is set to `ttlval`
-after the reply is read, so a failed command leaves it as it was.
+once the board has taken the command, so a failed or refused one leaves it as it was.
 """
 function progttl(scope::Triggerscope4, programline::Int, ttlnum::Int, ttlval::Bool)
     #Build string
     commandstring = "PROG_TTL," * string(programline) * "," * string(ttlnum) * "," * string(Int(ttlval)) * "\n"
-    #Write command
-    return lock(scope.lock) do   # the write and its reply together: several devices and tasks may share one scope
-        writecommand(scope, commandstring)
-        reply = readresponse(scope)
-        scope.ttlvalues[ttlnum] = ttlval   # the TTL values, after the reply (`ttloutputs` is the channel count)
+    return lock(scope.lock) do   # the command and the cache together
+        reply = command!(scope, commandstring)
+        scope.ttlvalues[ttlnum] = ttlval   # the TTL values (`ttloutputs` is the channel count)
         reply
     end
 end
@@ -76,8 +62,8 @@ end
 
 Program DAC channel `dacnum` to `voltage` volts at program line `programline` by sending
 `PROG_DAC,<line>,<dac>,<code>`, and return the response line. The 16-bit code comes from the range in
-`scope.dacranges[dacnum]` (see [`setdac`](@ref)); `scope.dacvalues[dacnum]` is set to that code. A voltage
-the range cannot encode throws an `ArgumentError` before anything is sent (see [`volttooutput`](@ref)).
+`scope.dacranges[dacnum]` (see [`setdac`](@ref)); `scope.dacvalues[dacnum]` is set to that code
+once the board has taken the command. A voltage the range cannot encode throws an `ArgumentError` before anything is sent (see [`volttooutput`](@ref)).
 """
 function progdac(scope::Triggerscope4, programline::Int, dacnum::Int, voltage::Float64)
     # the range lookup, the encoding, the write and its reply in one transaction (see `setdac`)
@@ -85,10 +71,9 @@ function progdac(scope::Triggerscope4, programline::Int, dacnum::Int, voltage::F
         dac_code = volttooutput(scope, dacnum, voltage)
         #Build string
         commandstring = "PROG_DAC," * string(programline) * "," * string(dacnum) * "," * string(dac_code) * "\n"
-        #Write command
-        writecommand(scope, commandstring)
+        reply = command!(scope, commandstring)
         scope.dacvalues[dacnum] = dac_code
-        readresponse(scope)
+        reply
     end
 end
 
@@ -101,11 +86,7 @@ Send `CLEARTABLE`, which clears the active program table, and return the respons
 function cleartable(scope::Triggerscope4)
     #Build string
     commandstring = "CLEARTABLE\n"
-    #Write command
-    return lock(scope.lock) do   # the write and its reply together: several devices and tasks may share one scope
-        writecommand(scope, commandstring)
-        readresponse(scope)
-    end
+    return command!(scope, commandstring)
 end
 
 #Add delay to specific line (in ms)
@@ -120,11 +101,7 @@ the Triggerscope 4 and 3B, in both the Julia and the MATLAB implementations.
 function progdelay(scope::Triggerscope4, programline::Int, delayms::Int)
     #Build string
     commandstring = "PROG_DEL," * string(programline) * "," * string(delayms) * "\n"
-    #Write command
-    return lock(scope.lock) do   # the write and its reply together: several devices and tasks may share one scope
-        writecommand(scope, commandstring)
-        readresponse(scope)
-    end
+    return command!(scope, commandstring)
 end
 # NOTE: Does not appear to function, also not present in offical documentation
 """
@@ -159,27 +136,22 @@ Send `TIMECYCLES,<cycles>` and return the response line. The value is passed to 
 function timecycles(scope::Triggerscope4, cycles::Int)
     #Build string
     commandstring = "TIMECYCLES," * string(cycles) * "\n"
-    #Write command
-    return lock(scope.lock) do   # the write and its reply together: several devices and tasks may share one scope
-        writecommand(scope, commandstring)
-        readresponse(scope)
-    end
+    return command!(scope, commandstring)
 end
 
 """
     trigmode(scope::Triggerscope4, mode::TriggerMode) -> String
 
 Send `TRIGMODE,<code>` with the integer value of `mode` and return the response line.
-`scope.trigmode` is set to `mode` after the write and before the response is read.
+`scope.trigmode` is set to `mode` once the board has taken the command.
 """
 function trigmode(scope::Triggerscope4, mode::TriggerMode)
     #Build string
     commandstring = "TRIGMODE," * string(Int(mode)) * "\n"
-    #Write command
-    return lock(scope.lock) do   # the write and its reply together: several devices and tasks may share one scope
-        writecommand(scope, commandstring)
+    return lock(scope.lock) do   # the command and the cache together
+        reply = command!(scope, commandstring)
         scope.trigmode = mode
-        readresponse(scope)
+        reply
     end
 end
 

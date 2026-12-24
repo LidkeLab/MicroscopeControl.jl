@@ -2,14 +2,14 @@
 # reaches a device or a vendor library.
 #
 # Each script is loaded into a module of its own without running it (it runs `main` only when it is the program
-# file), its device is built on the driver's stand-in (`FakeDCAM`, `FakePIStage`, `FakeMCL`, `FakeKinesis`, and a
+# file), its device is built on the driver's stand-in (`FakeDCAM`, `FakePIStage`, `FakeMCL`, `FakeKinesis`, `FakeTriggerscopePort`, and a
 # DAQ stand-in written here), and the script's `check` function runs it. For every script the test shows both a
 # passing run, in which every step prints one line and the check returns true, and failing runs, in each of which one
 # fault injected into the stand-in makes the step that should catch it print FAILED and the check return false. A
 # check that cannot fail checks nothing.
 #
-# This file is included in runtests.jl after the fakes it uses (the last of them is mcl_stage.jl) and before the check that no
-# call reached NI-DAQmx and the Triggerscope tests; the fakes replace vendor wrappers for the rest of the process (see
+# This file is included in runtests.jl after the fakes it uses (the last of them is triggerscope.jl) and before the check that no
+# call reached NI-DAQmx; the fakes replace vendor wrappers for the rest of the process (see
 # dcam4_fake_sdk.jl), and so do the few wrappers this file replaces. What the stand-ins cannot model, and so no test here runs: a second Julia
 # process (the restart step of daq_lights.jl starts one; the test stands in for it with a second light object
 # initialized in the same process), a USB cable that is really unplugged (a flag on the DAQ stand-in is), a person
@@ -403,14 +403,14 @@ end
                 return ok, read(path, String)
             end
         end
-        for name in ("dcam4", "pi_stage", "mcl_stage", "tcube_modin", "daq_lights")
+        for name in ("dcam4", "pi_stage", "mcl_stage", "tcube_modin", "daq_lights", "triggerscope")
             ok, out = main_output(load_script(name), ["bogus=1"])
             @test ok === false
             @test occursin("arguments: ERROR ArgumentError: unknown argument bogus", out)
             @test occursin("usage: julia --project=<a MicroscopeControl checkout> test/hardware/$name.jl", out)
             @test !occursin("Stacktrace", out)
         end
-        for name in ("pi_stage", "tcube_modin", "daq_lights")   # these three have required arguments
+        for name in ("pi_stage", "tcube_modin", "daq_lights", "triggerscope")   # these four have required arguments
             ok, out = main_output(load_script(name), String[])
             @test ok === false
             @test occursin("arguments: ERROR ArgumentError: missing required argument", out)
@@ -1667,6 +1667,118 @@ const DAQ_STEPS = ["initialize, then setpower while off", "setpower then light_o
             n, bad = interrupt_every_call(() -> run_it(person_opts = (interrupt_lit = true,)), dark; now = false)
             @test (opts.kind, n >= 6, bad) == (opts.kind, true, [])
         end
+    end
+end
+
+# ==================================================================================================================
+# triggerscope.jl, on FakeTriggerscopePort
+# ==================================================================================================================
+
+module TriggerscopeStandIn
+using MicroscopeControl
+const TS = MicroscopeControl.HardwareImplementations.Triggerscope
+const F = Main.FakeTriggerscopePort
+"Faults: closing the port leaves it open; opening it throws."
+const stays_open = Ref(false)
+const open_fails = Ref(false)
+const REFUSED = r"^(DAC\d+,65536|RANGE\d+,9|DAC17,0|NOSUCHCOMMAND)\n$"
+"A board that answers `?` to what the vendor's specification calls invalid. No line comes that nothing asked for."
+answer(command) = startswith(command, "*") ? "ARC TRIGGERSCOPE 16 R3C BOARD 4v.610" : occursin(REFUSED, command) ? "?" : F.board(command)
+end
+
+# The recorder's port, which also opens and closes: the script's last step reads whether the port is open.
+@eval MicroscopeControl.HardwareImplementations.Triggerscope begin
+    openport(scope::Triggerscope4) = ($(TriggerscopeStandIn).open_fails[] && error("injected open failure");
+        Main.FakeTriggerscopePort.record!(:open, scope.portname); scope.sp.is_open = true; nothing)
+    closeport(scope::Triggerscope4) = (Main.FakeTriggerscopePort.record!(:close, scope.portname);
+        $(TriggerscopeStandIn).stays_open[] || (scope.sp.is_open = false); nothing)
+end
+
+# Returns (ok, text, facts, the commands sent, the scope).
+function triggerscope_run(; answer = TriggerscopeStandIn.answer, setup = nothing, opts...)
+    T, F = TriggerscopeStandIn, Main.FakeTriggerscopePort
+    F.reset!()
+    F.STATE.answer = answer
+    T.stays_open[] = T.open_fails[] = false
+    scope = Triggerscope4(portname = "COM_FAKE", compause = 0.0)
+    setup === nothing || setup(scope)
+    m = load_script("triggerscope")
+    facts = Ref{Any}(nothing)
+    try
+        ok, text = run_check() do io
+            report = callm(m, :Report, io)
+            result = callm(m, :check, scope, io, nothing; report, dac = 3, repeats = 3, limit = 0.5, boot = 0.05, opts...)
+            facts[] = copy(report.facts)
+            return result
+        end
+        return ok, text, facts[], [chomp(e[2][2]) for e in F.events() if e[1] === :send], scope
+    finally
+        scope.sp.is_open = false   # the fake's port has nothing to close when it is collected
+    end
+end
+
+const TRIGGERSCOPE_STEPS = ["firmware", "accepted commands", "reply time", "refused commands", "no stray lines",
+    "driver takes and refuses", "attenuator on the output"]
+
+@testset "triggerscope.jl on the fake port" begin
+    T, F = TriggerscopeStandIn, Main.FakeTriggerscopePort
+    @testset "a passing run prints every step, and every reply word for word" begin
+        ok, text, facts, sent, _ = triggerscope_run(ttl = 5, program = true)
+        @test passing(ok, text)
+        expect(text, (s => "PASSED" for s in TRIGGERSCOPE_STEPS)...)
+        @test ("firmware" => repr("ARC TRIGGERSCOPE 16 R3C BOARD 4v.610")) in facts
+        @test occursin("RANGE3,1 -> \"!RANGE3,1\" in ", text) && occursin("NOSUCHCOMMAND -> \"?\" in ", text)
+        # every command goes to the outputs that were named, but the one for an output that is not there
+        outputs = [match(r"^(?:DAC|RANGE|PROG_DAC,1,)(\d+)", c) for c in sent]
+        @test Set(o.captures[1] for o in outputs if o !== nothing) == Set(["3", "17"])
+        @test all(c -> startswith(c, "TTL5,") || startswith(c, "PROG_TTL,1,5,"), filter(contains("TTL"), sent))
+        @test "CLEAR_ALL" in sent && !("ARM" in sent) && !any(startswith("SAVE"), sent)
+        # closed on the way out, with the output at 0 V
+        @test filter(startswith("DAC3,"), sent)[end] == "DAC3,0" && F.count_events(:close) >= 1
+    end
+    @testset "what was not asked for is not sent, and is named" begin
+        ok, text, _, sent, _ = triggerscope_run()
+        @test passing(ok, text)
+        @test !any(c -> occursin("TTL", c) || occursin("PROG", c) || occursin("CLEAR", c), sent)
+        @test occursin("not asked: TTL (ttl= was not given), the program commands (program=yes was not given), FOCUS", text)
+    end
+    @testset "injected faults are caught by their steps" begin
+        # no answer at all: the one step fails, the rest would fail for the same reason and is not run
+        ok, text, _ = triggerscope_run(answer = _ -> nothing)
+        @test !ok && failed_steps(text) == ["firmware", "output 3 to 0 V"]
+        ok, text, _ = triggerscope_run(setup = _ -> (T.open_fails[] = true))
+        @test !ok && failed_steps(text) == ["firmware"] && occursin("injected open failure", text)
+        # a firmware that answers a good command in another way: the driver would throw at every one
+        ok, text, _ = triggerscope_run(answer = c -> (r = T.answer(c); r isa AbstractString && startswith(r, "!") ? "OK" : r))
+        @test !ok && "accepted commands" in failed_steps(text)
+        @test occursin("DAC3,0 -> \"OK\"", text) && occursin("so the driver would throw: RANGE3,1, DAC3,0, DAC3,13107", text)
+        # a reply that takes more than half the driver's limit
+        ok, text, _ = triggerscope_run(answer = c -> (startswith(c, "DAC") && sleep(0.05); T.answer(c)), setup = s -> (s.replytimeout = 0.08))
+        @test !ok && failed_steps(text) == ["reply time"] && occursin("give the scope a longer replytimeout", text)
+        # a board that echoes whatever it gets
+        ok, text, _ = triggerscope_run(answer = c -> startswith(c, "*") ? "firmware" : F.board(c))
+        @test !ok && failed_steps(text) == ["driver takes and refuses", "refused commands"]
+        @test occursin("cannot tell that it is wrong: DAC3,65536, RANGE3,9, DAC17,0, NOSUCHCOMMAND", text)
+        # a line nobody asked for
+        ok, text, _ = triggerscope_run(answer = c -> isempty(c) ? "!SAFE" : T.answer(c))
+        @test !ok && failed_steps(text) == ["no stray lines"] && occursin("\"!SAFE\"", text)
+        # an open port after the scope was shut down: the attenuator's voltage goes out
+        ok, text, _ = triggerscope_run(setup = _ -> (T.stays_open[] = true))
+        @test !ok && failed_steps(text) == ["attenuator on the output"]
+    end
+    @testset "arguments are read before the port is opened" begin
+        m = load_script("triggerscope")
+        F.reset!()
+        for bad in (["port=COM_FAKE", "dac=17"], ["port=COM_FAKE", "dac=2.5"], ["port=COM_FAKE", "dac=3", "program=no"], ["dac=3"])
+            out = mktemp() do path, io
+                ok = redirect_stdout(() -> callm(m, :main, bad), io)
+                flush(io)
+                @test ok === false
+                read(path, String)
+            end
+            @test occursin("arguments: ERROR ArgumentError", out)
+        end
+        @test isempty(F.events())
     end
 end
 

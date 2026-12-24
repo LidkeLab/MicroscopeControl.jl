@@ -58,13 +58,18 @@ sends the acknowledgement test, `shutdown` closes it.
 Every command function (`setdac`, `setttl`, `arm`, ...) writes one ASCII command line to the port, sleeps
 `compause`, reads one response line, and returns that line as a `String`. If the write or the read throws, the port is closed and reopened and an error is raised that
 names the port and the cause. Each command runs under `scope.lock`, with the serial timeouts re-armed first,
-so `rwtimeout` limits one command. The response text is never parsed or checked.
+so the limit is that of one command. A command that the vendor's specification answers with its echo throws when the
+board answers anything else, or nothing within `replytimeout` seconds: `setdac`, `setrange`, `setttl`, `focus`,
+`arm`, `clearall`, `cleartable`, `timecycles`, `trigmode`, `progdac`, `progttl`, `progfocus` and `progdelay`. The others
+(`acknowledgetest`, `getstatus`, `runtest`, `reset`, `savesettings`, `progwave`) return the line unread and wait up to
+`rwtimeout`. `[limitation]` Written from the specification; not yet run on a board (`test/hardware/triggerscope.jl`).
 
-Fields a caller reads or sets: `portname`, `baudrate`, `rwtimeout` (s, read and write timeout),
+Fields a caller reads or sets: `portname`, `baudrate`, `rwtimeout` (s, read and write timeout), `replytimeout` (s, the
+longest wait for the echo of a command, at most `rwtimeout`),
 `compause` (s, pause after each write and each read), `dacranges` (the range assumed per DAC channel
 when converting volts), `dacvalues` and `ttlvalues`, `trigmode`. `dacvalues` and `ttlvalues` are a cache, not a
-readback: the panel's `setoutputvalue` updates them before it writes, `progdac` updates `dacvalues` after its command is written and `progttl` updates
-`ttlvalues` after the reply, and `setdac` and `setttl` do not touch them; a voltage whose code falls outside 0 to
+readback: the panel's `setoutputvalue`, `progdac` and `progttl` update them once the board has taken the command, and
+`setdac` and `setttl` do not touch them; a voltage whose code falls outside 0 to
 65535 throws before anything is sent. `lock` (a `ReentrantLock`) serializes the commands of tasks that share the scope. The
 `outputs` and `inputs` fields feed the generic DAQ GUI.
 """
@@ -104,20 +109,21 @@ mutable struct Triggerscope4 <: TRIG #This is a "Data Aquistion Device
     # One command and its reply at a time: several devices (attenuators on different DACs, say) and tasks can share
     # one scope. Every command function holds it across its write and its reply read.
     lock::ReentrantLock
+    replytimeout::Float64   # seconds to wait for the echo of a command (see `command!`)
 end
 
-# The positional form without the lock (the field list before the lock was added) still works.
+# The positional form without the lock and the reply limit (the field list before they were added) still works.
 Triggerscope4(devicename, portname, baudrate, rwtimeout, compause, sp, dacresolution, dacoutputs, dacvalues, dacranges,
     ttloutputs, ttlvalues, ttloutputranges, ttlinputs, ttlreadings, ttlinputranges, trigmode, outputs, inputs) =
     Triggerscope4(devicename, portname, baudrate, rwtimeout, compause, sp, dacresolution, dacoutputs, dacvalues, dacranges,
         ttloutputs, ttlvalues, ttloutputranges, ttlinputs, ttlreadings, ttlinputranges, trigmode, outputs, inputs,
-        ReentrantLock())
+        ReentrantLock(), 1.0)
 
 #constructor for the Triggerscope4 object
 
 """
     Triggerscope4(; devicename="Triggerscope4", portname="COM3", baudrate=115200, rwtimeout=10.0,
-                  compause=0.1, dacoutputs=16, ttloutputs=16, ttlinputs=4, dacranges=fill(PLUSMINUS10, 16),
+                  replytimeout=1.0, compause=0.1, dacoutputs=16, ttloutputs=16, ttlinputs=4, dacranges=fill(PLUSMINUS10, 16),
                   trigmode=RISING, ...) -> Triggerscope4
 
 Keyword constructor of [`Triggerscope4`](@ref); every argument has a default, so `Triggerscope4(portname="COM5")`
@@ -134,6 +140,7 @@ function Triggerscope4(;
     portname::String = "COM3",
     baudrate::Int = 115200,
     rwtimeout::Float64 = 10.0,
+    replytimeout::Float64 = 1.0,
     compause::Float64 = .1,
 
     dacresolution::Int = 16,
@@ -163,7 +170,7 @@ function Triggerscope4(;
     inputs = Vector{Input}(undef, 1) #TTL inputs
     inputs[1] = Input("TTL", Bool, ttlinputs, [false, true], ttlreadings, false)
 
-    return Triggerscope4(devicename, portname, baudrate, rwtimeout, compause, sp, dacresolution, dacoutputs, dacvalues, dacranges, ttloutputs, ttlvalues, ttloutputranges, ttlinputs, ttlreadings, ttlinputranges, trigmode, outputs, inputs, ReentrantLock())
+    return Triggerscope4(devicename, portname, baudrate, rwtimeout, compause, sp, dacresolution, dacoutputs, dacvalues, dacranges, ttloutputs, ttlvalues, ttloutputranges, ttlinputs, ttlreadings, ttlinputranges, trigmode, outputs, inputs, ReentrantLock(), replytimeout)
 end
 
 mutable struct CommandSignal

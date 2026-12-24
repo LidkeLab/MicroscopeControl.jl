@@ -12,9 +12,12 @@
 # Each `_receive!` spends `cost_s` of it, and once it is spent the read throws, as LibSerialPort's `Timeout` does.
 # `_arm_timeouts!` refills it.
 #
+# The board is modeled from the vendor's interface specification: it echoes a command it takes with a leading `!`. What
+# it answers to one it does not take is not in the specification, so the tests try several lines, and none at all.
+#
 # Like the other fakes, the replacements are global and permanent for the process, which is why runtests.jl includes
-# this file after the others (only `attenuator.jl`, which uses the fake, follows it). Julia prints a "Method
-# definition ... overwritten" warning for each.
+# this file after the others (only `attenuator.jl` and `hardware_scripts.jl`, which use the fake, follow it). Julia
+# prints a "Method definition ... overwritten" warning for each.
 
 module FakeTriggerscopePort
 
@@ -24,9 +27,15 @@ mutable struct PortState
     events::Vector{Tuple{Symbol,Any}}   # (:new_port | :arm | :flush | :send | :receive | :open | :close, detail)
     fail_send::Bool          # the next `_send!` throws
     send_delay_s::Float64    # a `_send!` yields this long, so another task could interleave
+    command::String          # the last command sent, which the next reply answers ("" once it has)
+    answer::Function         # the board: the reply line to a command, or `nothing` for no reply
 end
 
-const STATE = PortState(0.0, 0.001, Tuple{Symbol,Any}[], false, 0.0)
+"A board that takes every command: the echo, or a line of its own for the commands with another reply; no line unasked."
+board(command) = isempty(command) ? nothing : any(p -> startswith(command, p), ("*", "STAT?", "TEST?", "RESET", "SAVESETTINGS", "PROG_WAVE")) ? "OK" :
+    "!" * chomp(command)
+
+const STATE = PortState(0.0, 0.001, Tuple{Symbol,Any}[], false, 0.0, "", board)
 const STATE_LOCK = ReentrantLock()
 
 function reset!(; cost_s = 0.001, send_delay_s = 0.0)
@@ -36,6 +45,7 @@ function reset!(; cost_s = 0.001, send_delay_s = 0.0)
         empty!(STATE.events)
         STATE.fail_send = false
         STATE.send_delay_s = send_delay_s
+        STATE.answer = board
     end
     return nothing
 end
@@ -63,6 +73,7 @@ const TS_MODULE = MicroscopeControl.HardwareImplementations.Triggerscope
     function _send!(sp, commandstring)
         S = Main.FakeTriggerscopePort.STATE
         S.fail_send && (S.fail_send = false; error("fake serial write failure"))
+        S.command = commandstring
         Main.FakeTriggerscopePort.record!(:send, (current_task(), commandstring))
         S.send_delay_s > 0 && sleep(S.send_delay_s)
         return nothing
@@ -75,8 +86,11 @@ const TS_MODULE = MicroscopeControl.HardwareImplementations.Triggerscope
             true
         end
         spent || error("fake LibSerialPort Timeout: the read budget is spent")
+        reply = S.answer(S.command)
+        S.command = ""   # one reply to a command
+        reply === nothing && error("fake LibSerialPort Timeout: no reply")
         Main.FakeTriggerscopePort.record!(:receive, current_task())
-        return "OK"
+        return reply
     end
     openport(scope::Triggerscope4) = (Main.FakeTriggerscopePort.record!(:open, scope.portname); nothing)
     closeport(scope::Triggerscope4) = (Main.FakeTriggerscopePort.record!(:close, scope.portname); nothing)
@@ -145,7 +159,7 @@ end
         scope.dacranges[4] = TS.ZEROTOFIVE
         Fake.reset!(cost_s = 0.001)
         replies = [TS.setdac(scope, 4, 1.0 + 0.001 * k) for k in 1:500]
-        @test all(==("OK"), replies)
+        @test all(startswith("!DAC4,"), replies)
         @test Fake.count_events(:arm) == 500
         @test Fake.count_events(:send) == 500
         @test Fake.count_events(:receive) == 500
@@ -278,7 +292,7 @@ end
     @testset "progttl stores the TTL value after the reply" begin
         scope = newscope()
         Fake.reset!()
-        @test TS.progttl(scope, 1, 3, true) == "OK"     # used to throw a MethodError (it wrote the channel count)
+        @test TS.progttl(scope, 1, 3, true) == "!PROG_TTL,1,3,1"   # used to throw a MethodError (it wrote the channel count)
         @test scope.ttlvalues[3] == true
         @test scope.ttloutputs == 16
         Fake.STATE.fail_send = true                     # a failed command leaves the value as it was
@@ -286,11 +300,81 @@ end
         @test scope.ttlvalues[4] == false
     end
 
+    # Every command the specification answers with its echo, as (call, the line sent).
+    CHECKED = [
+        (s -> TS.setdac(s, 1, 5.0), "DAC1,49151"), (s -> TS.setrange(s, 1, TS.ZEROTOFIVE), "RANGE1,1"),
+        (s -> TS.setttl(s, 2, true), "TTL2,1"), (s -> TS.focus(s, 100), "FOCUS,100"), (TS.arm, "ARM"),
+        (TS.clearall, "CLEAR_ALL"), (TS.cleartable, "CLEARTABLE"), (s -> TS.timecycles(s, 3), "TIMECYCLES,3"),
+        (s -> TS.trigmode(s, TS.FALLING), "TRIGMODE,3"), (s -> TS.progdac(s, 4, 1, 5.0), "PROG_DAC,4,1,49151"),
+        (s -> TS.progttl(s, 4, 2, true), "PROG_TTL,4,2,1"),
+        (s -> TS.progfocus(s, 0, 10, 5, true, false), "PROG_FOCUS,0,10,5,1,0"), (s -> TS.progdelay(s, 4, 10), "PROG_DEL,4,10")]
+    "What the driver has recorded of the board."
+    record(s) = (copy(s.dacranges), copy(s.dacvalues), copy(s.ttlvalues), s.trigmode)
+    message(f) = try f(); nothing catch e; e isa ErrorException ? e.msg : e end
+
+    @testset "a command the board does not echo throws, and nothing is recorded" begin
+        for (call, line) in CHECKED
+            scope = newscope()
+            Fake.reset!()
+            @test call(scope) == "!" * line
+            @test [e[2][2] for e in Fake.events() if e[1] === :send] == [line * "\n"]
+            scope = newscope()
+            before = record(scope)
+            for bad in ("", "?", line, "!" * line * "9", "!SAFE")
+                Fake.reset!()
+                Fake.STATE.answer = _ -> bad
+                msg = message(() -> call(scope))
+                @test msg isa String && occursin("did not accept $line:", msg) && occursin(repr(bad), msg)
+                @test Fake.count_events(:open) == 0      # a refusal is an answer: the port is not reset
+            end
+            @test record(scope) == before
+            Fake.reset!()
+            @test call(scope) == "!" * line              # and the next command goes through
+        end
+    end
+
+    @testset "the echo is read as the specifications print it" begin
+        for reply in ("!DAC1,65535", "!DAC1, 65535\r", "!DAC1=65535")      # with a space, a carriage return, an equals sign
+            @test TS.check_reply(reply, "DAC1,65535\n") === nothing
+        end
+        for reply in ("!DAC1,6553", "!DAC2,65535", "DAC1,65535", "!!DAC1,65535")
+            @test_throws ErrorException TS.check_reply(reply, "DAC1,65535\n")
+        end
+    end
+
+    @testset "a board that does not answer throws within the reply limit" begin
+        limits() = [e[2] for e in Fake.events() if e[1] === :arm]
+        for (limit, rw, want) in ((nothing, 10.0, 1.0), (0.25, 10.0, 0.25), (5.0, 2.0, 2.0))
+            scope = limit === nothing ? newscope() : TS.Triggerscope4(portname = "COM_FAKE", compause = 0.0, replytimeout = limit)
+            scope.rwtimeout = rw
+            before = record(scope)
+            Fake.reset!()
+            Fake.STATE.answer = _ -> nothing
+            @test occursin("no reply", message(() -> TS.setrange(scope, 1, TS.ZEROTOFIVE)))
+            @test limits() == [want] && record(scope) == before
+        end
+        # the commands with another reply keep the port's own limit, and their line is returned unread
+        scope = newscope()
+        Fake.reset!()
+        @test all(==("OK"), [TS.acknowledgetest(scope), TS.getstatus(scope), TS.runtest(scope), TS.savesettings(scope), reset(scope)])
+        @test limits() == fill(10.0, 5)
+    end
+
+    @testset "the panel's setters record only what the board took" begin
+        scope = newscope()
+        Fake.reset!()
+        Fake.STATE.answer = _ -> "?"
+        before = (record(scope), deepcopy(scope.outputs[1].values), deepcopy(scope.outputs[2].values))
+        @test occursin("DAC2,", message(() -> TS.TrigInterface.setoutputvalue(scope, scope.outputs[1], 2, 2.5)))
+        @test occursin("TTL3,1", message(() -> TS.TrigInterface.setoutputvalue(scope, scope.outputs[2], 3, true)))
+        @test (record(scope), scope.outputs[1].values, scope.outputs[2].values) == before
+    end
+
     @testset "positional construction without the lock still works" begin
         s = newscope()
-        fields = [getfield(s, f) for f in fieldnames(TS.Triggerscope4)[1:end-1]]
+        fields = [getfield(s, f) for f in fieldnames(TS.Triggerscope4)[1:end-2]]
         s2 = TS.Triggerscope4(fields...)
         @test s2.lock isa ReentrantLock && s2.lock !== s.lock
-        @test s2.portname == "COM_FAKE"
+        @test s2.portname == "COM_FAKE" && s2.replytimeout == 1.0
     end
 end

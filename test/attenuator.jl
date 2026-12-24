@@ -164,6 +164,16 @@ end
         @test e isa ErrorException && occursin("fake serial write failure", e.msg) && isnan(getdrivevoltage(att))
     end
 
+    @testset "a command the board does not take throws, and the voltage is unknown" begin
+        att = attenuator()
+        setdrivevoltage(att, 1.0)
+        Fake.STATE.answer = _ -> "?"
+        e = thrown(() -> setdrivevoltage(att, 2.0))
+        @test e isa ErrorException && occursin("did not accept DAC2,$(code(2.0))", e.msg)
+        @test isnan(getdrivevoltage(att))            # what the board does with a command it refuses is not known
+        @test thrown(() -> initialize(att)) isa ErrorException   # the range is refused: the voltages would mean something else
+    end
+
     @testset "the panel shows why a voltage was not sent, and goes on" begin
         att = attenuator()
         fig = AI._attenuator_panel(att)

@@ -34,16 +34,15 @@ function TrigInterface.setoutputvalue(scope::Triggerscope4, output::Output, chan
 
     if output.label == "DAC"
         lock(scope.lock) do   # encode against the range setdac sends with (the lock is reentrant)
-            scope.dacvalues[channel] = volttooutput(scope, channel, value)
+            code = volttooutput(scope, channel, value)
+            setdac(scope, channel, value)   # throws when the board does not take it, and nothing is recorded
+            scope.dacvalues[channel] = code
             scope.outputs[1].values[channel] = value
-
-            setdac(scope, channel, value)
         end
     elseif output.label == "TTL"
+        setttl(scope, channel, value)
         scope.ttlvalues[channel] = value
         scope.outputs[2].values[channel] = value
-
-        setttl(scope, channel, value)  
     end
 
     @info "Setting " * output.label * " channel " * string(channel) * " to " * string(value)

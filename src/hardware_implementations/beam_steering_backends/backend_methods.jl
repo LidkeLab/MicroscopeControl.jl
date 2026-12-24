@@ -6,9 +6,8 @@
 
 # ── Triggerscope ─────────────────────────────────────────────────────────────
 
-# The driver calls this backend makes, each in one place. The Triggerscope driver returns the board's reply
-# line without reading it (types.jl of the driver: "The response text is never parsed or checked"), so the check
-# is this backend's.
+# The driver calls this backend makes, each in one place. The driver checks the board's reply itself (`command!`); the
+# backend's own check of the line it gets back is older, and stays until the driver's has run on a board.
 triggerscope_setrange(scope::Triggerscope4, channel::Int, range::Range) = setrange(scope, channel, range)
 triggerscope_setdac(scope::Triggerscope4, channel::Int, volts::Float64) = setdac(scope, channel, volts)
 triggerscope_open(scope::Triggerscope4) = initialize(scope)

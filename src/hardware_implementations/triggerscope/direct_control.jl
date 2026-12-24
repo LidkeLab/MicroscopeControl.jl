@@ -34,9 +34,7 @@ function setdac(scope::Triggerscope4, dacnum::Int, voltvalue::Float64)
         #create the command string
         commandstring = "DAC" * string(dacnum) * "," * string(dacoutput) * "\n"
 
-        #write the command to the serial port
-        writecommand(scope, commandstring)
-        readresponse(scope)
+        command!(scope, commandstring)
     end
 end
 
@@ -50,10 +48,7 @@ function focus(scope::Triggerscope4, focusval::Int)
     #create the command string
     #Sets "dac assigned" to focus
     commandstring = "FOCUS," * string(focusval) * "\n"
-    return lock(scope.lock) do   # the write and its reply together: several devices and tasks may share one scope
-        writecommand(scope, commandstring)
-        readresponse(scope)
-    end
+    return command!(scope, commandstring)
 end
 
 """
@@ -66,18 +61,15 @@ function setttl(scope::Triggerscope4, channel::Int, ttlval::Bool)
     #create the command string
     #Sets ttl output to 0 or 1 "True or false"
     commandstring = "TTL" *string(channel) * "," * string(Int(ttlval)) * "\n"
-    return lock(scope.lock) do   # the write and its reply together: several devices and tasks may share one scope
-        writecommand(scope, commandstring)
-        readresponse(scope)
-    end
+    return command!(scope, commandstring)
 end
 
 """
     setrange(scope::Triggerscope4, dacchannel::Int, range::Range) -> String
 
 Set the output range of DAC channel `dacchannel` by sending `RANGE<channel>,<code>` (the integer value of
-`range`) and return the response line. `scope.dacranges[dacchannel]` is updated only after the write and its
-reply succeed, so a failed command leaves the stored range, and the board, as they were. Later voltage
+`range`) and return the response line. `scope.dacranges[dacchannel]` is updated only once the board has taken the
+command, so a failed or refused one leaves the stored range, and the board, as they were. Later voltage
 conversions use the new range.
 """
 function setrange(scope::Triggerscope4, dacchannel::Int, range::Range)
@@ -87,10 +79,8 @@ function setrange(scope::Triggerscope4, dacchannel::Int, range::Range)
         #create the command string
         commandstring = "RANGE" * string(dacchannel) * "," * string(Int(range)) * "\n"
 
-        #write the command to the serial port
-        writecommand(scope, commandstring)
-        reply = readresponse(scope)
-        scope.dacranges[dacchannel] = range  # the board has the new range only once the command went through
+        reply = command!(scope, commandstring)
+        scope.dacranges[dacchannel] = range  # the board has the new range only once it took the command
         reply
     end
 end

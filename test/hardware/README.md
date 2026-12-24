@@ -14,9 +14,10 @@ julia --project=<the checkout> -e 'using Pkg; Pkg.instantiate()'     # once per 
 julia --project=<the checkout> test/hardware/<script>.jl key=value ...
 ```
 
-Arguments are `key=value` pairs, and every one is read before a device is opened. Three scripts need arguments to start
-at all, because they move a stage or light a source in every run: `pi_stage.jl` (`reference=yes`), `tcube_modin.jl`
-(`serial=`, `channel=`, `vmax=` and one loop) and `daq_lights.jl` (`light=`, `channel=`, `level=`). Two open their
+Arguments are `key=value` pairs, and every one is read before a device is opened. Four scripts need arguments to start
+at all, because they move a stage, light a source or set an output in every run: `pi_stage.jl` (`reference=yes`), `tcube_modin.jl`
+(`serial=`, `channel=`, `vmax=` and one loop), `daq_lights.jl` (`light=`, `channel=`, `level=`) and `triggerscope.jl`
+(`port=`, `dac=`). Two open their
 device with defaults and need none: `dcam4.jl` (camera 0) and `mcl_stage.jl` (the first Nano-Drive). A script run
 with a wrong argument, or without one it needs, prints what it needs and exits with status 1, with no stack trace; on
 a computer with no device and no vendor library, every script ends with status 1.
@@ -70,6 +71,7 @@ belong in the archive.
 | `mcl_stage.jl` | a Mad City Labs Nano-Drive, `MCLStage` | `initialize` reads; with `step=<um>` it opens the three-axis panel and the person presses the X step once | `initialize`; the position of each axis as read (a reading slightly below zero is printed as it is); the range; with `step=`: X moves by the step and Y and Z stay; `shutdown`; a second `initialize` takes a handle | 85, 112, 120 |
 | `tcube_modin.jl` | a Thorlabs TLD001, `TCubeLaser` on its MOD IN input from an `NIDAQModulator` | **turns the laser on**, per loop (`open_max_current=`, or `wa=` `tia=` `closed_max_current=` `max_power=`); sweeps the NI output from 0 V to `vmax` | the output is armed by a control source set while it was off; dark at 0 V; a straight line from zero over the sweep, with the table, slope, intercept and largest deviation; the readings settle after a step (limit 0.5 s); the setpoint register shows the step (limit 1 s) | 90 |
 | `daq_lights.jl` | `CrystaLaser`, `VortranLaser` or `DaqTrLight` on NI lines | **turns the light on**; writes 0 V, the level you give and the enable line; asks the person to unplug and replug the NI device; starts a second Julia process | `setpower` while off gives no light; `setpower` then `light_on` puts the level on the line; `light_off` with the device unplugged throws and the record still says on; `light_off` after the replug; a light left lit goes dark at `initialize` in a new process; with `light2=`, `lights_off` with one device unplugged still darkens the other | 94 |
+| `triggerscope.jl` | a Triggerscope 4, `Triggerscope4`, and an `LCC1620` on it | **sets DAC output `dac`**, which must have nothing connected, to the 0-5 V range and to 0 to 1 V, and TTL output `ttl` low; sends four commands the board should refuse; with `program=yes` clears the program on the board; never arms it | the firmware line and how long the board needs after its port is opened; every accepted command is echoed with `!`, each reply printed word for word; how long a reply takes, against the driver's limit; what a refused command is answered; no line that nothing asked for; the driver returns from an accepted command and throws for a refused one; the attenuator's `initialize`, a voltage, `shutdown`, and a voltage with the port closed | the check of the board's replies |
 | `nidaqmx.jl` | NI-DAQmx through `MicroscopeControl.NIDAQmx` | reads only, unless `ao=` and `write=` are both given | the library and its version, the devices, the channels of one device, analog and digital reads, counter reads, one analog write | NI-DAQmx layer |
 
 The column "Merged change" lists the pull requests whose owed checks the script's steps turn into commands; each step's
@@ -77,7 +79,7 @@ line names nothing but what it did and saw.
 
 `nidaqmx.jl` is the check that existed before the others and was only moved here. It keeps its own output (one line per
 step, `ERROR` and the error for a failed one), has no closing block to paste, and has no stand-in run: nothing in the
-test suite loads it. The other five share `helpers/report.jl`.
+test suite loads it. The other six share `helpers/report.jl`.
 
 ## Owed checks that are not scripts
 
@@ -89,8 +91,8 @@ checklist of the pull requests that left them owed.
 ## What the stand-in test covers
 
 `test/hardware_scripts.jl`, included from `runtests.jl`, loads each script without running it, builds its device on
-the stand-in the driver's own tests use (the fake DCAM, GCS2, Madlib and Kinesis libraries, and a DAQ stand-in
-written for it), and runs the script's check. For each script it asserts a passing run, in which every step prints
+the stand-in the driver's own tests use (the fake DCAM, GCS2, Madlib and Kinesis libraries, the fake Triggerscope
+port, and a DAQ stand-in written for it), and runs the script's check. For each script it asserts a passing run, in which every step prints
 one line and the check returns true, and failing runs, each with one fault put into the stand-in so that the step
 meant to catch it prints `FAILED` and the check returns false. It also asserts the `NOT RUN` cases, the argument
 errors, the closing actions and a real Ctrl-C to a small script that uses the same entry. It does not run a second

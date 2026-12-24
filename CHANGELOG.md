@@ -95,7 +95,8 @@ source, not observed. The checks owed on a device are the steps of `test/hardwar
   device, until now lists in pull request descriptions, are scripts that a person runs at the instrument's computer
   from a checkout of `main`, one per driver: `dcam4.jl` (Hamamatsu cameras), `pi_stage.jl` (PI C-867), `mcl_stage.jl` (Mad
   City Labs Nano-Drive), `tcube_modin.jl` (a TLD001 on its modulation input) and `daq_lights.jl` (`CrystaLaser`,
-  `VortranLaser`, `DaqTrLight`). The NI-DAQmx check moved there from `dev/nidaqmx/instrument_check.jl` as
+  `VortranLaser`, `DaqTrLight`). A sixth, `triggerscope.jl` (Triggerscope 4 and an `LCC1620` on it), came with the check
+  of the board's replies (see "Changed"). The NI-DAQmx check moved there from `dev/nidaqmx/instrument_check.jl` as
   `nidaqmx.jl`, unchanged. A script takes `key=value` arguments and prints one line per step: `PASSED` with what it
   measured, `FAILED` with what was expected and seen, or `NOT RUN` with the reason; it exits with status 1 if a step
   failed. When it ends with a light or the laser that the driver has not recorded off, or a PI stage that has not
@@ -103,7 +104,7 @@ source, not observed. The checks owed on a device are the steps of `test/hardwar
   is given, and `pi_stage.jl`, `tcube_modin.jl` and `daq_lights.jl`, which cannot start without doing so, have
   required arguments. The last block a script prints is the record of the run, for the instrument archive's
   `BINDING.md`. `test/hardware/README.md` lists the scripts and their steps. `test/hardware_scripts.jl` runs every
-  script's check on the driver's stand-in in the suite, with a passing run and failing runs. None of the five new
+  script's check on the driver's stand-in in the suite, with a passing run and failing runs. None of the six new
   scripts has run on a device. Owed checks that are not yet scripts: the DCAM4 trace runs, the ThorCam CSC offset
   region, the Meadowlark `Create_SDK` binding and `ShutterTTL`. `test/test_groups.toml` declares the folder as the
   `Hardware` group.
@@ -800,6 +801,15 @@ Answers to the camera and laser items in 0.2.6's "Known issues" are marked "Answ
 
 ### Changed
 
+- **Breaking, not yet run on a board:** a `Triggerscope4` command throws when the board does not take it. The driver read
+  the board's reply and returned it without looking, so a refused voltage, range or TTL command looked like one that
+  worked, and the driver's record of the range could differ from the board's. The vendor's specification answers a
+  valid command with `!` and the command; for `setdac`, `setrange`, `setttl`, `focus`, `arm`, `clearall`, `cleartable`,
+  `timecycles`, `trigmode`, `progdac`, `progttl`, `progfocus` and `progdelay` any other line is now an `ErrorException`
+  that quotes it, and nothing is recorded. They wait at most `replytimeout` seconds for it, a new keyword of
+  `Triggerscope4` (default 1 s; the limit was `rwtimeout`, 10 s). An `LCC1620` on the scope throws with it. The
+  specification does not say what a refused command gets, and no board has been asked: `test/hardware/triggerscope.jl`
+  asks one, prints every reply and how long it took, and is to be run before an instrument takes this version.
 - **Breaking:** the `LCC1620` attenuator throws when it does not send a command. `setdrivevoltage` and
   `settransmission` logged a message and returned, so a caller went on as if the light were at the power it had asked
   for. With the Triggerscope's port closed, or for `settransmission` with no calibration set, they now throw an
