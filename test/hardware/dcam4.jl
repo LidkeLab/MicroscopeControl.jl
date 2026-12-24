@@ -171,7 +171,7 @@ function check(camera, io::IO, ask; report::Report = Report(io), second = nothin
                 stall_limit, stall_seconds, timeout_slack, readout_tol, exposure_tol, nthreads, julia_version)
         finally
             # Each camera is shut down in its own try, and a failure is a failed step.
-            closing!(report) do
+            closing!(report; left = "a camera may still be running or open: close this Julia process before using it again") do
                 cleanup!(() -> MicroscopeControl.shutdown(camera), report, "shutdown of the camera")
                 second === nothing || cleanup!(() -> MicroscopeControl.shutdown(second), report, "shutdown of the second camera")
             end
@@ -619,7 +619,7 @@ function main(args)
             end
         end
         if !opened
-            closing!(report) do
+            closing!(report; left = "a camera may still be running or open: close this Julia process before using it again") do
                 for (c, label) in zip(cams, ("shutdown of the camera", "shutdown of the second camera"))
                     c === nothing || cleanup!(() -> MicroscopeControl.shutdown(c), report, label)
                 end

@@ -96,7 +96,7 @@ function check(stage, io::IO, ask; report::Report = Report(io), move = nothing, 
         try
             run_steps(stage, report; move, tol, stop_timeout, moving)
         finally
-            closing!(report) do
+            closing!(report; left = "the stage may still be moving or its controller still open: look at it before anyone reaches in") do
                 moving[] && stage.connectionstatus && cleanup!(report, "stop at the end") do
                     PI.stopmotion(stage)
                     moving[] = false

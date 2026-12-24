@@ -30,16 +30,18 @@ Each step prints one line:
 - `NOT RUN`, with the reason (an argument was not given, one thread, a scene with too little structure, no answer
   from the person). A step that did not run does not fail the script.
 
-The driver's own `println` lines ("Starting sequence", "red_laser is on") can appear between step lines; the driver's
-warnings and errors go to standard error. Later steps run after a failed one where they can, and the device is shut
-down at the end whatever happened, each device in its own `try`: a shutdown, light-off or stage close that throws is
-a failed step with its own line, and the script exits with status 1. Ctrl-C arrives as an interrupt of the running
-step, the same closing actions run (a cable that is still unplugged is asked about first), and the script exits with
-status 1 and no stack trace; no signal is masked. A Ctrl-C that lands in the closing actions may have stopped a
-switch-off before its write, so they run again from the first, up to five times in all. `[limitation]` The real Ctrl-C test is skipped on
-Windows, so the switch-off on Ctrl-C is untested there. The interrupt is delivered when the vendor call that is running
-returns (a camera wait of several seconds, a stage move that has begun), not before. The script exits with status 1 if
-any step failed, and 0 otherwise.
+The driver's own `println` lines ("Starting sequence", "red_laser is on") can appear between step lines; the
+driver's warnings and errors go to standard error. Later steps run after a failed one where they can, and the device
+is shut down at the end whatever happened, each device in its own `try`: a shutdown, light-off or stage close that
+throws is a failed step with its own line, and the script exits with status 1. Ctrl-C arrives as an interrupt of the
+running step, the same closing actions run (a cable that is still unplugged is asked about first), and the script
+exits with status 1 and no stack trace; no signal is masked. A Ctrl-C that lands in the closing actions may have
+stopped a switch-off before its write, so they run again from the first, up to five times in all. When they did not
+finish (an action failed, or a Ctrl-C stopped all five tries), a last failed step, `closing actions`, says what the
+device may still be doing ("a light may still be on", "the laser may still be on") and what to do about it.
+`[limitation]` The real Ctrl-C test is skipped on Windows, so the switch-off on Ctrl-C is untested there. The
+interrupt is delivered when the vendor call that is running returns (a camera wait of several seconds, a stage move
+that has begun), not before. The script exits with status 1 if any step failed, and 0 otherwise.
 
 The top of each script says exactly what it commands: which stage moves how far, which light turns on at what level
 and for how long, and what the person must have in place. A step that moves a stage or lights a source runs only when

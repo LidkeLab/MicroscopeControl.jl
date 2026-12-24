@@ -181,7 +181,7 @@ function check(lights, io::IO, ask; report::Report = Report(io), wires = (Wires(
         finally
             # Whatever happened: ask for a cable that is still out, then shut each light down in its own try
             # (a shutdown writes 0 V to the analog line, which `light_off` of a light with an enable line does not).
-            closing!(report) do
+            closing!(report; left = "a light may still be on: look at each one, and switch it off at its own supply if it is") do
                 if unplugged[]
                     unplugged[] = false   # asked once: after a Ctrl-C at the question the lights are shut down
                     cleanup!(report, "plug the cable back in") do
