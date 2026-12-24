@@ -364,6 +364,8 @@ lab_summary("Core") do
     # Likewise for the MCL stage's Madlib wrappers (see the file).
     include("mcl_stage.jl")
     include("stage_exports.jl")
+    # The hardware check scripts of test/hardware/ against the stand-ins above, so after every fake they use.
+    include("hardware_scripts.jl")
 
     # No test called an NI-DAQmx wrapper the stand-in does not answer, even one whose error a layer caught.
     @testset "no call reached NI-DAQmx's library" begin
