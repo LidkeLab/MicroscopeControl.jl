@@ -143,7 +143,7 @@ USB: a level change is one analogue write, not a USB setpoint and a lock check.
 
 The Thorlabs TLD001 ignores `LD_SetLaserSetPoint` while its output is disabled
 and, on the next `LD_EnableOutput`, runs on whatever setpoint it had stored
-(observed on the 642 nm rig's TLD001 64849775, 2026-09-28). So a requested
+(seen on a device). So a requested
 setpoint (`setcurrent!`, `setoutputpower!`) reaches the diode only because
 `light_on` sends it right after enabling, and `light_off` and `shutdown` zero
 the setpoint before disabling, so the next enable starts dark. (With a modulator they
@@ -246,19 +246,19 @@ no existing construction line changes meaning. Closed loop is chosen explicitly
 with `mode = ConstantPhotocurrent()`. The default will not change.
 
 ```julia
-# 642 nm rig, closed loop. Calibration: see CALIBRATION.md beside this file.
+# Closed loop. The numbers are made up: measure yours as CALIBRATION.md beside this file says.
 laser = TCubeLaser("00000000";
     mode              = ConstantPhotocurrent(),
-    wa_calibration    = 224.2,     # W/A, measured with a power meter before the fibre
+    wa_calibration    = 200.0,     # W/A, measured with a power meter before the fiber
     tia_range         = 1e-3,      # A: the rear-panel DIP switch, as set
     tec_stabilised    = missing,   # honest until checked
-    threshold_current = 65.0,      # mA, from a bench sweep
-    max_current       = 150.0,     # mA, your diode's rating: programmed as the loop's clamp
-    properties        = LightSourceProperties("mW", 0.0, false, 1.0, 70.0)) # max_power 70.0 mW: your diode's rating
+    threshold_current = 60.0,      # mA, from a bench sweep
+    max_current       = 120.0,     # mA, your diode's rating: programmed as the loop's clamp
+    properties        = LightSourceProperties("mW", 0.0, false, 1.0, 50.0)) # max_power 50.0 mW: your diode's rating
 
 # The same diode in open loop.
 laser = TCubeLaser("00000000"; mode = ConstantCurrent(), # mode is optional here: the default
-    min_current = 70.0, max_current = 150.0)             # max_current: your diode's rating
+    min_current = 60.0, max_current = 120.0)             # max_current: your diode's rating
 ```
 
 In `ConstantPhotocurrent` mode `wa_calibration`, `tia_range`, `tec_stabilised`,

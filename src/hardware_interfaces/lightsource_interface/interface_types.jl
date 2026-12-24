@@ -153,19 +153,14 @@ delivered power drifts while photocurrent is held steady. That is why
 - `ramp_step_mW::Float64`: `Inf` (the default) sends every setpoint as one
   write, ~10 ms. A finite value in mW makes the driver walk any larger upward
   step in increments of that size, `ramp_step_s` apart; downward steps are
-  always one write. History (642 nm rig's TLD001, 2026-09-28/29): on one night
-  a setpoint jumped from 0 to 10 mW locked the loop at ~90 mA / ~21 mW whatever
-  the request, 3 times out of 3, while the same target reached in steps settled
-  at 78 mA / 9.3 mW, as the Kinesis application does. Later the same night,
-  after a Kinesis CONST P session, the jump worked 4 times out of 4 (9.30-9.31
-  mW). Ramped runs never failed (10 of 10, 10-70 mW). The cause is not known.
-  The jump is the default because it is the fastest and was reliable when last
-  tested; if the lock recurs (the symptom: ~90 mA and ~21 mW whatever is
-  requested) construct the laser with `ramp_step_mW = 3.0, ramp_step_s = 0.01`,
-  which were verified on the rig: 1 mW steps worked at 2 s, 50, 20, 10 and 5 ms
-  spacing; below ~10 ms the USB round trip per write (~15 ms) sets the pace; 3
-  mW steps at 10 ms reached 40 mW in 0.22 s (38.74 mW) and 70 mW in 0.38 s
-  (68.59 mW).
+  always one write. A TLD001 can lock its loop when the setpoint is jumped up
+  from 0: the output then stays at one fixed power whatever is requested. The
+  lock is intermittent, the same target reached in steps has not locked, and the
+  cause is not known. The jump is the default because it is the fastest and was
+  reliable when last tested; if the lock recurs (the symptom: one power whatever
+  is requested) construct the laser with `ramp_step_mW = 3.0` and
+  `ramp_step_s = 0.01`, which worked on a device. Steps closer than about 10 ms
+  go no faster: the USB round trip of each write, about 15 ms, sets the pace.
 - `ramp_step_s::Float64`: seconds between ramp steps. Default `0.01`.
 - `lock_check_s::Float64`: seconds the driver waits after sending a setpoint
   before it compares the measured photocurrent with the request. Default `0.2`;
@@ -173,7 +168,7 @@ delivered power drifts while photocurrent is held steady. That is why
 - `lock_ratio::Float64`: the measured photocurrent may exceed the request by
   this factor before the driver reports a suspected loop lock. Default `1.5`.
   `[limitation]` this threshold and wait are unvalidated on hardware: the one
-  lock observed measured about 98 uA for 44.6 uA requested (2.2x). A false trip
+  lock measured read about 2.2 times the photocurrent requested. A false trip
   refuses, which is the safe direction.
 - `ref_current_mA::Float64`, `ref_photocurrent_A::Float64`: the calibration
   reference. The open-loop drive current, and the photocurrent in A the controller
@@ -183,9 +178,8 @@ delivered power drifts while photocurrent is held steady. That is why
   `initialize` re-measures it and refuses on a mismatch. `NaN` (both) means none:
   that `light_on` warns once and `check_lock` is the only guard. The reference is
   in amps, decoded with `tia_range`, so a range the reading does not follow, or a
-  `tia_range` relabelled with W/A kept (the 642 nm rig's observation of
-  2026-09-29), fails the re-check. Re-measure W/A and the reference whenever the
-  DIP switch moves.
+  `tia_range` relabelled with W/A kept, fails the re-check. Re-measure W/A and
+  the reference whenever the DIP switch moves.
 - `ref_ratio::Float64`: the re-measured photocurrent must be within this factor
   of `ref_photocurrent_A`, either way. Default `1.5`: a 10x change in counts is
   caught with a wide margin, a scale drop under 1.5x passes, and the reading is

@@ -105,13 +105,13 @@ function status_snapshot(word, current_mA::Float64, photocurrent_A::Float64;
         interlock = has(STATUS_BITS.interlock),
         closed_loop = has(STATUS_BITS.closed_loop),
         psu_ok = has(STATUS_BITS.psu_ok),
-        # Only meaningful while the output is on: with the output OFF the rig's
+        # Only meaningful while the output is on: with the output OFF a
         # TLD001 was seen to set 0x400 and report a drive current equal to its
-        # limit after a potentiometer change (2026-09-28). The raw bit stays in `word`.
+        # limit after a potentiometer change. The raw bit stays in `word`.
         saturated = output_enabled && has(STATUS_BITS.saturated),
         open_circuit = has(STATUS_BITS.open_circuit),
         # An over-range reading (decoded as Inf) counts as over range even if
-        # the status bit is clear, as it was on the rig.
+        # the status bit is clear, as was seen on a device.
         tia_over = has(STATUS_BITS.tia_over) || photocurrent_A == Inf,
         tia_under = has(STATUS_BITS.tia_under),
         tia_range_A = tia_range_from_word(w),

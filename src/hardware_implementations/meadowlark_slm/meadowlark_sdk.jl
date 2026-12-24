@@ -8,7 +8,7 @@ const BLINK_DLL = "C:\\Program Files\\Meadowlark Optics\\Blink OverDrive Plus\\S
 #
 # The last argument is a POINTER. It used to be passed as `0::Cuint`, a 4-byte integer; on Windows x64 the eighth
 # argument goes on the stack, the SDK reads 8 bytes there, gets 4 bytes of garbage above the zero and dereferences a
-# wild pointer. The process then dies with no Julia traceback (seen on a rig, 2026-09). A NULL `Ptr{Cchar}` means "no
+# wild pointer. The process then dies with no Julia traceback (seen on a device). A NULL `Ptr{Cchar}` means "no
 # regional LUT", as the vendor's examples pass it.
 _create_sdk(bit_depth, n_boards_found, constructed_ok, is_nematic_type, ram_write_enable, use_gpu,
             max_transient_frames, regional_lut) =

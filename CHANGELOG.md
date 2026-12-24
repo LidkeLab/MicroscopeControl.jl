@@ -891,6 +891,9 @@ Answers to the camera and laser items in 0.2.6's "Known issues" are marked "Answ
   exported driver functions. Each device type's docstring states where the device is opened (constructor,
   `initialize`, or the driver's own SDK call), the units of its fields where the code gives them, and its
   limitations.
+- The TCube laser's `CALIBRATION.md` keeps the calibration procedure and the controller behavior the driver relies on;
+  one laser's calibration figures and dated readings are out of it, and of the docstrings and comments. A calibration
+  is kept with its instrument, and the numbers in the examples are made up. No code that is loaded changes.
 - README: pins `v0.2.6`, lists every supported device, and has a short example. `CLAUDE.md`: `setpower` on a
   `DiodeLaser` is deprecated: in `ConstantCurrent` mode it forwards to `setcurrent!` after a deprecation warning
   (and throws under `--depwarn=error`); it throws in `ConstantPhotocurrent` mode.

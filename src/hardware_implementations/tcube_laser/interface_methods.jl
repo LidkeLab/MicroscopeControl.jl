@@ -43,13 +43,13 @@ const REQUEST_WAIT_S = Ref(0.1)
     request_twice(request, name, serialNo)
 
 Send `request` (an `LD_Request*` wrapper) twice, waiting `REQUEST_WAIT_S` after each, so the
-`LD_Get*` that follows returns the controller's state at the first request. The 642 nm rig's
-TLD001 answers one request behind (2026-09-29): the first request after a change returned the
-state before it, even 0.5 s later, and the next one was current. Every fresh read in this
+`LD_Get*` that follows returns the controller's state at the first request. A TLD001
+answers one request behind: the first request after a change returns the state before it,
+even 0.5 s later, and the next one is current. Every fresh read in this
 driver goes through here.
 
 `[limitation]` whether this driver's polling already hides the lag for the limit and the status
-word after a change is not measured (rig check R1); the second request is kept either way, at
+word after a change is not measured; the second request is kept either way, at
 `REQUEST_WAIT_S` per read.
 """
 function request_twice(request, name::AbstractString, serialNo::AbstractString)
@@ -72,7 +72,7 @@ constant rather than a keyword: 20 Hz covers the 1-10 Hz a rig logs at.
 period is read from the Kinesis header, not observed on hardware. If it does
 not, those getters return stale values; `tcube_get_current` issues its own
 request and is the fallback. `check_lock` does not depend on it: it makes its own
-requests (0.2.6). Whether polling refreshes the readings is rig check R2.
+requests (0.2.6). Whether polling refreshes the readings has not been checked on a device.
 """
 const POLL_INTERVAL_MS = 50
 
@@ -84,8 +84,8 @@ current scaled linearly onto `properties.max_power`. **Deprecated, and
 scheduled for removal at the next breaking release** -- read `light.drive_current` instead.
 
 It is a guess, not a measurement. The controller reports no optical power in
-the open-loop mode this driver uses, and the bench table in `CALIBRATION.md`
-shows the real curve is not this line. It is reproduced
+the open-loop mode this driver uses, and a diode's real curve, dark below
+threshold, is not this line. It is reproduced
 here only so that a rig reading `properties.power` across an upgrade reads the
 same number it read before.
 
@@ -277,8 +277,8 @@ Open loop only, run by `initialize` after the controller's limit is recorded: if
 `max_current` the potentiometer is not touched: a rig that lowered it by hand
 keeps it. Closed loop programs its clamp in `enter_mode!` and this does nothing.
 
-If no potentiometer position gives a limit at or below `max_current` (the 642 nm
-rig's reads 16.74 mA at the lowest), the search fails and it warns as below; `light_on`
+If no potentiometer position gives a limit at or below `max_current` (the
+header puts the lowest at 17.3 mA), the search fails and it warns as below; `light_on`
 then refuses while the current limit stored in the controller is above `max_current`
 (see [`light_on`](@ref)). The search runs with `raise = false`, so no position above
 the starting one is ever set.
@@ -329,13 +329,12 @@ const TLD001_TIA_RANGES = (10e-6, 100e-6, 1e-3, 10e-3)
 The TLD001's max-current potentiometer: positions 20..255. The manual gives a step of
 about 0.863 mA per position (the header's step, 220/255), used only to choose the next
 position. The header's scale, `position * 220 / 255` mA, is **not** the limit: the
-controller does not follow it. On the 642 nm rig's TLD001 (64849775, 2026-09-28)
-position 204 gave a limit of 160.74 mA and 194 gave 152.43 mA -- about 0.83 mA per
-step. So no clamp value is ever computed from a position. The estimate is at least the
-measured step, so estimated moves fall short and the search approaches `max_current`
-from below: moves approach `max_current` from below. Since 0.863 mA is slightly more than
-the measured ~0.83 mA/step, an upward search can stop one position short of the highest
-position under `max_current`, which errs safe (a lower ceiling). The manual's ~0.7 mA per position (p.28,
+controller does not follow it. The TLD001 this was checked on reported limits well
+below the header's figure, and about 0.83 mA per position. So no clamp value is ever
+computed from a position. The estimate is at least the measured step, so estimated
+moves fall short and the search approaches `max_current` from below. Since 0.863 mA
+is slightly more than the measured ~0.83 mA/step, an upward search can stop one
+position short of the highest position under `max_current`, which errs safe (a lower ceiling). The manual's ~0.7 mA per position (p.28,
 p.38) would overshoot upward, so it is not used. [`program_clamp!`](@ref) reads the
 controller's own limit after each setting, and that readback decides every position.
 """
@@ -347,7 +346,7 @@ const DIGPOT_STEP_ESTIMATE_mA = 220.0 / 255
     CLAMP_WAIT_S
 
 Seconds to wait around each step of a potentiometer change. A `Ref` so the test
-suite can set it to zero. On the rig's TLD001, leaving adjust mode immediately
+suite can set it to zero. On a TLD001, leaving adjust mode immediately
 after `LD_SetMaxCurrentDigPot` left the limit unchanged; with 0.5 s between the
 steps it latched.
 """
@@ -402,8 +401,8 @@ whose limit, **as the controller reports it**, does not exceed
 `light.max_current`, and return that limit in mA.
 
 The search starts from the current position. It moves by the header's step
-estimate (`DIGPOT_STEP_ESTIMATE_mA`), which is larger than the real step
-on the rig's controller, so moves fall short and approach the ceiling from one
+estimate (`DIGPOT_STEP_ESTIMATE_mA`), which is larger than the step
+measured on a controller, so moves fall short and approach the ceiling from one
 side. It reads the controller's limit after each setting and keeps the best
 position under the ceiling and the lowest over it, so it settles in a few
 settings, and none if the present position already qualifies. Throws if even the lowest position is above the ceiling, or if
@@ -417,12 +416,11 @@ starting position, so no position above it is ever set, whatever the reads
 return. It never raises the potentiometer in that mode. The default,
 `raise = true`, is closed loop's search, which may move up toward the ceiling.
 
-`[limitation]` lowering the open-loop potentiometer is not validated on hardware
-beyond the 642 nm rig's closed-loop sequence; not yet run on hardware in open loop.
+`[limitation]` lowering the potentiometer has run on a device in closed loop only,
+not yet in open loop.
 
 `[limitation]` that the controller clamps to the limit it reports (manual p.41, p.50;
-header :711), and not to the header's position scale, is inferred, not measured (rig
-check R3).
+header :711), and not to the header's position scale, is inferred, not measured.
 """
 function program_clamp!(light::TCubeLaser; raise::Bool=true)
     ceiling = light.max_current
@@ -532,7 +530,7 @@ end
 
 How long [`send_setpoint`](@ref) waits for the polled setpoint to show the code
 it sent, in seconds (a `Ref` so the test suite can shorten it), and how many
-codes the read-back may differ by: the rig's TLD001 reported 10424 for 10425.
+codes the read-back may differ by: a TLD001 can read back one code low.
 """
 const SETPOINT_CONFIRM_TIMEOUT_S = Ref(1.0)
 const SETPOINT_READBACK_TOLERANCE = 2
@@ -546,17 +544,15 @@ Only call it with the output enabled. Nothing is recorded by this function.
 
 # The setpoint only takes while the output is ON
 
-Hardware-verified on the 642 nm rig's TLD001 (64849775, 2026-09-28), and the
-single most important fact about this controller:
+Verified on a device, and the single most important fact about this controller:
 
 - `LD_SetLaserSetPoint` sent while the output is **disabled** is **ignored**.
   On the next `LD_EnableOutput` the controller runs on whatever setpoint it had
-  stored -- on the rig, a word above full scale, so the diode went straight to
-  its current limit (~160 mA, 85-88 mW measured) whatever had been "set".
-- Sent while the output is **enabled**, it takes within about one poll: 70 mA
-  commanded, 70.0 mA on the front display, no limit flag.
+  stored. That can be a word above full scale: the diode then goes straight to
+  its current limit, whatever had been "set".
+- Sent while the output is **enabled**, it takes within about one poll.
 - `LD_GetLaserSetPoint` reports the controller's setpoint only while the output
-  is enabled (it read back 10424 for 10425 sent, one code low). With the output
+  is enabled (it can read back one code low). With the output
   off it returns a stale word unrelated to anything sent.
 
 So this driver never sends a setpoint with the output off. `setcurrent!` and
@@ -596,8 +592,8 @@ why the ramp exists) an upward step of more than that many mW is walked up from
 `from`, one step every `pd.ramp_step_s`; the final code is confirmed by
 [`send_setpoint`](@ref). `from` is what the DRIVER knows the controller holds
 (`light_on` passes 0; `setoutputpower!` passes the code of its previous request),
-never `LD_GetLaserSetPoint`, which returns a stale word right after an enable
-(65530 on the rig). Downward steps, `ramp_step_mW = Inf` and open loop are one
+never `LD_GetLaserSetPoint`, which returns a stale word right after an
+enable. Downward steps, `ramp_step_mW = Inf` and open loop are one
 write, and open loop ignores `from`.
 """
 send_setpoint_ramped(light::TCubeLaser{ConstantCurrent}, code::UInt16, from::Integer) = send_setpoint(light, code)
@@ -640,9 +636,8 @@ current limit is still a fault. Its own reads cost about `lock_check_s + 4 x
 REQUEST_WAIT_S` (`+ 2 x` at `code == 0`). It never disables the output by itself; its callers do. A no-op in open
 loop.
 
-`[limitation]` the thresholds and the wait are unvalidated on hardware (one night's lock
-measured about 98 uA for 44.6 uA requested, 2.2x) and need the 642 nm rig check. A false trip
-refuses, which is the safe direction.
+`[limitation]` the thresholds and the wait are unvalidated on hardware (the one lock measured
+read about 2.2 times the photocurrent requested). A false trip refuses, which is the safe direction.
 
 `[limitation]` that `0x400` sets when the *closed* loop saturates is read from the Kinesis
 header, not observed.
@@ -681,7 +676,7 @@ end
 How long the calibration-reference re-check holds the diode at `ref_current_mA` before it reads the photodiode.
 Fixed and short, so the reference emission does not grow with `lock_check_s`. The diode current settles far faster.
 
-`[limitation]` unvalidated on hardware (rig check R2).
+`[limitation]` unvalidated on hardware.
 """
 const REFERENCE_DWELL_S = 0.1
 
@@ -716,7 +711,7 @@ ceiling, a failure or a mismatch), `light_on` first switches the output off
 rethrows; the log says whether that switch-off worked.
 
 The reference is in amps, decoded with `tia_range`. A range the reading does not follow,
-or a `tia_range` relabelled with W/A kept (the 642 nm rig's fact 6), fails the re-check. A
+or a `tia_range` relabelled with W/A kept, fails the re-check. A
 correct range change, where the words do follow, passes.
 
 `[limitation]` the reference emission (open loop at `ref_current_mA` for about
@@ -814,9 +809,8 @@ limit is above `max_current`, the potentiometer is then lowered until it is not
 that results; if it is at or below `max_current` the potentiometer is never
 touched, so a limit a rig set lower by hand stays. If lowering fails, it warns the same way and goes on, so
 `initialize` never fails here where 0.2.4 did not; `light_on` then refuses while
-the current limit stored in the controller is above `max_current`. `[limitation]` the open-loop
-potentiometer lowering is unvalidated on hardware beyond the 642 nm rig's
-closed-loop sequence; not yet run on hardware in open loop.
+the current limit stored in the controller is above `max_current`. `[limitation]` lowering the
+potentiometer has run on a device in closed loop only, not yet in open loop.
 
 `ConstantPhotocurrent` -- the closed-loop entry sequence. Every step is a
 refusal that cannot be retrofitted after a diode is damaged, so none may be
@@ -828,8 +822,8 @@ simplified away:
    throw; and throw if it disagrees with `pd.tia_range`, naming both and the
    rear-panel switch. A range moved between sessions is a silent factor-of-ten
    error in every commanded power. `[limitation]` the check reads the status bits;
-   on the 642 nm rig the photodiode words did not follow a DIP switch move that the
-   bits did (2026-09-29, rig check R4). The calibration reference is the check that
+   on one controller the photodiode words did not follow a DIP switch move that the
+   bits did. The calibration reference is the check that
    does not depend on the bits.
 3. Program the clamp, **the only real protection in power mode**, because the
    loop raises current by itself to hold its setpoint (and a blocked photodiode
@@ -837,8 +831,8 @@ simplified away:
    max-current potentiometer at the highest position whose limit, as the
    controller itself reports it after leaving adjust mode, is `<= max_current`.
    `pd.max_current_clamp` records that reported limit, never a request or a
-   value computed from a position (the header's position scale is wrong on the
-   rig's controller; see `DIGPOT_STEP_ESTIMATE_mA`).
+   value computed from a position (the header's position scale does not give
+   the limit; see `DIGPOT_STEP_ESTIMATE_mA`).
 4. `LD_SetClosedLoopMode`, then re-read the bits and require `0x4`.
 5. `LD_SetWACalibFactor(pd.wa_calibration)` and read it back within `Cfloat`
    tolerance, so the front panel and this driver display the same number. The
@@ -868,8 +862,7 @@ to 3, software + external (never 5 or 7: the front knob adds an offset). A failu
 releases the modulator, closes the handle as for any other failed step and is the error
 raised.
 
-Hardware-verified on the 642 nm rig's TLD001 (64849775, 2026-09-28), output
-off: polling refreshes the setpoint cache; a plain potentiometer set is ignored
+Verified on a device with the output off: polling refreshes the setpoint cache; a plain potentiometer set is ignored
 and adjust mode is required, with a pause before leaving it; the limit the
 controller reports is the truth, not the header's scale; entering closed loop
 sets status bit `0x4`; the W/A factor reads back. `[limitation]` the second flag
@@ -916,9 +909,8 @@ function _initialize(light::TCubeLaser)
         # a generic readings request does not stand in for it. Reading the limit
         # without it can hand back a stale or never-populated cache -- and this
         # value feeds `effective_max_current`, so a stale one widens or narrows
-        # the ceiling `setcurrent!` enforces. Not
-        # hardware-verified: reported by the 642 nm rig from the Kinesis header
-        # while building its probe, which will measure whether the two differ.
+        # the ceiling `setcurrent!` enforces. Read from the Kinesis header; not
+        # checked on a device.
         request_twice(LD_RequestLaserDiodeMaxCurrentLimit, "LD_RequestLaserDiodeMaxCurrentLimit", serialNo)
         out = LD_GetLaserDiodeMaxCurrentLimit(serialNo)
         record_controller_limit!(light, out)
@@ -1258,8 +1250,8 @@ Command the optical power at the laser output, in mW -- the plane where
 3. Decide on the fresh status word step 1 returned: refuse unless it reports closed
    loop, or if the photodiode amplifier is over range (the status flag, or, with the
    output on, a fresh photocurrent word of -32768). An under-range flag with the output on
-   only warns (the resolution is reduced; the loop still regulates, as seen at
-   1 mW on the 642 nm rig); with the output off it is expected and ignored.
+   only warns (the resolution is reduced; the loop still regulates, as seen on
+   a device); with the output off it is expected and ignored.
 4. Convert: photocurrent `= power_mW / 1000 / wa_calibration` A, encoded by
    [`photocurrent_code`](@ref), rounding DOWN; above full scale it throws
    naming the DIP switch.
@@ -1329,8 +1321,8 @@ function LightSourceInterface.setoutputpower!(light::TCubeLaser{ConstantPhotocur
             "TCubeLaser $serialNo: setoutputpower! refused: the photodiode amplifier reports OVER range, so the loop's feedback is invalid")
     end
     # UNDER range means the photocurrent is small for the selected range, not
-    # that it is invalid: on the 642 nm rig the flag was set at 1 mW (4.5 µA on
-    # the 1 mA range, 2026-09-29) while the loop regulated correctly. Warn only.
+    # that it is invalid: a controller set the flag at low power while the loop
+    # regulated correctly. Warn only.
     (bits & STATUS_BITS.tia_under != 0 && on) && @warn(
         "TCubeLaser $serialNo: the photodiode amplifier reports UNDER range with the output on; the photocurrent is small for the selected range and its resolution is reduced")
     code = photocurrent_code(light, power_mW / 1000 / pd.wa_calibration)
@@ -1544,14 +1536,13 @@ end
     PHOTOCURRENT_OVER_RANGE
 
 The raw photocurrent word the controller reports when the photodiode channel is
-over range: `0x8000`, i.e. -32768 read signed. Observed on the 642 nm rig's
-TLD001 (2026-09-28) at 110 mA and above, where the reading jumped from about
-3200 counts straight to this value. Decoded as `Inf`, and reported by
-`loop_status` as `tia_over`.
+over range: `0x8000`, i.e. -32768 read signed. Seen on a device, where the
+reading jumped straight to this value as the current rose. Decoded as `Inf`, and
+reported by `loop_status` as `tia_over`.
 """
 const PHOTOCURRENT_OVER_RANGE = -32768
 
-# Signed: the idle reading is a small negative offset (-3 on the 642 nm rig), so
+# Signed: the idle reading is a small negative offset (a few counts), so
 # a negative value is a reading, not a protocol error.
 function photocurrent_from_raw(light::TCubeLaser, raw::Int, range::Float64)
     raw == PHOTOCURRENT_OVER_RANGE && return Inf

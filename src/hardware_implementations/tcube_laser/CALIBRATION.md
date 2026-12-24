@@ -22,52 +22,31 @@ session: `threshold_current` (mA, where the diode starts lasing) and
 `properties.min_power` / `max_power` (mW, the range `setoutputpower!` accepts
 and the endpoints of `setlevel!` and the panel slider).
 
-## The 642 nm rig's current calibration
+## Where a calibration is kept
 
-| | |
-|---|---|
-| Controller | Thorlabs TLD001, serial `64849775` |
-| TIA range | 1 mA (`tia_range = 1e-3`) |
-| W/A factor | **224.2** W/A |
-| Measurement plane | power meter **before the fibre** (coupling efficiency drifts, so the meter is never read after it) |
-| Measured by | Ali Kazemi Nasaban Shotorban, recorded in `helpers.jl`, Oct 2024 |
-| Threshold | ~65 mA |
-| Calibration reference | none recorded yet (see step 3b) |
+A calibration belongs to one controller, diode, photodiode range and measurement plane, so its numbers stay with the
+instrument: in its own configuration and its log, never in this repository. Record together:
 
-Verification, in closed loop with those two factors: power commanded through
-the formula above versus power measured before the fibre, in mW. Single
-readings, no repeats or statistics:
+- the controller's model and serial number, and the photodiode range (`tia_range`);
+- the W/A factor, the threshold current and the calibration reference (steps 2, 3 and 3b below);
+- the measurement plane: read the power meter **before the fiber**, because the coupling into a fiber drifts;
+- the verification table of step 5, commanded against measured power;
+- the date, who measured it, and the power meter.
 
-| commanded | measured |
-|---:|---:|
-| 0.0 | < 0.001 |
-| 10.0 | 9.31 |
-| 20.0 | 19.11 |
-| 30.0 | 29.11 |
-| 40.0 | 39.06 |
-| 50.0 | 48.97 |
-| 60.0 | 59.22 |
-| 70.0 | 69.65 |
-| 80.0 | 79.50 |
-
-Measured power sits 0.35–1.03 mW below the command at every point: within
-1.5 % from 60 mW up, 2–4.5 % at 20–50 mW, and 7 % at 10 mW. The offset is not
-modelled by the driver.
-
-Constructing the laser with it:
+Constructing the laser with it (the numbers here are made up; use yours):
 
 ```julia
 using MicroscopeControl
 
 laser = TCubeLaser("00000000";
     mode              = ConstantPhotocurrent(),
-    wa_calibration    = 224.2,     # W/A, this document
+    wa_calibration    = 200.0,     # W/A, step 3
     tia_range         = 1e-3,      # A, the rear-panel DIP switch
     tec_stabilised    = missing,   # true / false once known; `missing` is honest until then
-    threshold_current = 65.0,      # mA
-    # ref_current_mA = 90.0, ref_photocurrent_A = <measured>,  # step 3b; without it light_on warns
-    max_current       = 150.0,     # mA, your diode's rating: programmed into the controller as the loop's clamp
-    properties        = LightSourceProperties("mW", 0.0, false, 1.0, 70.0))  # [1 mW, 70 mW]: the 70 is max_power, your diode's rating
+    threshold_current = 60.0,      # mA, step 2
+    # ref_current_mA = 85.0, ref_photocurrent_A = <measured>,  # step 3b; without it light_on warns
+    max_current       = 120.0,     # mA, your diode's rating: programmed into the controller as the loop's clamp
+    properties        = LightSourceProperties("mW", 0.0, false, 1.0, 50.0))  # [1 mW, 50 mW]: the 50 is max_power, your diode's rating
 
 initialize(laser)            # checks key, interlock and the DIP switch; programs the clamp; never emits
 setoutputpower!(laser, 20.0) # mW at the laser output
@@ -77,29 +56,27 @@ loop_status(laser)           # photocurrent, drive current, saturated / TIA flag
 
 ## Controller facts (TLD001)
 
-Kept from the session diary cut from this file (2026-09-28/29, the 642 nm
-rig's TLD001, serial `64849775`). Facts the driver's docstrings already state
-are marked with where.
+What the controllers this driver has run on do, where the vendor's documents are silent or say otherwise. Facts the
+driver's docstrings also state are marked with where.
 
-- A plain `LD_SetMaxCurrentDigPot` is ignored: adjust mode (`LD_EnableMaxCurrentAdjust`) and a pause before leaving it are needed, 2026-09-28 (driver: `set_digpot!`, `CLAMP_WAIT_S`).
-- The header's potentiometer scale (`position * 220 / 255` mA) is wrong for this unit: position 204 gave 160.74 mA and 194 gave 152.43 mA, 2026-09-28; the manual gives about 0.7 mA per step (p.28, p.38); position 203 read 159.9 mA, and the limit readback is stable across fresh reads, 2026-09-29. The limit readback is what the driver trusts; `DIGPOT_STEP_ESTIMATE_mA` keeps the header's 220/255 mA, the larger step, only to choose the next position, so moves approach `max_current` from below.
-- The potentiometer position does not survive a controller power cycle, 2026-09-29; `initialize` re-programs it every time and power-mode `light_on` re-checks it.
-- The controller ignores a setpoint sent while its output is off and then runs on a stale stored setpoint (on this rig the diode went to its ~160 mA limit); the setpoint read-back is stale with the output off (65530), 2026-09-28 (driver: `send_setpoint`).
-- The photodiode UNDER-range flag was set at 1 mW (4.5 uA on the 1 mA range) while the loop regulated correctly, 2026-09-29; the driver warns and does not refuse.
-- The photocurrent reading is signed and `0x8000` means over range (seen at 110 mA open loop on the 1 mA range), 2026-09-28 (driver: `measured_photocurrent`).
-- The controller answers one request behind: the first `LD_RequestStatusBits` after an enable returned the pre-enable bits even 0.5 s later; readings behave the same, 2026-09-29 (driver: `request_twice`).
-- With no light the photocurrent reads raw 65532, i.e. -4 signed, 2026-09-29.
-- A setpoint jumped up from 0 can lock the loop at ~90 mA / ~21 mW / ~98 uA whatever is requested: 3 of 3 at 10 mW, then 4 of 4 without the lock after a Kinesis CONST P session; stepped setpoints never failed (10 of 10), 2026-09-28/29 (driver: `PhotodiodeLoop`'s `ramp_step_mW` field, `check_lock`).
-- One USB write takes about 15 ms, so ramp pauses below ~10 ms do not go faster, 2026-09-29.
-- The controller must be power-cycled when switching between the Kinesis application and this driver, in either direction (`LD_Open` error 2, or "load device failed" in Kinesis, until then), 2026-09-29. Recorded only here.
-- With a modulator on the rear MOD IN (labels: **measured** on the named cube, **untested** not yet measured; TLD001 64865766 is "quickbeam's", 64849775 the other 642 nm cube):
-  - The controller keeps **one setpoint register**. A USB `LD_SetLaserSetPoint` sets it outright and takes the MOD IN voltage at that moment as the reference; a MOD IN change after it adds only its difference, and `LD_GetLaserSetPoint` reads the sum. So a USB 0 written at 0 V leaves the register at `V x scale`: absolute, with the DAQ's 0 V offset cancelled. A USB write while MOD IN holds a voltage absorbs that voltage. **Measured** on both cubes (64865766 report of 2026-10-19, sections 3 and 8b; 64849775 PR #83, 2026-10-13/14). The driver therefore sends no USB setpoint but 0 (and the calibration reference) while the modulator holds a level.
-  - A MOD IN change made within about a second of a USB setpoint write is **lost**. 64865766: lost up to 0.91 s, applied from 1.00 s, 117 of 117; 64849775: lost to 0.95 s, applied from 1.1 s (bases of 2 to 60 mW, steps of 1 to 10 mW). Status and photocurrent reads do not cause it; MOD IN changes alone applied at every rate tried (to 2 kHz). The driver waits `MOD_SETTLE_S` = 1.3 s between its USB zero and the first level, and confirms the register after.
-  - The control source must include the external input (flag 2). A cube can come up at 5 (software + front potentiometer), where MOD IN is ignored (64865766 was found at 5); the knob adds its own offset, so the driver sets 3 (software + external), never 5 or 7. A source of 2 or 3 reads back as 1 although the input works, so the read-back cannot confirm the external flag, and a cube found at 3 is restored to 1. **Measured.** A source of 2 (external only) made the register absolute in both loops and ignored USB setpoints but a -7-word nudge (64865766 only); not used, and not tested on both cubes (the variant would skip the 1.3 s wait but needs absolute behavior, USB-ignoring and a change right after the enable to be measured on both).
-  - The scale is per laser, range and loop: 10 V is the photodiode's full scale in closed loop (31 % of the manual's `tia_range x wa_calibration` figure on 64865766, within 0.4 % of it on 64849775) and about the controller's current limit in open loop (the manual's figure + 1.7 %). W/A is not in the path. **Measured**; hence "MOD IN scale" below.
-  - What an output reaches from base 0: a 0-5 V USB-6008 reaches about 5075 words (about 110 mA, above the 74.5 mA threshold) in closed loop on 64865766 and 70 mW, its ceiling, on 64849775; in open loop only 76.5 mA, about threshold, no useful light. A 0-10 V Triggerscope DAC reaches 153 mA, the 150.6 mA limit. A USB-6008 has no 0-10 V analogue-output range (DAQmx -200077, 2026-10-21). From base 0 in closed loop small steps are slow or dark (64849775, 200 Hz camera: up to 0.5 mW no light, 2 mW arrived 2-3 frames late, 5 mW and more within a frame).
-  - The controller's own photocurrent and current readings lag the light by a few hundred ms after a MOD IN step: time the light on a detector, not on them (64849775).
-- How the Kinesis application reaches a power setpoint was not determined (the C API has only `LD_SetLaserSetPoint`); a USB trace (Wireshark + USBPcap while it sets 10 mW) would show whether a single write can work.
+- A plain `LD_SetMaxCurrentDigPot` is ignored: adjust mode (`LD_EnableMaxCurrentAdjust`) and a pause before leaving it are needed (driver: `set_digpot!`, `CLAMP_WAIT_S`).
+- The header's potentiometer scale (`position * 220 / 255` mA) does not give the limit: the controller reports a limit well below it, and the manual's figure of about 0.7 mA per step (p.28, p.38) does not match either. The limit readback is stable across fresh reads and is what the driver trusts; `DIGPOT_STEP_ESTIMATE_mA` keeps the header's 220/255 mA, the larger step, only to choose the next position, so moves approach `max_current` from below.
+- The potentiometer position does not survive a controller power cycle; `initialize` re-programs it every time and power-mode `light_on` re-checks it.
+- The controller ignores a setpoint sent while its output is off and then runs on a stale stored setpoint, which can put the diode at its current limit; the setpoint read-back is stale with the output off (driver: `send_setpoint`).
+- The photodiode UNDER-range flag can be set at low power while the loop regulates correctly; the driver warns and does not refuse.
+- The photocurrent reading is signed, a few counts below zero with no light, and `0x8000` means over range (driver: `measured_photocurrent`).
+- The controller answers one request behind: the first `LD_RequestStatusBits` after an enable returns the pre-enable bits, even 0.5 s later; readings behave the same (driver: `request_twice`).
+- A setpoint jumped up from 0 can lock the loop at one fixed power whatever is requested. It is intermittent, stepped setpoints have not locked, and the cause is not known (driver: `PhotodiodeLoop`'s `ramp_step_mW` field, `check_lock`).
+- One USB write takes about 15 ms, so ramp pauses below about 10 ms do not go faster.
+- The controller must be power-cycled when switching between the Kinesis application and this driver, in either direction (`LD_Open` error 2, or "load device failed" in Kinesis, until then). Recorded only here.
+- With a modulator on the rear MOD IN:
+  - The controller keeps **one setpoint register**. A USB `LD_SetLaserSetPoint` sets it outright and takes the MOD IN voltage at that moment as the reference; a MOD IN change after it adds only its difference, and `LD_GetLaserSetPoint` reads the sum. So a USB 0 written at 0 V leaves the register at `V x scale`: absolute, with the DAQ's 0 V offset cancelled. A USB write while MOD IN holds a voltage absorbs that voltage. The driver therefore sends no USB setpoint but 0 (and the calibration reference) while the modulator holds a level.
+  - A MOD IN change made within about a second of a USB setpoint write is **lost**, entirely or in part. Status and photocurrent reads do not cause it, and MOD IN changes alone are applied at every rate tried. The driver waits `MOD_SETTLE_S` = 1.3 s between its USB zero and the first level, and confirms the register after.
+  - The control source must include the external input (flag 2). A controller can come up at 5 (software + front potentiometer), where MOD IN is ignored; the knob adds its own offset, so the driver sets 3 (software + external), never 5 or 7. A source of 2 or 3 reads back as 1 although the input works, so the read-back cannot confirm the external flag, and a controller found at 3 is restored to 1. A source of 2 (external only) would skip the 1.3 s wait if the register were absolute, USB setpoints were ignored and a change right after the enable were applied; that has not been shown on more than one controller, so it is not used.
+  - The scale is per laser, range and loop: 10 V is the photodiode's full scale in closed loop and about the controller's current limit in open loop. In closed loop it can be a third of the manual's `tia_range x wa_calibration` figure. W/A is not in the path; hence "MOD IN scale" below.
+  - Check what your output can reach from base 0. In open loop 5 V is half of the controller's current limit, which may be no more than the diode's threshold; a 0-10 V output reaches the limit. Not every DAQ has a 0-10 V analog-output range (DAQmx error -200077 when it does not). From base 0 in closed loop small steps can be slow or dark.
+  - The controller's own photocurrent and current readings lag the light by a few hundred ms after a MOD IN step: time the light on a detector, not on them.
+- How the Kinesis application reaches a power setpoint was not determined (the C API has only `LD_SetLaserSetPoint`); a USB trace (Wireshark + USBPcap while it sets a power) would show whether a single write can work.
 
 
 ## The photodiode range (DIP switch) and the TIA gain
@@ -113,7 +90,7 @@ selected range.
 
 The procedure, from the TLD001 Kinesis user manual (section "Photodiode Current
 (IPD) Range", the front-panel set-up pages, and the software "Photodiode Tab";
-read on ManualsLib, manual 1891386, pages 18, 27, 28 and 46, 2026-09-28):
+ManualsLib manual 1891386, pages 18, 27, 28 and 46):
 
 1. **Start on the 10 mA range**: "Initially always set the PD RANGE switches to
    the 10 mA range (all switches must be in the upwards, ON position)."
@@ -137,7 +114,7 @@ read on ManualsLib, manual 1891386, pages 18, 27, 28 and 46, 2026-09-28):
    driver does not do either (the API call is `LD_FindTIAGain`).
 5. **Re-measure the W/A factor on that range** (steps 3 and 5 of the procedure
    below). A W/A factor belongs to one range and one gain setting; do not carry
-   224.2 over.
+   an old one over.
 6. Construct the laser with `tia_range` set to the range you chose;
    `initialize` refuses if the controller reports a different one.
 
@@ -148,21 +125,11 @@ the full range (i.e. maximum photocurrent) corresponds to the DAC full range.
 The 'optimize current gain' button carries out this normalization." And from
 the PC tutorial: "The photodiode range adjustment should be performed at maximum
 laser drive current." So the reading's full scale is set by the gain
-optimisation, done with the diode at its current limit. A reading that clips at
-~10 % of full scale (as on 2026-09-28) points to a gain that no longer matches
-the range and diode -- for example one optimised on another range or at another
-current limit. **Re-optimising the gain changes the counts per mW, so the W/A
-factor must be measured again afterwards**; 224.2 belongs to the gain the
-controller had in 2024, which the 1-5 mW closed-loop points of 2026-09-28 still
-matched. The manuals are on the lab share: `Z:\Computers and Software\isos and
-Install Files\ThorLabs\TLD001 Laser Diode Driver\` (17874-d03.pdf = Kinesis,
-17874-d01.pdf = APT).
-
-Done on the 642 nm rig on 2026-09-28: the 1 mA range showed "In Range" with
-386 µA at the 160 mA limit (10 mA showed 383 µA, i.e. under range), and the
-gain was re-optimised and persisted. It did not change the light (110 mA gave
-39.43 mW before and after); the ~98 µA "ceiling" seen that day turned out to
-be the setpoint-jump lock (see "Controller facts" above), not the photodiode channel.
+optimization, done with the diode at its current limit. A reading that clips far
+below full scale points to a gain that no longer matches the range and diode,
+for example one optimized on another range or at another current limit.
+**Re-optimizing the gain changes the counts per mW, so the W/A factor must be
+measured again afterwards**: a factor belongs to the gain it was measured with.
 
 ## When to recalibrate
 
@@ -193,7 +160,7 @@ do not have yet.
 
 ```julia
 using MicroscopeControl
-laser = TCubeLaser("64849775"; mode = ConstantCurrent(), min_current = 0.0, max_current = 132.0)
+laser = TCubeLaser("00000000"; mode = ConstantCurrent(), min_current = 0.0, max_current = 120.0)   # your controller, your diode's rating
 initialize(laser)
 ```
 
@@ -212,7 +179,7 @@ you will use: not over range, and not so low that it is a few counts.
    set. Use that range.
 
 ```julia
-setcurrent!(laser, 130.0); light_on(laser); sleep(1.0)
+setcurrent!(laser, 120.0); light_on(laser); sleep(1.0)
 s = loop_status(laser)
 (s.tia_range_A, s.photocurrent_A / s.tia_range_A, s.tia_over, s.tia_under)
 light_off(laser)
@@ -237,7 +204,7 @@ the origin, since zero light should give zero photocurrent.
 using Statistics
 rows = NamedTuple[]
 light_on(laser)
-for I in 70.0:10.0:130.0
+for I in 70.0:10.0:120.0                         # from above threshold to your diode's rating
     setcurrent!(laser, I)
     sleep(1.0)                                   # settle; the readings are polled every 50 ms
     s = loop_status(laser)
@@ -270,16 +237,16 @@ Do this inside step 3, with the laser still on, on the same range and gain as th
 factor; the block below ends step 3 with `light_off(laser)` and `shutdown(laser)`. Pick one
 current from the sweep at least 20 mA above threshold and at most the power-mode
 `max_current`, whose indicated power is at most `max_power` (the constructor refuses
-otherwise). On the 642 nm rig that is 90 mA (about 99 uA, about 22 mW at 224.2 W/A).
+otherwise). The example uses 85 mA.
 
 ```julia
 TCube = MicroscopeControl.HardwareImplementations.TCubeLaserControl
-setcurrent!(laser, 90.0); sleep(1.0)
+setcurrent!(laser, 85.0); sleep(1.0)
 ref_photocurrent_A = TCube.photocurrent_from_raw(laser, TCube.read_photocurrent_word(laser), 1e-3)  # decode with the tia_range the power-mode config will state
 light_off(laser); shutdown(laser)                # the end of step 3: the laser is off
 ```
 
-Then pass `ref_current_mA = 90.0, ref_photocurrent_A = ref_photocurrent_A` when you build
+Then pass `ref_current_mA = 85.0, ref_photocurrent_A = ref_photocurrent_A` when you build
 the power-mode laser (step 4). The first `light_on` after every `initialize` then drives the
 diode in open loop at `ref_current_mA`, reads the photodiode, and refuses unless the reading
 is within a factor `ref_ratio` (default 1.5) of `ref_photocurrent_A`, in either direction; the
@@ -287,9 +254,8 @@ output is off after the check. A range the reading does not follow, or a `tia_ra
 relabelled with W/A kept, fails that check. Re-measure W/A and the reference whenever the
 switch moves.
 
-`[limitation]` the 642 nm rig's words of 2026-09-29 (375 / 1802 / 6172 at 70 / 80 / 110 mA)
-are **not** a reference for its W/A factor. That factor dates from Oct 2024, and the gain was
-re-optimised on 2026-09-28 (see above). Record the reference at the next W/A verification.
+A reference read before the gain was last optimized, or on another range, does not belong to the present W/A
+factor: record the two in one session.
 
 ### 4. Build the laser in closed loop
 
@@ -301,8 +267,8 @@ power at threshold and `max_power` at or below the highest power you verified.
 ### 5. Verify
 
 In closed loop, command a set of powers across `[min_power, max_power]` with
-`setoutputpower!`, and read the power meter at each. Record the table beside
-this document's, with the date. Agreement within a few percent means the factor
+`setoutputpower!`, and read the power meter at each. Keep the table with the
+instrument ("Where a calibration is kept"). Agreement within a few percent means the factor
 holds; a constant offset is expected, a slope error means the factor is wrong.
 
 Watch `loop_status` while you do it: `saturated` means the loop hit the current
@@ -316,17 +282,15 @@ Closed loop holds the **photocurrent**, not the light. Without a
 temperature-stabilised mount the photodiode's responsivity drifts with
 temperature, so the delivered power can drift while every number the driver
 reports stays flat. To measure how much, log the power meter (or a camera signal
-from a fixed reflection) for 20 minutes from a cold start in closed loop. The
-rig probe in MicroscopeAdapt, `dev/test_tcube_power.jl` (`:drift_log` and
-`:closed_loop_trial` steps), automates this and the clamp and scan checks.
+from a fixed reflection) for 20 minutes from a cold start in closed loop.
 Set `tec_stabilised` from what you find.
 
 ## MOD IN scale
 
 A `TCubeLaser` built with `modulator = ...` (see its docstring) puts its level on the rear MOD IN input; the modulator
 converts the level to a voltage with its `per_volt` (mW/V in closed loop, mA/V in open loop). `per_volt` is measured, per
-laser, range and loop, never taken from the manual: it was 3.2 times too high in closed loop on TLD001 64865766 and
-within 0.4 % on 64849775. The driver checks the figure at every `light_on` (the register must show the request within
+laser, range and loop, never taken from the manual: in closed loop the manual's figure was right on one controller and
+about three times too high on another. The driver checks the figure at every `light_on` (the register must show the request within
 `max(30 words, 3 %)`, or the light refuses and stays off at 0 V), but it can not tell you the value.
 
 Measure it with the output on and the control source at 3 (what `initialize` sets). The bench modulator's `per_volt` is
@@ -353,7 +317,7 @@ setpower(laser.modulator, 0.0); light_off(laser); shutdown(laser)
 2. A power meter before the fibre may replace `indicated_output_power` (which is the photocurrent through the same
    `wa_calibration`); in open loop `measured_current` is the drive current the controller reports.
 3. Fit a line to the readings (volts against reading); its slope is `per_volt`, in mW/V or mA/V. The intercept should be 30 words or less (about
-   0.2 mW on a 1 mA range at 224 W/A). If the line does not pass through zero, or its slope differs by more than 2 % from the
+   0.2 mW on a 1 mA range at 200 W/A). If the line does not pass through zero, or its slope differs by more than 2 % from the
    last measurement of this cube and loop, the model (one register,
    absolute from a USB 0 at 0 V) does not hold for this cube: stop and report it.
 4. Construct the laser with the real modulator and that `per_volt`, and `light_on` once with a request: the confirm
@@ -361,10 +325,10 @@ setpower(laser.modulator, 0.0); light_off(laser); shutdown(laser)
 
 Re-measure after any move of the DIP switch, `LD_FindTIAGain`, a new `wa_calibration`, or a new laser, photodiode or cube.
 
-`[limitation]` Premises of this procedure not yet measured on the cubes: that readings settle within 0.5 s of a MOD IN
+`[limitation]` Premises of this procedure not yet checked on a device: that readings settle within 0.5 s of a MOD IN
 step; that the slope through zero holds within 2 % with the intercept at most 30 words in both loops; that setting
 source 3 while the output is off arms MOD IN (otherwise `light_on` must set it after its enable); that the setpoint
-read-back shows the MOD IN part within 1 s. They are to be checked on TLD001 64849775 and 64865766 before this is merged (decision of 2026-10-22).
+read-back shows the MOD IN part within 1 s. `test/hardware/tcube_modin.jl` checks them.
 
 ## What the controller's own W/A setting does
 
