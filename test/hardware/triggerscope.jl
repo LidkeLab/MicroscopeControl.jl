@@ -1,6 +1,10 @@
-# DANGER: nothing that a voltage could harm may be connected to the chosen DAC output `dac`: the script sends it commands
-# the board should refuse, and a board that obeys them can set it to any voltage. With `arm=yes`, unplug the trigger input
-# TRIG 1 as well: a trigger then could change every output.
+# DANGER: EVERY DAC output of the board may move during a run, and may stay at its lowest voltage after it: -10 V on a
+# range of -10 to 10 V. Nothing that a voltage could harm may be connected to any of them, and every laser must be off: an
+# attenuator on the board may open, and a mirror may swing to its end. The script sends range commands, and by the source
+# of one version of the board's firmware a range command sets the other outputs to their lowest voltage; whether this
+# board does it is one of the questions (`watch=`). On the chosen output `dac` nothing at all may be connected: the script
+# sends it commands the board should refuse, and a board that obeys them can set it to any voltage. With `arm=yes`, unplug
+# the trigger input TRIG 1 as well: a trigger then could change every output.
 #
 # Check what a Triggerscope 4 answers, and that the driver reads it right, on the computer the board is attached to. One
 # line per step: its result, or FAILED and what was expected and seen, or NOT RUN and why. The script exits with status 1
@@ -9,12 +13,12 @@
 # 0-5 V range and 0 V, closes the port and exits with status 1 (tested on a stand-in only, not on a board or on Windows).
 #
 #   julia --project=<a MicroscopeControl checkout> test/hardware/triggerscope.jl port=COM3 dac=<free output> \
-#       [ttl=<free output>] [program=yes] [arm=yes]
+#       [watch=<output with a voltmeter>] [ttl=<free output>] [program=yes] [arm=yes]
 #
 # Why: the driver throws when the board does not echo a command with a leading "!" (`Triggerscope.command!`). That rule
 # is from the vendor's specification, which does not say what the board answers to a command it refuses, and no board had
 # been asked when it was written. A firmware that answers otherwise, or later than `replytimeout`, would make every
-# command throw, so this script runs before an instrument takes the driver. The run that settles it has `ttl=`,
+# command throw, so this script runs before an instrument takes the driver. The run that settles it has `watch=`, `ttl=`,
 # `program=yes` and `arm=yes`: the specification prints two forms of the answer to one program command, and does not say
 # how the board treats a command while it is armed.
 #
@@ -23,15 +27,17 @@
 #     as it does for any program that opens the port.
 #   - DAC output `dac`: the 0-5 V range, voltages from 0 to 1 V, and two commands the board should refuse, a code above
 #     65535 and a range code 9. TTL output `ttl`, if given: low. One word that is no command.
+#   - DAC output `watch`, if given: the 0-5 V range, 2.5 V while the person reads the voltmeter twice, and 0 V.
 #   - With `program=yes` it CLEARS THE PROGRAM on the board, writes and clears one line of a new one, and sets the number
 #     of loops to 1 and the trigger mode to rising. Those two stay: set them again if your program needs others.
 #   - With `arm=yes`, which needs `program=yes`, it arms a program of one line (output `dac` at 0 V) until the board gives
 #     up waiting for a trigger, typically 1 s. A trigger in that time runs the line, and the specification says that
 #     outputs with no value in a program are off: every DAC output could go to code 0, which is -10 V on a range of
 #     -10 to 10 V.
-# At the end output `dac` is at 0 V on the 0-5 V range: the board cannot be asked which range it had. Nothing is saved to
-# the board's card. What must be in place: NOTHING IS CONNECTED to output `dac`, nor to `ttl`; no other program holds the
-# port; no laser that the board's other outputs control is on.
+# At the end outputs `dac` and `watch` are at 0 V on the 0-5 V range: the board cannot be asked which range they had.
+# Nothing is saved to the board's card. What must be in place: NOTHING IS CONNECTED to output `dac`, nor to `ttl`; only a
+# voltmeter to `watch`; nothing that a voltage could harm on any other output; every laser off; no other program holds the
+# port. Afterward, initialize every device on the board again before it is used.
 #
 # Steps:
 #   firmware                   the board answers `*` within `wait` s of the port's opening; prints the line and the time,
@@ -44,6 +50,10 @@
 #                              median and the longest.
 #   refused commands           the three commands above, with every line that came in `wait` s. It fails only when the
 #                              word that is no command is echoed like an accepted one: the driver never sends the others.
+#   range and other outputs    with `watch=`: output `watch` is set to 2.5 V and read; output `dac` gets its range again;
+#                              `watch` is read again. Passes when both readings are within `tol_v` (0.1 V, chosen here:
+#                              far below the 2.5 V that a drop to the lowest voltage is). A drop shorter than the
+#                              voltmeter shows is not excluded; an oscilloscope on `watch` would show it.
 #   no stray lines             the board sends nothing for `limit` seconds when nothing is asked.
 #   armed board                with `arm=yes`: a voltage sent right after ARM is echoed within `replytimeout`; prints every
 #                              line until `!SAFE`, which the board sends when it stops waiting.
@@ -67,6 +77,7 @@ const TS = MicroscopeControl.HardwareImplementations.Triggerscope
 const SPEC = [
     Arg("port", nothing, "the board's serial port, such as COM3"; required = true),
     Arg("dac", nothing, "a DAC output, 1 to 16, with nothing connected"; required = true),
+    Arg("watch", nothing, "a second DAC output, 1 to 16, with only a voltmeter on it; enables the step on range commands"),
     Arg("ttl", nothing, "a TTL output, 1 to 16, with nothing connected; enables the TTL commands"),
     Arg("program", nothing, "yes: also check the program commands, which CLEARS the program on the board"),
     Arg("arm", nothing, "yes: also arm the board for about 1 s, with TRIG 1 unplugged; needs program=yes"),
@@ -85,7 +96,9 @@ function parse_options(opts)
     isinteger(repeats) && repeats >= 1 || throw(ArgumentError("repeats= must be a whole number, at least 1"))
     program, arm = yes("program"), yes("arm")
     arm && !program && throw(ArgumentError("arm=yes needs program=yes: it clears the program on the board and arms one line"))
-    return (; dac = output("dac"), ttl = haskey(opts, "ttl") ? output("ttl") : nothing, program, arm, repeats = Int(repeats),
+    watch = haskey(opts, "watch") ? output("watch") : nothing
+    watch == output("dac") && throw(ArgumentError("watch= must be another output than dac="))
+    return (; dac = output("dac"), watch, ttl = haskey(opts, "ttl") ? output("ttl") : nothing, program, arm, repeats = Int(repeats),
         wait = above0("wait"), limit = above0("limit"))
 end
 
@@ -132,18 +145,20 @@ end
 said(lines) = join(("$(repr(line)) after $(ms(t))" for (line, t) in lines), ", ")
 said(command, r) = "$command -> " * (isempty(r.lines) ? "no line in $(ms(r.seconds))" : said(r.lines))
 
-function check(scope, io::IO, ask_person; report::Report = Report(io), dac::Integer, ttl = nothing, program::Bool = false,
-        arm::Bool = false, repeats::Integer = 20, wait::Real = 10.0, limit::Real = 1.0)
+function check(scope, io::IO, ask_person; report::Report = Report(io), dac::Integer, watch = nothing, ttl = nothing,
+        program::Bool = false, arm::Bool = false, repeats::Integer = 20, wait::Real = 10.0, limit::Real = 1.0)
     try
-        run_steps(scope, report; dac, ttl, program, arm, repeats, wait, limit)
+        run_steps(scope, report, ask_person; dac, watch, ttl, program, arm, repeats, wait, limit)
     finally
         closing!(report) do
             # by the script's own commands: the driver's would stop at the first one that the board does not echo
-            cleanup!(report, "output $dac to 0 V") do
-                isopen(scope.sp) || return nothing
-                replies = [command => ask(scope, command, limit) for command in ("RANGE$dac,1", "DAC$dac,0")]
-                all(r.found for (_, r) in replies) || error("sent, but not echoed (" *
-                    join((said(command, r) for (command, r) in replies), "; ") * "): measure the output before you connect anything")
+            for output in filter(!isnothing, (dac, watch))
+                cleanup!(report, "output $output to 0 V") do
+                    isopen(scope.sp) || return nothing
+                    replies = [command => ask(scope, command, limit) for command in ("RANGE$output,1", "DAC$output,0")]
+                    all(r.found for (_, r) in replies) || error("sent, but not echoed (" *
+                        join((said(command, r) for (command, r) in replies), "; ") * "): measure the output before you connect anything")
+                end
             end
             cleanup!(() -> isopen(scope.sp) && MicroscopeControl.shutdown(scope), report, "closing the port")
         end
@@ -151,7 +166,7 @@ function check(scope, io::IO, ask_person; report::Report = Report(io), dac::Inte
     return passed(report)
 end
 
-function run_steps(scope, report; dac, ttl, program, arm, repeats, wait, limit)
+function run_steps(scope, report, ask_person; dac, watch, ttl, program, arm, repeats, wait, limit)
     fact!(report, "board", "Triggerscope 4 on $(scope.portname)")
 
     answers = step!(report, "firmware") do st
@@ -222,6 +237,24 @@ function run_steps(scope, report; dac, ttl, program, arm, repeats, wait, limit)
         unknown in taken && fail("$unknown was echoed like an accepted command, so the driver cannot tell that the board does not know it")
         "$unknown was not echoed; " * (isempty(taken) ? "nor were the values out of range" :
             "$(join(taken, " and ")) echoed, though out of range (the driver never sends that)")
+    end
+
+    step!(report, "range and other outputs") do st
+        watch === nothing && return NotRun("watch= was not given")
+        tol_v = 0.1
+        for command in ("RANGE$watch,1", "DAC$watch,32768")
+            ask(scope, command, wait).found || fail("$command was not echoed")
+        end
+        before = ask_number(ask_person, "Output $watch is set to 2.5 V. Read the voltmeter on it and type the volts.")
+        abs(before - 2.5) <= tol_v || fail("output $watch reads $before V, not 2.5 V: is the voltmeter on it?")
+        r = ask(scope, "RANGE$dac,1", wait)
+        r.found || fail("RANGE$dac,1 was not echoed")
+        after = ask_number(ask_person, "Output $dac was given its range again. Read the voltmeter on output $watch once more and type the volts.")
+        ask(scope, "DAC$watch,0", wait)
+        push!(st.details, "output $watch: $before V before RANGE$dac,1 and $after V after it")
+        abs(after - before) <= tol_v || fail("a range command to output $dac moved output $watch from $before V to $after V: " *
+            "it does the same to every device on the board, and opens an attenuator there")
+        "a range command to output $dac left output $watch at $after V; a drop too short for the voltmeter is not excluded"
     end
 
     step!(report, "no stray lines") do st
@@ -306,7 +339,8 @@ function main(args)
     catch e
         e isa InterruptException && rethrow()
         println("arguments: ERROR ", oneline(sprint(showerror, e)))
-        print(usage_text("triggerscope", SPEC; summary = "DANGER: nothing that a voltage could harm may be connected to the chosen DAC output.\n" *
+        print(usage_text("triggerscope", SPEC; summary = "DANGER: every DAC output of the board may move, to its lowest voltage: nothing that a voltage could harm\n" *
+            "may be connected to any of them, nothing at all to the chosen one, and every laser must be off.\n" *
             "Checks a Triggerscope 4 through Triggerscope4 and LCC1620. Read the top of the file before a run."))
         return false
     end

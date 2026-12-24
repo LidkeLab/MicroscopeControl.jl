@@ -7,37 +7,43 @@ drive to `min_voltage`. Throws when any of these fails.
 """
 function initialize(attenuator::LCC1620)
     isopen(attenuator.scope.sp) || initialize(attenuator.scope)
+    attenuator.properties.drive_voltage = attenuator.properties.transmission = NaN     # not known until it is sent
     setrange(attenuator.scope, attenuator.dac_channel, ZEROTOFIVE)
     setdrivevoltage(attenuator, attenuator.properties.min_voltage)
     return nothing
 end
 
-# A command that is not sent throws: a caller that goes on believes the light is at the power it asked for. The
-# attenuators of one scope share its port, so an open port does not say that this one was initialized. Its channel's
-# range does (opening the port puts the ranges back, `Triggerscope.openport`), and a voltage goes out encoded for it.
+# A command that is not sent throws: a caller that goes on believes the light is at the power it asked for. The port is
+# looked at under the scope's lock, so a command waits while another attenuator's failed command resets the port.
 function AttenuatorInterface.setdrivevoltage(attenuator::LCC1620, voltage::Float64)
     lo, hi = attenuator.properties.min_voltage, attenuator.properties.max_voltage
-    isopen(attenuator.scope.sp) || error("LCC1620 \"$(attenuator.unique_id)\": $voltage V was not sent, the " *
-        "Triggerscope's serial port $(attenuator.scope.portname) is not open; call initialize first")
-    range = attenuator.scope.dacranges[attenuator.dac_channel]
-    range == ZEROTOFIVE || error("LCC1620 \"$(attenuator.unique_id)\": $voltage V was not sent, DAC " *
-        "$(attenuator.dac_channel) of the Triggerscope is on the range $range, not on 0-5 V; call initialize first")
     lo <= voltage <= hi || throw(ArgumentError(
         "LCC1620 \"$(attenuator.unique_id)\": $voltage V was not sent, the drive voltage goes from $lo to $hi V"))
-    return _send!(attenuator, voltage)
+    return lock(attenuator.scope.lock) do
+        isopen(attenuator.scope.sp) || error("LCC1620 \"$(attenuator.unique_id)\": $voltage V was not sent, the " *
+            "Triggerscope's serial port $(attenuator.scope.portname) is not open; call initialize first")
+        _send!(attenuator, voltage)
+    end
 end
 
-# Send a voltage and record it; the only place that does either.
+# Send a voltage and record it; the only place that does either. The channel is put on 0-5 V first when the scope's record
+# has it on another range (this attenuator was not initialized, someone changed the range on the scope, or the port was
+# opened again, which puts the ranges back, `Triggerscope.openport`). It is not refused: the command may be the one that
+# takes the light away, and `initialize` opens the attenuator. The range is sent in no other case: by the source of one version of the board's firmware, a range command sets the other outputs to their
+# lowest voltage, which opens every other attenuator. Not checked on a board. Called with the scope's lock held, which
+# keeps the range, the voltage and the record together.
 function _send!(attenuator::LCC1620, voltage::Float64)
+    scope, channel, properties = attenuator.scope, attenuator.dac_channel, attenuator.properties
     try
-        setdac(attenuator.scope, attenuator.dac_channel, voltage)
+        scope.dacranges[channel] == ZEROTOFIVE || setrange(scope, channel, ZEROTOFIVE)
+        setdac(scope, channel, voltage)
     catch   # the command may have gone out (a lost reply, a Ctrl-C): which voltage is on the line is not known
-        attenuator.properties.drive_voltage = NaN
-        attenuator.properties.transmission = NaN
+        properties.drive_voltage = NaN
+        properties.transmission = NaN
         rethrow()
     end
-    attenuator.properties.drive_voltage = voltage
-    attenuator.properties.transmission = voltage_to_transmission(attenuator, voltage)
+    properties.drive_voltage = voltage
+    properties.transmission = voltage_to_transmission(attenuator, voltage)
     return nothing
 end
 
@@ -123,7 +129,9 @@ channels. With the port already closed it sends nothing and returns: the
 channel, and the recorded drive voltage, stay as they are.
 """
 function shutdown(attenuator::LCC1620)
-    isopen(attenuator.scope.sp) && _send!(attenuator, attenuator.properties.min_voltage)
+    lock(attenuator.scope.lock) do
+        isopen(attenuator.scope.sp) && _send!(attenuator, attenuator.properties.min_voltage)
+    end
     return nothing
 end
 

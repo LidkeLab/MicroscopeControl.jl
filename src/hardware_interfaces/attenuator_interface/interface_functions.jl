@@ -3,7 +3,7 @@
     setdrivevoltage(attenuator::Attenuator, voltage::Float64)
 
 Set the raw drive voltage of the attenuator. When it returns, the command was sent. A
-command that was not sent throws (a device that is not initialized, or a voltage it does not
+command that was not sent throws (a device whose connection is not open, or a voltage it does not
 take), and `getdrivevoltage` then gives what it gave before. A command that failed on the way
 throws too; the voltage is then unknown, and `getdrivevoltage` gives `NaN` until the next one.
 

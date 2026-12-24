@@ -1,7 +1,8 @@
 """
     gui(attenuator::Attenuator)
 
-Create a GUI for the attenuator. A drive voltage that could not be sent is reported in the window, in red.
+Create a GUI for the attenuator. A drive voltage that could not be sent, or that is not known because the last command
+failed, is reported in the window, in red.
 
 # Arguments
 - `attenuator::Attenuator`: An Attenuator type.
@@ -18,26 +19,29 @@ function _attenuator_panel(attenuator::Attenuator)
     # Create the figure for the control window
     control_fig = Figure(size = (700, 200), title = attenuator.unique_id)
 
-    # create a slider for the drive voltage
+    voltage = attenuator.properties.drive_voltage
+    unknown = "The drive voltage is not known: the last command failed. Set it again."
+
+    # create a slider for the drive voltage; a voltage that is not known leaves it at the lowest
     Label(control_fig[1, 1], "Drive voltage (V)", halign = :left)
     slider = Slider(control_fig[1, 2], color_active = :gray, halign = :right,
         range = attenuator.properties.min_voltage:0.01:attenuator.properties.max_voltage,
-        startvalue = attenuator.properties.drive_voltage, width = 400, linewidth = 30)
+        startvalue = isnan(voltage) ? attenuator.properties.min_voltage : voltage, width = 400, linewidth = 30)
 
     # create a textbox for the drive voltage, which takes only a number within the range
     lo, hi = attenuator.properties.min_voltage, attenuator.properties.max_voltage
     in_range(s) = (x = tryparse(Float64, s); x !== nothing && lo <= x <= hi)
     textbox = Textbox(control_fig[1, 3],
-        placeholder = string(attenuator.properties.drive_voltage), validator = in_range)
+        placeholder = isnan(voltage) ? "unknown" : string(voltage), validator = in_range)
 
-    message = Label(control_fig[2, 1:3], "", halign = :left, color = :firebrick, tellwidth = false, word_wrap = true)
+    message = Label(control_fig[2, 1:3], isnan(voltage) ? unknown : "", halign = :left, color = :firebrick, tellwidth = false, word_wrap = true)
 
     function send(x)
         try   # shown in the window, not thrown into its event loop
             setdrivevoltage(attenuator, Float64(x))
             message.text = ""
         catch e
-            message.text = sprint(showerror, e)
+            message.text = sprint(showerror, e) * (isnan(attenuator.properties.drive_voltage) ? "\n" * unknown : "")
         end
     end
 
@@ -49,6 +53,7 @@ function _attenuator_panel(attenuator::Attenuator)
     end
 
     on(slider.value) do x
+        slider.startvalue[] = x     # a double click goes back to this value: stay, or one on the dark end opens the light
         textbox.displayed_string = string(x)
         send(x)
     end
