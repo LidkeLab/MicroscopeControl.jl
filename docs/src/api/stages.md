@@ -77,8 +77,8 @@ Filter = t -> Main.mc_public(t)
 
 ## Stage internals
 
-Helpers the interface and the drivers define but do not export, including each driver's SDK bindings. Two are public
-in `StageInterface` for a driver to call, `panel_step` and `export_position`. The last module
+Helpers the interface and the drivers define but do not export, including each driver's SDK bindings. The public
+ones in `StageInterface`, such as `panel_step` and `export_position`, are for a driver to use. The last module
 below, `PriorScientific`, holds the link to Prior Scientific's ProScan II and NanoScanZ controllers over USB (the
 framing of text into HID reports, the exchange `ask`, the search that finds each controller, and the seam a test
 replaces the operating system through), `wait_idle`, which waits for a move and checks where it ended, and the two
