@@ -171,6 +171,10 @@ function check_step(step, vmax)
     return nothing
 end
 
+# The driver sets `is_on` to false only when a disable succeeded, and `disable_pending` while one is owed.
+still_on(laser) = laser.properties.is_on || laser.disable_pending ?
+    "THE LASER MAY STILL BE ON: check it, and switch it off at the controller if it is" : nothing
+
 function check(lasers, io::IO, ask; report::Report = Report(io), vmax::Real, points::Integer = 7, dwell::Real = 1.0,
         vstep = nothing, tol_words::Real = 30, tol_fraction::Real = 0.03, settle_limit::Real = 0.5,
         register_limit::Real = 1.0)
@@ -193,7 +197,7 @@ function check(lasers, io::IO, ask; report::Report = Report(io), vmax::Real, poi
                 # driver's `shutdown` retries what is pending (a disable, the control source, the modulator's claim)
                 # even when the Kinesis handle is already closed, so it is called whether or not `connected`.
                 tag = " [" * mode_name(laser) * "]"
-                closing!(report; left = "the laser may still be on: check it, and switch it off at the controller if it is") do
+                closing!(report; unfinished = () -> still_on(laser)) do
                     clean = true
                     if laser.connected
                         clean &= cleanup!(() -> level!(laser, 0.0), report, "0 V at the end" * tag)

@@ -99,8 +99,8 @@ source, not observed. The checks owed on a device are the steps of `test/hardwar
   `VortranLaser`, `DaqTrLight`). The NI-DAQmx check moved there from `dev/nidaqmx/instrument_check.jl` as
   `nidaqmx.jl`, unchanged. A script takes `key=value` arguments and prints one line per step: `PASSED` with what it
   measured, `FAILED` with what was expected and seen, or `NOT RUN` with the reason; it exits with status 1 if a step
-  failed. When its closing actions did not finish, a last failed step says that the light or laser may still be on (or
-  the stage moving, or the camera open). Its header says what it commands. A step that moves a stage or lights a source runs only when its argument
+  failed. When it ends with a light or the laser that the driver has not recorded off, or a PI stage that has not
+  reported stopped, a failed step says that it may still be on, or moving. Its header says what it commands. A step that moves a stage or lights a source runs only when its argument
   is given, and `pi_stage.jl`, `tcube_modin.jl` and `daq_lights.jl`, which cannot start without doing so, have
   required arguments. The last block a script prints is the record of the run, for the instrument archive's
   `BINDING.md`. `test/hardware/README.md` lists the scripts and their steps. `test/hardware_scripts.jl` runs every

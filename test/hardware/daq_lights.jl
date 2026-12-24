@@ -170,6 +170,13 @@ function check_lines(lights, wires, levels, tol_v)
     return nothing
 end
 
+# The driver sets `is_on` to false only when the write that darkens the light succeeded.
+function still_on(lights)
+    on = [l.unique_id for l in lights if l.properties.is_on]
+    isempty(on) && return nothing
+    return "A LIGHT MAY STILL BE ON ($(join(on, ", "))): look at it, and switch it off at its own supply if it is"
+end
+
 function check(lights, io::IO, ask; report::Report = Report(io), wires = (Wires(nothing, nothing), Wires(nothing, nothing)),
         levels, tol_v::Real = 0.05, restart = () -> error("no restart given"), library = nothing, product = nothing)
     check_lines(lights, wires, levels, tol_v)
@@ -181,12 +188,12 @@ function check(lights, io::IO, ask; report::Report = Report(io), wires = (Wires(
         finally
             # Whatever happened: ask for a cable that is still out, then shut each light down in its own try
             # (a shutdown writes 0 V to the analog line, which `light_off` of a light with an enable line does not).
-            closing!(report; left = "a light may still be on: look at each one, and switch it off at its own supply if it is") do
+            closing!(report; unfinished = () -> still_on(lights)) do
                 if unplugged[]
                     unplugged[] = false   # asked once: after a Ctrl-C at the question the lights are shut down
                     cleanup!(report, "plug the cable back in") do
                         ask("A USB cable is still unplugged. Plug it back in, wait until the NI device is recognized, then press Enter.") === nothing &&
-                            error("no answer: standard input is closed, so the lights are shut down with the cable out")
+                            error("no answer: standard input is closed; each shutdown is tried all the same")
                     end
                 end
                 for l in lights

@@ -241,49 +241,45 @@ end
         @test_throws InterruptException r(:cleanup!, () -> error("shutdown failed: DO: InterruptException:"), report, "wrapped")
     end
 
-    @testset "closing!: an interrupt runs the closing actions again, then goes on" begin
-        io = IOBuffer()
-        runs = Ref(0)
-        left = "the lamp may still be on: look at it"
-        # Runs `f` in a new report; returns its last step and the text.
-        function closing(f)
-            runs[] = 0
-            report = r(:Report, io)
+    @testset "closing!: an interrupt runs the closing actions again; what is still on is said" begin
+        # Runs `f(try number, report)` as the closing actions of a lamp that `lit` describes. Returns what was thrown,
+        # the number of tries, and the text of the step `closing actions` (nothing when there is none).
+        function closing(f; lit)
+            report, tried = r(:Report, IOBuffer()), Ref(0)
             thrown = try
-                r(:closing!, () -> (runs[] += 1; f(report)), report; left)
+                r(:closing!, () -> f(tried[] += 1, report), report; unfinished = () -> lit[] ? "the lamp may still be on" : nothing)
                 nothing
             catch e
                 e
             end
-            return thrown, [s.label => s.text for s in report.steps], String(take!(io))
+            said = [s.text for s in report.steps if s.label == "closing actions"]
+            @test length(said) <= 1 && r(:passed, report) == isempty(report.steps)
+            return thrown, tried[], isempty(said) ? nothing : only(said)
         end
-        clean(f, report, label) = r(:cleanup!, f, report, label)
+        clean(f, report) = r(:cleanup!, f, report, "lamp off")
+        ctrl_c() = throw(InterruptException())
         # finished at the first try, or after two interrupts: no word about the lamp
-        thrown, steps, text = closing(_ -> nothing)
-        @test (thrown, runs[], steps, text) == (nothing, 1, [], "")
-        thrown, steps, text = closing(report -> clean(() -> runs[] < 3 && throw(InterruptException()), report, "lamp off"))
-        @test thrown isa InterruptException && runs[] == 3
-        @test !occursin("may still be on", text) && !any(==("closing actions"), first.(steps))
-        # every try interrupted
-        thrown, steps, text = closing(_ -> throw(InterruptException()))
-        @test thrown isa InterruptException && runs[] == 5
-        @test steps == ["closing actions" => "$left (Ctrl-C stopped them 5 times)"]
-        @test occursin(r"closing actions\s+FAILED\s+the lamp may still be on", text)
-        # an action failed, with no interrupt
-        thrown, steps, text = closing(report -> clean(() -> error("no reply"), report, "lamp off"))
-        @test thrown === nothing && runs[] == 1
-        @test steps[end] == ("closing actions" => "$left (failed: lamp off)")
-        # an action failed in a try that was then interrupted, and the next try skipped it
-        thrown, steps, text = closing() do report
-            runs[] == 1 && clean(() -> error("no reply"), report, "lamp off")
-            clean(() -> runs[] == 1 && throw(InterruptException()), report, "close")
-        end
-        @test thrown isa InterruptException && runs[] == 2
-        @test steps[end] == ("closing actions" => "$left (failed: lamp off)")
-        # an error outside any action
-        thrown, steps, text = closing(_ -> error("not an interrupt"))
-        @test thrown isa ErrorException && runs[] == 1
-        @test steps == ["closing actions" => "$left (they ended on an error: not an interrupt)"]
+        lit = Ref(true)
+        @test closing((n, report) -> (lit[] = false); lit) == (nothing, 1, nothing)
+        lit[] = true
+        thrown, n, said = closing((n, report) -> clean(() -> n < 3 ? ctrl_c() : (lit[] = false), report); lit)
+        @test thrown isa InterruptException && (n, said) == (3, nothing)
+        # an action failed and the lamp is on; it failed and a later one put the lamp out
+        lit[] = true
+        @test closing((n, report) -> clean(() -> error("no reply"), report); lit) == (nothing, 1, "the lamp may still be on")
+        @test closing((n, report) -> (clean(() -> error("no reply"), report); lit[] = false); lit) == (nothing, 1, nothing)
+        # every try interrupted, with the lamp on and with nothing recorded as on
+        lit[] = true
+        thrown, n, said = closing((n, report) -> ctrl_c(); lit)
+        @test thrown isa InterruptException && n == 5
+        @test said == "Ctrl-C stopped the closing actions 5 times; the lamp may still be on"
+        lit[] = false
+        thrown, n, said = closing((n, report) -> ctrl_c(); lit)
+        @test thrown isa InterruptException && startswith(said, "Ctrl-C stopped the closing actions 5 times; check the device")
+        # an error outside any action is not repeated
+        lit[] = true
+        thrown, n, said = closing((n, report) -> error("not an interrupt"); lit)
+        @test thrown isa ErrorException && (n, said) == (1, "an error ended the closing actions; the lamp may still be on")
     end
 
     @testset "the program entry: a Ctrl-C ends the step, runs the cleanup and exits with status 1" begin
@@ -691,6 +687,21 @@ const DCAM_STEPS = [
         @test occursin("arguments: ERROR ArgumentError: captures= must be at least 1", out)
         @test isempty(FK.calls)   # no DCAM call: the library was never initialized
         @test_throws ArgumentError callm(m, :check, nothing, IOBuffer(), nothing; captures = 0)
+        # a Ctrl-C while the second camera opens: the first one is closed too
+        cam, timer, _ = DcamStandIn.camera()
+        MC.shutdown(cam)
+        close(timer)
+        empty!(FK.calls)
+        FK.on_prop[] = op -> count(==("dcamdev_open"), FK.calls) == 2 && count(==("dcamdev_close"), FK.calls) == 0 && throw(InterruptException())
+        out = mktemp() do path, io
+            ok = redirect_stdout(() -> callm(m, :main, ["second=1"]), io)
+            flush(io)
+            @test ok === false
+            read(path, String)
+        end
+        FK.on_prop[] = op -> nothing
+        @test occursin(r"open the second camera\s+FAILED\s+ERROR InterruptException", out)
+        @test count(==("dcamdev_open"), FK.calls) == 2 && count(==("dcamdev_close"), FK.calls) == 2
         # and the counting rule of the reader step: an attempt that never saw the reader inside a wait counts for nothing
         @test callm(m, :counted_nothings, true, 5) == 5 && callm(m, :counted_nothings, false, 5) == 0
     end
@@ -779,8 +790,14 @@ end
         st == 1 && (values[1] = values[2] = 0.0)
         return st
     end
-    # The fake leaves a stop unmodelled; this one counts it.
-    PI_HLT(ID, axes) = ($(PiStandIn).halts[] += 1; $(PiStandIn).F.status!("PI_HLT"))
+    # The fake leaves a stop unmodelled; this one counts it, and a stop that is not refused ends the motion.
+    function PI_HLT(ID, axes)
+        S = $(PiStandIn)
+        S.halts[] += 1
+        st = S.F.status!("PI_HLT")
+        st == 1 && (S.F.moving_polls[] = 0)
+        return st
+    end
 end
 
 function pi_run(; setup = nothing, opts...)
@@ -805,7 +822,14 @@ function pi_run(; setup = nothing, opts...)
     PI.REFERENCE_TIMEOUT_S[] = 0.5
     try
         o = merge((move = 0.5, tol = 0.01, stop_timeout = 2.0), NamedTuple(opts))
-        return run_check(io -> callm(m, :check, stage, io, nothing; o...))
+        return run_check() do io
+            try
+                callm(m, :check, stage, io, nothing; o...)
+            catch e
+                e isa InterruptException || rethrow()
+                :interrupted
+            end
+        end
     finally
         PI.REFERENCE_TIMEOUT_S[] = saved
     end
@@ -857,10 +881,14 @@ const PI_STEPS = ["initialize", "position after initialize", "travel range", "mo
         @test "move X and back" in failed_steps(text)
         ok, text = pi_run(setup = () -> (F.close_leaves_open[] = true))
         @test !ok
-        @test failed_steps(text) == ["shutdown"]
+        @test failed_steps(text) == ["shutdown", "shutdown at the end"]
         ok, text = pi_run(setup = () -> F.fail!("PI_FRF"))
         @test !ok
-        @test failed_steps(text) == ["initialize"]
+        @test failed_steps(text) == ["initialize"]   # refused, so the stage never moved
+        # the reference move does not end in time: the driver closes the connection and sends no stop
+        ok, text = pi_run(setup = () -> (F.moving_polls[] = 10^9))
+        @test !ok
+        @test failed_steps(text) == ["closing actions", "initialize"] && occursin("THE STAGE MAY STILL BE MOVING", text)
         @test outcomes(text)["position after initialize"] == ["NOT RUN"]
         # a failed shutdown at the end is a failed step, not only a printed line
         ok, text = pi_run(setup = () -> F.throw!("PI_CloseConnection"))
@@ -887,20 +915,29 @@ const PI_STEPS = ["initialize", "position after initialize", "travel range", "mo
         @test failed_steps(text) == ["move X and back"]
         @test d["target beyond travel refused"] == ["NOT RUN"] && d["second initialize"] == ["NOT RUN"]
         @test occursin("did not report stopped earlier", text)
-        @test PiStandIn.halts[] == 1
+        @test PiStandIn.halts[] == 1 && !occursin("MAY STILL BE MOVING", text)   # the stop was accepted
         @test F.moves == [("1 2", [5.5, 20.0])]   # the move to X + move only: nothing was commanded after the stop
     end
     @testset "Ctrl-C while the script waits for a move stops the stage, then closes it" begin
-        @test_throws InterruptException pi_run(setup = () -> (PiStandIn.interrupt_move[] = true))
+        ok, text = pi_run(setup = () -> (PiStandIn.interrupt_move[] = true))
+        @test ok === :interrupted && !occursin("MAY STILL BE MOVING", text)
         @test PiStandIn.halts[] == 1
         @test F.moves == [("1 2", [5.5, 20.0])]
         @test findlast(==("PI_HLT"), F.calls) < findlast(==("PI_CloseConnection"), F.calls)
         @test !PiStandIn.stage[].connectionstatus
+        # the controller refuses the stop, which the driver only logs
+        ok, text = pi_run(setup = () -> (PiStandIn.interrupt_move[] = true; F.fail!("PI_HLT")))
+        @test ok === :interrupted
+        @test ["closing actions", "stop at the end"] ⊆ failed_steps(text) && occursin("THE STAGE MAY STILL BE MOVING", text)
+        # a Ctrl-C during the reference move
+        ok, text = pi_run(setup = () -> (F.frf_hook[] = () -> throw(InterruptException())))
+        @test ok === :interrupted && PiStandIn.halts[] == 0
+        @test failed_steps(text) == ["closing actions", "initialize"] && occursin("THE STAGE MAY STILL BE MOVING", text)
     end
     @testset "a second Ctrl-C at any call of the closing actions: the stop is sent and the connection closed" begin
         PiStandIn.count_closing[] = true
         n, bad = interrupt_every_call(() -> PiStandIn.halts[] >= 1 && isempty(F.open_ids); now = false) do
-            @test_throws InterruptException pi_run(setup = () -> (PiStandIn.interrupt_move[] = true))
+            @test first(pi_run(setup = () -> (PiStandIn.interrupt_move[] = true))) === :interrupted
         end
         PiStandIn.count_closing[] = false
         @test n >= 6 && isempty(bad)
@@ -1258,9 +1295,37 @@ tcube_steps(tag) = ["initialize [$tag]", "light_on at 0 V [$tag]", "P8 MOD IN ar
         text = String(take!(io))
         @test !ok
         @test "shutdown at the end [open loop]" in failed_steps(text)
-        @test occursin("the laser may still be on", text) && occursin("(failed: shutdown at the end [open loop])", text)
+        @test !FK.enabled() && !occursin("MAY STILL BE ON", text)   # the close failed after the output went off
         @test outcomes(text)["loop not started: closed loop"] == ["NOT RUN"]
         @test count(==("LD_Open"), FK.calls) == 1 && !any(startswith("initialize [closed"), keys(outcomes(text)))
+        # a disable that the controller refuses once, and one that it refuses every time: only then is the laser still on
+        for once in (true, false)
+            armed = Ref(true)
+            sink = function (p)
+                if armed[] && p >= 1.4
+                    armed[] = false
+                    n = get(FK.op_counts, "LD_DisableOutput", 0)
+                    for k in 1:(once ? 1 : 50)
+                        FK.hook!("LD_DisableOutput", n + k, () -> error("disable refused"))
+                    end
+                    throw(InterruptException())
+                end
+                default_sink(p)
+            end
+            lasers, timer = TcubeStandIn.controller((:open,); sink)
+            io = IOBuffer()
+            try
+                redirect_stderr(devnull) do
+                    @test_throws InterruptException callm(m, :check, lasers, io, nothing; vmax = 3.0, points = 5, dwell = 0.05)
+                end
+            finally
+                close(timer)
+            end
+            text = String(take!(io))
+            @test "light_off at the end [open loop]" in failed_steps(text)
+            @test (once, FK.enabled()) == (once, !once)
+            @test (once, occursin("THE LASER MAY STILL BE ON", text)) == (once, !once)
+        end
     end
 end
 
@@ -1322,12 +1387,13 @@ emits(d::ScriptDAQ, light) = has_do(light) ? get(d.lines, light.do_channel, 0.0)
 The person: answers what the model says, and unplugs and plugs the device the test names. `skip_unplug` types skip at an
 unplug prompt; `enter_first` answers each yes or no question with a bare Enter the first time it is asked; `junk`
 answers every yes or no question with a bare Enter; `unlit` says no to "is the light lit?"; `plug_works = false` leaves
-the cable out when asked to plug it back in; `interrupt_plug` presses Ctrl-C at every request to plug the cable back in,
+the cable out when asked to plug it back in; `mute_plug` gives no answer when the closing actions ask for that;
+`interrupt_plug` presses Ctrl-C at every request to plug the cable back in,
 after doing so; `interrupt_off` presses it in the `light_off` that follows an unplug;
 `interrupt_lit` presses it at the last question asked with every light on, and counts the device calls after it.
 """
 function person(d::ScriptDAQ, lights; device = "DevA", unplug_works = true, skip_unplug = false, enter_first = false,
-        junk = false, unlit = false, plug_works = true, interrupt_plug = false, interrupt_off = false,
+        junk = false, unlit = false, plug_works = true, mute_plug = false, interrupt_plug = false, interrupt_off = false,
         interrupt_lit = false)
     asked = Set{String}()
     return function (question)
@@ -1343,6 +1409,7 @@ function person(d::ScriptDAQ, lights; device = "DevA", unplug_works = true, skip
         elseif startswith(question, "Plug") || occursin("Plug it back in", question)
             plug_works && delete!(d.unplugged, device)
             interrupt_plug && throw(InterruptException())
+            mute_plug && occursin("Plug it back in", question) && return nothing
             return ""
         end
         if endswith(question, "[y/n]")
@@ -1520,7 +1587,7 @@ const DAQ_STEPS = ["initialize, then setpower while off", "setpower then light_o
         ok, text, daq, _ = daq_run("crysta"; second = (kind = "crysta",), unplugged0 = ("DevB",))
         @test !ok
         @test failed_steps(text) == ["closing actions", "lights_off with one device unplugged", "shutdown of second light"]   # its device is still out at the end
-        @test occursin("a light may still be on", text) && occursin("(failed: shutdown of second light)", text)
+        @test occursin("A LIGHT MAY STILL BE ON (second light)", text)
         @test count(==(("DevA/ao0", 2.0)), daq.writes) == 2   # the first light's two earlier lightings, none in this step
         # the person cannot plug the cable back in: the first light's shutdown fails and is a failed step; the second
         # light is shut down all the same
@@ -1528,13 +1595,26 @@ const DAQ_STEPS = ["initialize, then setpower while off", "setpower then light_o
         @test !ok
         @test "shutdown of first light" in failed_steps(text) && !("shutdown of second light" in failed_steps(text))
         @test daq.lines["DevB/ao0"] == 0.0
-        @test occursin("a light may still be on", text) && occursin("(failed: shutdown of first light)", text)
+        @test occursin("A LIGHT MAY STILL BE ON (first light)", text)
+        # the same with an enable line, the emission of which is the line and not the level
+        ok, text, daq, _ = daq_run("vortran"; do1 = "DevA/port0/line1", second = (kind = "crysta",), person_opts = (plug_works = false,))
+        @test !ok && daq.lines["DevA/port0/line1"] == 1.0
+        @test occursin("A LIGHT MAY STILL BE ON (first light)", text)
+        # the cable is back in, and nobody says so: the question is a failed step, and the lights are off
+        ok, text, daq, _ = daq_run("crysta"; second = (kind = "crysta",), same_device = true, person_opts = (mute_plug = true,))
+        @test !ok && all(==(0.0), values(daq.lines))
+        @test failed_steps(text) == ["lights_off with one device unplugged", "plug the cable back in"]
+        @test !occursin("MAY STILL BE ON", text)
+        # nobody answers and the cable is still out: nothing says that the lights are off
+        ok, text, daq, _ = daq_run("crysta"; second = (kind = "crysta",), same_device = true, person_opts = (mute_plug = true, plug_works = false))
+        @test !ok && !all(==(0.0), values(daq.lines))
+        @test occursin("A LIGHT MAY STILL BE ON", text) && !occursin("are shut down", text)
     end
     @testset "Ctrl-C: the lights end dark, and an interrupted light_off is not a passed step" begin
         # Ctrl-C at the request to plug the cable back in, and a second one when the closing actions ask again
         ok, text, daq, _ = daq_run("crysta"; person_opts = (interrupt_plug = true,))
         @test ok === :interrupted
-        @test "plug the cable back in" in failed_steps(text) && !occursin("may still be on", text)   # the second try finished
+        @test "plug the cable back in" in failed_steps(text) && !occursin("MAY STILL BE ON", text)   # the second try finished
         @test daq.lines["DevA/ao0"] == 0.0
         # Ctrl-C inside the light_off that should fail because the cable is out
         ok, text, daq, _ = daq_run("crysta"; person_opts = (interrupt_off = true,))
