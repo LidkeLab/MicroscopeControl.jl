@@ -803,8 +803,12 @@ Answers to the camera and laser items in 0.2.6's "Known issues" are marked "Answ
   (`src/hardware_implementations/daq_lights/`), with the operations they share, which were internal to `NIDAQcard`
   and are no longer reachable there. No call of a light behaves differently. `CrystaLaserControl`,
   `VortranLaserControl` and `TransmissionDaqControl` are now other names for it, so `using` them and calls qualified
-  with them work as before; `parentmodule(CrystaLaser)`, and the module in a type's printed name where Julia prints
-  one, is `DaqLightControl`.
+  with them still find their light. Two things differ. `using` any one of the three names now brings in all three lights
+  and their panel names, so code that also brings in, say, another module's `VortranLaser` gets `UndefVarError` for that
+  name; import the one name wanted instead (`using MicroscopeControl: CrystaLaser`). And the names of the whole package
+  that could be reached through the old `VortranLaserControl`, such as `VortranLaserControl.SimLight`, are gone from it;
+  take them from `MicroscopeControl`. `parentmodule(CrystaLaser)`, and the module in a type's printed name where Julia
+  prints one, is `DaqLightControl`.
 - `MCLStage`: `singleread`, `singlewrite` and `getcalibration` throw `ArgumentError` for an axis outside 1 to 3.
   They logged an error and returned `false`.
 - **Breaking:** `createtask(::NIdaq, ...)` returns an `NIDAQmx.DAQTask` (`NIDAQmx.AITask`, `AOTask`, `DITask` or
