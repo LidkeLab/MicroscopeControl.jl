@@ -63,22 +63,54 @@ end
         att.scope.sp = port(true)
         Fake.reset!()
         Fake.STATE.fail_send = true
-        @test thrown(() -> initialize(att)) isa ErrorException
+        @test thrown(() -> initialize(att)) isa ErrorException && isnan(getdrivevoltage(att))
         @test_throws ArgumentError LCC1620(scope = openscope(), dac_channel = 17)
     end
 
-    @testset "two attenuators on one scope: an open port does not make both ready" begin
+    @testset "a channel on another range is put on 0-5 V, not refused" begin
         scope = openscope()
-        first_att, second = LCC1620(; scope, dac_channel = 1), LCC1620(; scope, dac_channel = 2, unique_id = "second")
+        first_att, second = LCC1620(; scope, dac_channel = 1), LCC1620(; scope, dac_channel = 2)
         initialize(first_att)
+        # the port is open, and the second attenuator was never initialized: a command to go dark is carried out
         Fake.reset!()
-        e = thrown(() -> setdrivevoltage(second, 1.25))
-        @test e isa ErrorException && occursin("second", e.msg) && occursin("DAC 2", e.msg) && occursin("initialize", e.msg)
-        @test isempty(sent()) && getdrivevoltage(second) == 0.0
-        @test shutdown(second) === nothing           # teardown takes one that was never initialized
-        initialize(second)
-        setdrivevoltage(second, 1.25)
-        @test sent()[end] == "DAC2,$(code(1.25))\n"
+        setdrivevoltage(second, 5.0)
+        setdrivevoltage(first_att, 5.0)
+        @test sent() == ["RANGE2,1\n", "DAC2,65535\n", "DAC1,65535\n"]
+        @test getdrivevoltage(second) == 5.0 && getdrivevoltage(first_att) == 5.0
+        # someone changed the range on the scope
+        TS.setrange(scope, 1, TS.PLUSMINUS5)
+        Fake.reset!()
+        setdrivevoltage(first_att, 5.0)
+        setdrivevoltage(first_att, 4.0)              # and an ordinary command sends nothing more than its voltage
+        @test sent() == ["RANGE1,1\n", "DAC1,65535\n", "DAC1,$(code(4.0))\n"]
+        # shutdown of one that was never initialized: 0 V in the code of the 0-5 V range
+        third = LCC1620(; scope, dac_channel = 3)
+        Fake.reset!()
+        @test shutdown(third) === nothing
+        @test sent() == ["RANGE3,1\n", "DAC3,0\n"] && getdrivevoltage(third) == 0.0
+        # the range command itself fails: no voltage is sent, and the voltage is not known
+        TS.setrange(scope, 1, TS.PLUSMINUS5)
+        Fake.reset!()
+        Fake.STATE.fail_send = true
+        @test thrown(() -> setdrivevoltage(first_att, 5.0)) isa ErrorException && isnan(getdrivevoltage(first_att))
+        @test !any(startswith("DAC"), sent())
+    end
+
+    @testset "a command waits while another attenuator's failure resets the port" begin
+        for (command, volts) in ((a -> setdrivevoltage(a, 5.0), 5.0), (shutdown, 0.0))
+            att = attenuator()
+            setdrivevoltage(att, 1.0)
+            task = lock(att.scope.lock) do           # as the scope does it: closed and opened again under its lock
+                att.scope.sp = port(false)
+                t = @async command(att)
+                sleep(0.05)
+                @test !istaskdone(t)
+                att.scope.sp = port(true)
+                t
+            end
+            wait(task)
+            @test sent()[end] == "DAC2,$(code(volts))\n" && getdrivevoltage(att) == volts
+        end
     end
 
     @testset "a command that returns was sent, and is recorded" begin
@@ -156,6 +188,7 @@ end
             @test isnan(gettransmission(att))
             Fake.reset!()
             setdrivevoltage(att, 1.0)                # and the next command does
+            @test sent() == ["DAC2,$(code(1.0))\n"]  # no range command, which may move the board's other outputs
             @test getdrivevoltage(att) == 1.0 && gettransmission(att) == 0.5
         end
         att = attenuator()
@@ -181,6 +214,24 @@ end
         textbox.stored_string[] = "3.0"
         @test sent()[end] == "DAC2,$(code(3.0))\n" && length(sent()) == 3 && getdrivevoltage(att) == 3.0
         @test textbox.validator[]("5.0") && !any(textbox.validator[], ("7", "-1", "NaN", "x"))
+        @test slider.startvalue[] == 3.0             # where a double click goes: it stays at the voltage that was set
+        Fake.STATE.fail_send = true
+        set_close_to!(slider, 4.0)
+        @test occursin("fake serial write failure", message.text[]) && occursin("not known", message.text[])
+        Fake.reset!()
+    end
+
+    @testset "a panel opened after a failed command says that the voltage is not known" begin
+        att = attenuator()
+        Fake.STATE.fail_send = true
+        @test thrown(() -> setdrivevoltage(att, 1.0)) isa ErrorException
+        Fake.reset!()
+        fig = AI._attenuator_panel(att)
+        textbox = only(filter(x -> x isa Textbox, fig.content))
+        message = only(filter(x -> x isa Label && occursin("not known", x.text[]), fig.content))
+        @test textbox.placeholder[] == "unknown" && isempty(sent())
+        textbox.stored_string[] = "0.0"              # the slider is there already, and it is sent
+        @test sent() == ["DAC2,0\n"] && message.text[] == "" && getdrivevoltage(att) == 0.0
     end
     foreach(p -> p.is_open = false, PORTS)
 end
