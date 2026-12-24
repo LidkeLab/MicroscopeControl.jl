@@ -9,7 +9,7 @@ abstract type Attenuator <: AbstractInstrument end
 Generic properties for an optical attenuator.
 
 # Fields
-- `drive_voltage::Float64`: The last drive voltage sent to the attenuator, `NaN` if unknown (a command failed on the way).
+- `drive_voltage::Float64`: The last drive voltage sent to the attenuator, `NaN` if unknown (a command failed on the way, or the attenuator was not initialized).
 - `transmission::Float64`: The current transmission (0 to 1), `NaN` if unknown (no calibration set, or the voltage unknown).
 - `min_voltage::Float64`: The minimum drive voltage of the attenuator.
 - `max_voltage::Float64`: The maximum drive voltage of the attenuator.

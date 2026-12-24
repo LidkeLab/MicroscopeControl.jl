@@ -815,8 +815,7 @@ Answers to the camera and laser items in 0.2.6's "Known issues" are marked "Answ
   ranges given to the constructor, or to those last saved with `savesettings` (the new field `savedranges`). The
   specification says that the board loads its saved ranges each time; the driver kept the ranges set before, so after
   `shutdown` and `initialize`, or after a serial error, a voltage could go out encoded for another range. Set the
-  ranges again after opening the port. An `LCC1620` sends its range
-  again before its next voltage.
+  ranges again after opening the port. An `LCC1620` records its voltage as `NaN` until its own `initialize` has done so.
 - `Triggerscope4`: a reply that does not come no longer closes and reopens the port, which put the board back on its saved
   ranges; other serial errors still do. A Ctrl-C during a command comes through as an `InterruptException`; it was turned
   into a serial error and reset the port. A `rwtimeout` such as 2.01 no longer makes every command fail (LibSerialPort takes
@@ -833,11 +832,13 @@ Answers to the camera and laser items in 0.2.6's "Known issues" are marked "Answ
 - **Breaking:** after a command that failed on the way (a serial error, a lost reply, a Ctrl-C), `getdrivevoltage` and
   `gettransmission` of an `LCC1620` give `NaN` until the next command. They gave the voltage before it, though the new one
   may have reached the board.
-- An `LCC1620` whose channel is not on the 0-5 V range is put on it before the voltage is sent, by `shutdown` too: two
-  attenuators share one Triggerscope, and one that was not initialized shut down at a voltage encoded for another range.
-  `[limitation]` By the source of one version of the Triggerscope's firmware, a range command, which `initialize` sends
-  too, sets the board's other outputs to their lowest voltage and so opens the other attenuators, whose records do not
-  say so. Not checked on a board: initialize every attenuator with the light source off, before any of them is used.
+- A voltage sent to an `LCC1620` that was not initialized goes out as before, in the code of the range that the
+  Triggerscope object has on record, but is recorded as `NaN`: the board may be on another range, and the record gave the
+  voltage that was asked for. `shutdown` does the same. A command to go dark is not refused while the port is open.
+  `[limitation]` By the source of some versions of the Triggerscope's firmware, the range command that `initialize` sends
+  sets the board's other outputs to their lowest voltage, which opens the other attenuators while their records stay as
+  they were. Not checked on a board, and not new: initialize every attenuator with the light source off, before any of them
+  is used.
 - **Breaking:** `set_calibration!` of an `LCC1620` throws an `ArgumentError` (`DimensionMismatch` for vectors of two
   lengths) for a table it cannot use, which it logged while keeping the old one. A table with a `NaN` is now one of them:
   some were taken, and every transmission then sent the same voltage. `LCC1620(; dac_channel)` throws for a channel the

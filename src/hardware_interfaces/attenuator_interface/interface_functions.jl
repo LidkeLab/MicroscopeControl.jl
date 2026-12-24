@@ -6,6 +6,7 @@ Set the raw drive voltage of the attenuator. When it returns, the command was se
 command that was not sent throws (a device whose connection is not open, or a voltage it does not
 take), and `getdrivevoltage` then gives what it gave before. A command that failed on the way
 throws too; the voltage is then unknown, and `getdrivevoltage` gives `NaN` until the next one.
+It also gives `NaN` after a command to a device that was not initialized.
 
 # Arguments
 - `attenuator::Attenuator`: An Attenuator type.
@@ -20,7 +21,7 @@ end
     getdrivevoltage(attenuator::Attenuator)
 
 Get the last drive voltage sent to the attenuator, `NaN` if it is unknown because a command
-failed on the way. The attenuator is not read.
+failed on the way or the attenuator was not initialized. The attenuator is not read.
 
 # Arguments
 - `attenuator::Attenuator`: An Attenuator type.

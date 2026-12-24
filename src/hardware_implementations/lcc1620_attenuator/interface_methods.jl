@@ -4,6 +4,11 @@
 Open the Triggerscope serial port (if not already open — the scope may be
 shared with another attenuator), set the DAC channel range to 0-5 V, and
 drive to `min_voltage`. Throws when any of these fails.
+
+`[limitation]` By the source of some versions of the Triggerscope's firmware, a range command
+sets the board's other outputs to their lowest voltage, which opens every other attenuator on
+it while its record stays as it was. Not checked on a board. Initialize every attenuator with
+the light source off, before any of them is used.
 """
 function initialize(attenuator::LCC1620)
     isopen(attenuator.scope.sp) || initialize(attenuator.scope)
@@ -26,24 +31,23 @@ function AttenuatorInterface.setdrivevoltage(attenuator::LCC1620, voltage::Float
     end
 end
 
-# Send a voltage and record it; the only place that does either. The channel is put on 0-5 V first when the scope's record
-# has it on another range (this attenuator was not initialized, someone changed the range on the scope, or the port was
-# opened again, which puts the ranges back, `Triggerscope.openport`). It is not refused: the command may be the one that
-# takes the light away, and `initialize` opens the attenuator. The range is sent in no other case: by the source of one version of the board's firmware, a range command sets the other outputs to their
-# lowest voltage, which opens every other attenuator. Not checked on a board. Called with the scope's lock held, which
-# keeps the range, the voltage and the record together.
+# Send a voltage and record it; the only place that does either. It goes out in the code of the range that the scope has on
+# record for the channel. When that is not the 0-5 V of `initialize` (this attenuator was not initialized, someone changed
+# the range on the scope, or the port was opened again, which puts the ranges back, `Triggerscope.openport`), the board
+# may be on another one, so the voltage is recorded as not known. It is not refused: the command may be the one that takes the light away, and `initialize` opens the attenuator. Nor is the range
+# sent first: that may open the other attenuators (see `initialize`). Called with the scope's lock held, which keeps the
+# range, the voltage and the record together.
 function _send!(attenuator::LCC1620, voltage::Float64)
     scope, channel, properties = attenuator.scope, attenuator.dac_channel, attenuator.properties
     try
-        scope.dacranges[channel] == ZEROTOFIVE || setrange(scope, channel, ZEROTOFIVE)
         setdac(scope, channel, voltage)
     catch   # the command may have gone out (a lost reply, a Ctrl-C): which voltage is on the line is not known
         properties.drive_voltage = NaN
         properties.transmission = NaN
         rethrow()
     end
-    properties.drive_voltage = voltage
-    properties.transmission = voltage_to_transmission(attenuator, voltage)
+    properties.drive_voltage = scope.dacranges[channel] == ZEROTOFIVE ? voltage : NaN
+    properties.transmission = voltage_to_transmission(attenuator, properties.drive_voltage)
     return nothing
 end
 

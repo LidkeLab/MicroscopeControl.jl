@@ -1,8 +1,8 @@
 """
     gui(attenuator::Attenuator)
 
-Create a GUI for the attenuator. A drive voltage that could not be sent, or that is not known because the last command
-failed, is reported in the window, in red.
+Create a GUI for the attenuator. A drive voltage that could not be sent, or that is not known (the last command
+failed, or the attenuator was not initialized), is reported in the window, in red.
 
 # Arguments
 - `attenuator::Attenuator`: An Attenuator type.
@@ -20,7 +20,7 @@ function _attenuator_panel(attenuator::Attenuator)
     control_fig = Figure(size = (700, 200), title = attenuator.unique_id)
 
     voltage = attenuator.properties.drive_voltage
-    unknown = "The drive voltage is not known: the last command failed. Set it again."
+    unknown = "The drive voltage is not known: the last command failed, or the attenuator was not initialized."
 
     # create a slider for the drive voltage; a voltage that is not known leaves it at the lowest
     Label(control_fig[1, 1], "Drive voltage (V)", halign = :left)
@@ -39,7 +39,7 @@ function _attenuator_panel(attenuator::Attenuator)
     function send(x)
         try   # shown in the window, not thrown into its event loop
             setdrivevoltage(attenuator, Float64(x))
-            message.text = ""
+            message.text = isnan(attenuator.properties.drive_voltage) ? unknown : ""
         catch e
             message.text = sprint(showerror, e) * (isnan(attenuator.properties.drive_voltage) ? "\n" * unknown : "")
         end
