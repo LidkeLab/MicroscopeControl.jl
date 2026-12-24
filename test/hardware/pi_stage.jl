@@ -21,7 +21,7 @@
 # (`stopmotion`), waits up to 2 s for the stage to report stopped, and commands no further move: the steps that would
 # move the stage, the second `initialize` included, report NOT RUN. A stage that still does not report stopped is sent
 # one more stop at the end, if it is still connected. When the script ends with a move that the stage never reported
-# finished, a Ctrl-C during the reference move included, a last line says that the stage may still be moving.
+# finished, or when `initialize` failed or was interrupted (it sends no stop), a last line says that the stage may still be moving.
 #
 # Steps:
 #   initialize                  `initialize` returns with the stage connected; the time it took is printed. It covers
@@ -121,18 +121,9 @@ function run_steps(stage, report; move, tol, stop_timeout, moving)
     halted = Ref{Union{Nothing,String}}(nothing)
     settle!(stage, stop_timeout) = settle_checked!(stage, stop_timeout, halted, moving)
     move!(x, y) = (moving[] = true; MicroscopeControl.move(stage, x, y))
-    # `initialize` waits for its reference move; a Ctrl-C ends that wait, closes the connection and sends no stop.
-    function initialize!()
-        moving[] = true
-        try
-            MicroscopeControl.initialize(stage)
-        catch e
-            e isa InterruptException && rethrow()
-            moving[] = occursin(r"still moving after|not (ready|referenced) after", sprint(showerror, e))
-            rethrow()
-        end
-        moving[] = false
-    end
+    # `initialize` waits for its reference move. When it throws, a Ctrl-C included, it has closed the connection and sent
+    # no stop, and does not say whether the move had begun: `moving` stays set.
+    initialize!() = (moving[] = true; MicroscopeControl.initialize(stage); moving[] = false)
     stopped() = halted[] === nothing ? nothing :
         NotRun("the stage did not report stopped earlier ($(halted[])) and was sent a stop; no further move is commanded")
     fact!(report, "controller", "PI C-867, the one the GCS2 library enumerates (the driver reads no model or serial)")

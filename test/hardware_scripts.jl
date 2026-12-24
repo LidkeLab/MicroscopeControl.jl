@@ -85,6 +85,21 @@ One Ctrl-C at a chosen device call of a run. A stand-in passes each device call 
 the call numbered `at` throws an `InterruptException`, before it takes effect or (`after`) once it has.
 """
 module CtrlC
+"An output on which the first `presses` writes that hold `word` are each cut off by a Ctrl-C."
+mutable struct PressedIO <: IO
+    out::IOBuffer
+    word::String
+    presses::Int
+end
+function Base.unsafe_write(io::PressedIO, p::Ptr{UInt8}, n::UInt)
+    if io.presses > 0 && occursin(io.word, unsafe_string(p, n))
+        io.presses -= 1
+        throw(InterruptException())
+    end
+    return unsafe_write(io.out, p, n)
+end
+Base.write(io::PressedIO, b::UInt8) = write(io.out, b)
+Base.flush(::PressedIO) = nothing
 const counting = Ref(false)
 const calls = Ref(0)
 const at = Ref(0)
@@ -276,6 +291,13 @@ end
         lit[] = false
         thrown, n, said = closing((n, report) -> ctrl_c(); lit)
         @test thrown isa InterruptException && startswith(said, "Ctrl-C stopped the closing actions 5 times; check the device")
+        # further presses while the message is worked out and while it is printed: it is still said
+        out = CtrlC.PressedIO(IOBuffer(), "the lamp may still be on", 3)
+        asked = Ref(0)
+        @test_throws InterruptException r(:closing!, ctrl_c, r(:Report, out);
+            unfinished = () -> (asked[] += 1) <= 3 ? ctrl_c() : "the lamp may still be on")
+        @test out.presses == 0 && asked[] == 7
+        @test occursin(r"closing actions\s+FAILED\s+Ctrl-C stopped the closing actions 5 times; the lamp may still be on\n", String(take!(out.out)))
         # an error outside any action is not repeated
         lit[] = true
         thrown, n, said = closing((n, report) -> error("not an interrupt"); lit)
@@ -884,7 +906,18 @@ const PI_STEPS = ["initialize", "position after initialize", "travel range", "mo
         @test failed_steps(text) == ["shutdown", "shutdown at the end"]
         ok, text = pi_run(setup = () -> F.fail!("PI_FRF"))
         @test !ok
-        @test failed_steps(text) == ["initialize"]   # refused, so the stage never moved
+        # `initialize` does not say whether its reference move had begun, so a failed one is always "may be moving"
+        @test failed_steps(text) == ["closing actions", "initialize"]
+        # the controller stops answering during the reference move
+        for call in ("PI_IsControllerReady", "PI_qFRF", "PI_IsMoving")
+            ok, text = pi_run(setup = () -> F.fail!(call))
+            @test (call, ok, PiStandIn.halts[]) == (call, false, 0)
+            @test (call, failed_steps(text)) == (call, ["closing actions", "initialize"])
+            @test occursin("THE STAGE MAY STILL BE MOVING", text)
+        end
+        # no controller found: `initialize` logs it and returns, and nothing moved
+        ok, text = pi_run(setup = () -> (F.enum_count[] = 0))
+        @test !ok && failed_steps(text) == ["initialize"]
         # the reference move does not end in time: the driver closes the connection and sends no stop
         ok, text = pi_run(setup = () -> (F.moving_polls[] = 10^9))
         @test !ok

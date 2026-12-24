@@ -208,9 +208,10 @@ write, so they run again from the first, up to `tries` times in all, and the int
 action must therefore be safe to repeat.
 
 After them, `unfinished()` answers from the driver's own record: `nothing` when the light is off (the laser off, the
-stage stopped), or else what may still be on or moving and what the person does about it, which is printed as a failed
-step `closing actions`. A failed action that a later one made good is thus no alarm. The step is also printed when a
-Ctrl-C stopped every try or an error ended them.
+stage stopped), or else what may still be on or moving and what the person does about it, which is printed as a
+failed step `closing actions`. A failed action that a later one made good is thus no alarm. The step is also printed
+when a Ctrl-C stopped every try or an error ended them. A Ctrl-C that lands while it is worked out or printed prints
+it again.
 """
 function closing!(f, report::Report; unfinished = () -> nothing, tries::Int = 5)
     thrown = nothing   # a Ctrl-C that the actions ran again after, or what ended them
@@ -228,10 +229,18 @@ function closing!(f, report::Report; unfinished = () -> nothing, tries::Int = 5)
             break
         end
     end
-    left = unfinished()
-    if !isempty(ended) || left !== nothing
-        text = ended * something(left, "check the device: the switch-off or the close may not have been sent")
-        step!(st -> fail(text), report, "closing actions")
+    while true   # a Ctrl-C in here must not lose the message, so it is said again until it is out
+        try
+            left = unfinished()
+            if !isempty(ended) || left !== nothing
+                text = ended * something(left, "check the device: the switch-off or the close may not have been sent")
+                step!(st -> fail(text), report, "closing actions")
+            end
+            break
+        catch e
+            e isa InterruptException || rethrow()
+            thrown = e
+        end
     end
     thrown === nothing || throw(thrown)
     return nothing
