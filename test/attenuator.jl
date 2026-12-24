@@ -81,6 +81,18 @@ end
         @test sent()[end] == "DAC2,$(code(1.25))\n"
     end
 
+    @testset "after the scope was shut down and initialized again, each attenuator needs its own initialize" begin
+        att = attenuator()
+        MicroscopeControl.shutdown(att.scope)
+        initialize(att.scope)                        # the board is on the ranges on its card again
+        Fake.reset!()
+        e = thrown(() -> setdrivevoltage(att, 1.0))
+        @test e isa ErrorException && occursin("call initialize first", e.msg) && isempty(sent())
+        initialize(att)
+        setdrivevoltage(att, 1.0)
+        @test sent()[end] == "DAC2,$(code(1.0))\n"
+    end
+
     @testset "a command that returns was sent, and is recorded" begin
         att = attenuator()
         @test setdrivevoltage(att, 1.25) === nothing
