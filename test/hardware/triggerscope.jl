@@ -1,3 +1,6 @@
+# DANGER: nothing that a voltage could harm may be connected to the chosen DAC output `dac`, to output 1 or to output 7.
+# The script sends commands the board should refuse; a board that obeys them can set those outputs to any voltage.
+#
 # Check what a Triggerscope 4 answers, and that the driver reads it right, on the computer the board is attached to. One
 # line per step: its result, or FAILED and what was expected and seen, or NOT RUN and why. The script exits with status 1
 # if a step failed or the arguments were wrong, 0 otherwise. The last block is written for pasting into the instrument
@@ -239,7 +242,7 @@ function main(args)
     catch e
         e isa InterruptException && rethrow()
         println("arguments: ERROR ", oneline(sprint(showerror, e)))
-        print(usage_text("triggerscope", SPEC; summary = "Checks a Triggerscope 4 through Triggerscope4 and LCC1620; see the top of the file for every step."))
+        print(usage_text("triggerscope", SPEC; summary = "DANGER: nothing that a voltage could harm may be connected to the chosen DAC output, to output 1 or to output 7. Checks a Triggerscope 4 through Triggerscope4 and LCC1620; see the top of the file for every step."))
         return false
     end
     report = Report(stdout)
