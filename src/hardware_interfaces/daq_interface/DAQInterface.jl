@@ -13,6 +13,8 @@ import ...MicroscopeControl: gui
 export DAQ
 export showdevices, showchannels, createtask, setvoltage, readvoltage, deletetask, addchannel!
 export gui
+# The exception a `createtask` throws when it cannot release a task it allocated. Public, not exported.
+public UnreleasedTask
 
 include("interface_types.jl")
 

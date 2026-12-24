@@ -11,7 +11,7 @@ LightSourceInterface.light_on(light::DaqTrLight) = has_enable_line(light) ?
     NIDAQcard._enable_line_on!(light) : NIDAQcard._single_line_on!(light)
 LightSourceInterface.light_off(light::DaqTrLight) = has_enable_line(light) ?
     NIDAQcard._enable_line_off!(light, :channel) : NIDAQcard._single_line_off!(light)
-LightSourceInterface._power_settings(light::DaqTrLight) = NIDAQcard._voltage_panel_settings(light)
+LightSourceInterface.power_settings(light::DaqTrLight) = NIDAQcard._voltage_panel_settings(light)
 function export_state(light::DaqTrLight)
     attributes, data, children = NIDAQcard._voltage_light_state(light)
     has_enable_line(light) && (attributes["do_channel"] = light.do_channel)

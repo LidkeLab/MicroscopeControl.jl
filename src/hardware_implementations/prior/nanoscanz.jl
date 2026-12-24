@@ -204,7 +204,7 @@ timeout, and the controller facts `initialize` read (`info_*`: the date, the `?`
 `PIEZORANGE`). `position_x` is the position the controller was told, not a measurement.
 """
 function export_state(s::NanoScanZStage)
-    position, fresh = StageInterface._export_position(() -> StageInterface.getposition(s), s, (s.real_x,))
+    position, fresh = StageInterface.export_position(() -> StageInterface.getposition(s), s, (s.real_x,))
     attributes = Dict{String,Any}(
         "stage_label" => s.stagelabel,
         "units" => s.units,

@@ -59,7 +59,7 @@ end
 
 Call `initialize(device)` from a GUI panel or button. A throw is logged with `@error` instead of
 escaping into Makie's callback. Returns `false` after a throw, or when the device has a
-`connectionstatus` field that is still `false`; otherwise `true`.
+`connectionstatus` field that is still `false`; otherwise `true`. Public, not exported.
 """
 function gui_initialize(device, what::AbstractString)
     try

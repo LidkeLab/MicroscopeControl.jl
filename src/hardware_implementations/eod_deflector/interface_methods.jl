@@ -7,23 +7,23 @@
     amplifier_factor(eod::EOD)
 
 Crystal volts per DAQ volt, sign included: `amplifier_gain` for a non-inverting
-amplifier and `-amplifier_gain` for an inverting one.
+amplifier and `-amplifier_gain` for an inverting one. Public, not exported.
 """
 amplifier_factor(eod::EOD) = eod.invert ? -eod.amplifier_gain : eod.amplifier_gain
 
+# `+ 0.0` normalises the negative zero an inverting amplifier otherwise produces from a
+# commanded 0 V, which would show up as "-0.0 V" and be saved that way by export_state.
 """
     tocrystal(eod::EOD, v_daq::Real)
 
-The voltage across the crystal when the DAQ puts out `v_daq` volts.
+The voltage across the crystal when the DAQ puts out `v_daq` volts. Public, not exported.
 """
-#     + 0.0 normalises the negative zero an inverting amplifier otherwise produces from a
-#     commanded 0 V, which would show up as "-0.0 V" and be saved that way by export_state.
 tocrystal(eod::EOD, v_daq::Real) = Float64(v_daq) * amplifier_factor(eod) + 0.0
 
 """
     todaq(eod::EOD, v_crystal::Real)
 
-The DAQ output voltage needed to put `v_crystal` volts across the crystal.
+The DAQ output voltage needed to put `v_crystal` volts across the crystal. Public, not exported.
 """
 todaq(eod::EOD, v_crystal::Real) = Float64(v_crystal) / amplifier_factor(eod) + 0.0
 
@@ -32,7 +32,7 @@ todaq(eod::EOD, v_crystal::Real) = Float64(v_crystal) / amplifier_factor(eod) + 
 
 The device's voltage limits expressed across the crystal, as `((xmin, xmax), (ymin,
 ymax))` in crystal volts. An inverting amplifier swaps each pair's ends, which is why
-this is worth asking for rather than multiplying the DAQ limits by the gain yourself.
+this is worth asking for rather than multiplying the DAQ limits by the gain yourself. Public, not exported.
 """
 function crystal_limits(eod::EOD)
     f = amplifier_factor(eod)

@@ -49,6 +49,35 @@ source, not observed. Hardware checks are owed at each instrument's repin.
 
 ### Added
 
+- **The helpers one module takes from another are declared `public`, in the module that owns them (50 names).**
+  A driver author may rely on them; none is exported. Each has a docstring that says what it promises. Call them
+  qualified, as `HardwareInterfaces.LightSourceInterface.status_snapshot` or `MicroscopeControl.gui_initialize`.
+  - `LightSourceInterface` (18): `effective_max_current`, `STATUS_BITS`, `TIA_RANGE_BITS`, `tia_range_from_word`,
+    `status_snapshot`, `diode_loop_from_keywords`, `check_diode_config` (the diode-laser constructors' shared rules and
+    status word); `holds_output`, `holds_resources`, `zero_modulator!`, `propagate_interrupt`, `apply_level!` (the
+    modulator claim and switch-off helpers); `open_modulator!`, `close_modulator!`, `output_id`, `RecordingModulator`,
+    `modulation_violations` (the modulator lifecycle, public in `MicroscopeControl` already); `power_settings` (what
+    the shared light panel shows).
+  - `BeamSteeringInterface` (12): `voltage_to_angle`, `angle_to_voltage`, `angle_setpoint_voltage`, `checklimits`,
+    `resolve_limits`, `gridpoints`, `write_voltages!`, `openbackend!`, `closebackend!`, `backend_claimed`,
+    `backend_limits`, `panel_readout`. `BeamSteeringBackends`: `rangelimits`, `min_voltage_step`. `EODControl`:
+    `crystal_limits`, `amplifier_factor`, `tocrystal`, `todaq`. (All but `panel_readout` were public in
+    `MicroscopeControl` already.)
+  - `StageInterface`: `panel_step`, `export_position`. `CameraInterface`: `rowmajor_to_yx`, `rowmajor_to_yx!`.
+  - `TrigInterface`: `setoutputvalue`, `setoutputrange`, `getoutputvalue`, `getinputvalue`.
+  - `NIDAQcard`: `write_line`, `digital_line` (the TTL shutter and the NI-line lights share them).
+  - `DAQInterface`: `UnreleasedTask`. `Triggerscope`: `volttooutput`. `Libraries`: `isavailable`. `MicroscopeControl`:
+    `gui_initialize`.
+
+  `gui_initialize` is public in `MicroscopeControl`, so the manual lists it under "Instruments and systems".
+  `StageInterface._export_position` and `LightSourceInterface._power_settings` lost their leading underscore
+  (`export_position`, `power_settings`), since a public name does not start with one; the old names stay as aliases, so
+  a driver outside the package that uses them still works. A new testset, "Package doors" (`test/package_doors.jl`),
+  fails when a package module takes a name from another package module that the owning module neither exports nor
+  declares `public`. It reads the code of every method of the package (comprehension closures included), the types in
+  signatures, the supertypes and fields of the package's types, and every name a module imports or aliases; it lists the
+  NI-line lights' calls of 12 `NIDAQcard` helpers as expected crossings, by light, until the three lights become one
+  module. It needs Julia 1.12 or later and is skipped on 1.11.
 - **`IDSPeakCamera`**: a driver for IDS USB3 Vision cameras through the IDS peak comfortC library
   (`ids_peak_comfort_c.dll`, IDS peak 26.06.2, library 1.16.0), opened by serial number, written by Ali Kazemi against
   a U3-3040CP-M-GL. `capture`, `live`, `sequence`, `abort`, `getlastframe`, `getdata`, `export_state` and the shared
@@ -484,6 +513,8 @@ source, not observed. Hardware checks are owed at each instrument's repin.
 
 ### Fixed
 
+- `TrigInterface.setoutputrange` on a `Triggerscope4` accepts a `Range` (`ZEROTOFIVE`, say); it threw a `MethodError`.
+  The integer code the shared panel passes still works.
 - `MCLStage` keeps one table of the stages that hold a Madlib handle, because the library's handles belong to the
   process. Only taking and releasing a handle write `id`. `releasehandle` and `shutdown` release the handle `id`
   names, as before, so one the caller took with its own library call and put in `id` is still released.

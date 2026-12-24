@@ -33,6 +33,11 @@ import ..DAQInterface: setvoltage
 export BeamSteerer, SteeringBackend, AngleCalibration
 export setvoltage, getvoltage, setangle, getangle, zeroaxes, gridscan
 export gui
+# Public, not exported (`MicroscopeControl.<name>`): the calibration arithmetic, the limit helpers, the grid generator
+# and the backend contract, for backend authors and fakes; and the status line of the shared panel, which a device with
+# more to say (EOD) extends.
+public voltage_to_angle, angle_to_voltage, angle_setpoint_voltage, checklimits, resolve_limits, gridpoints,
+    write_voltages!, openbackend!, closebackend!, backend_claimed, backend_limits, panel_readout
 
 include("interface_types.jl")
 include("interface_functions.jl")

@@ -28,6 +28,15 @@ export regulation_mode, supported_modes
 # exported; `output_id`, `open_modulator!`, `close_modulator!`, `RecordingModulator` and
 # `modulation_violations` are public (MicroscopeControl.<name>), for driver authors and tests.
 export AbstractModulationControl
+public output_id, open_modulator!, close_modulator!, RecordingModulator, modulation_violations
+
+# The helpers one driver takes from the interface by qualified name, or imports, are public in this module, not
+# exported: the diode-laser ones (status word, amplifier range, construction checks, the current ceiling), the modulator
+# claim and switch-off helpers, and the shared panel's settings. `test/package_doors.jl` fails when a driver reaches an
+# interface name that is neither exported nor public.
+public effective_max_current, STATUS_BITS, TIA_RANGE_BITS, tia_range_from_word, status_snapshot,
+    diode_loop_from_keywords, check_diode_config,
+    holds_output, holds_resources, zero_modulator!, propagate_interrupt, apply_level!, power_settings
 
 include("interface_types.jl")
 include("interface_functions.jl")
