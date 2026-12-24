@@ -40,12 +40,12 @@
 #                                 height and width and 100 frames.
 #   reader thread across switches needs two threads (`julia -t 2`); another thread loops `getlastframe` while this one
 #                                 calls `abort`, `live`, `sequence` and `capture` in turn, each made while the reader
-#                                 is inside a frame wait (an attempt that never sees the reader inside a wait does not
-#                                 count). Passes when no call throws, the reader thread ends, the reader returned
-#                                 `nothing` at least once from the start of each switch to 0.2 s after it, and it
-#                                 returned frames after `live` and after `sequence`. A switch that finds the reader
-#                                 between two waits wakes nobody, so each switch is made again, up to three times,
-#                                 until it does; the counts and attempts print under the line.
+#                                 is inside a frame wait. Passes when no call throws, the reader thread ends, each
+#                                 switch ended the wait it met (the `getlastframe` under way when the switch began
+#                                 returned `nothing` within 0.5 s; its own timeout is over 1 s), and a `getlastframe`
+#                                 begun after `live`, and after `sequence`, returned a frame within 2 s. The reader can
+#                                 be between two waits, or miss the frames of a short sequence, so each switch is made
+#                                 up to three times; the attempts and the time to the first frame print under the line.
 #   frame time, <region>, <exposure>   for the full sensor and the region, at each of `exposures`: a 20-frame
 #                                 `sequence`, timed until it ends, from before the call, so the start-up of the
 #                                 sequence is in the time. Passes when all 20 frames come back at the region's height
@@ -445,31 +445,28 @@ function run_steps(camera, report, tap; second, roi, readout, exposures, capture
     return nothing
 end
 
-# The `nothing`s of a switch attempt that count: those of an attempt that found the reader inside a frame wait.
-counted_nothings(inside::Bool, nothings::Integer) = inside ? Int(nothings) : 0
-
 # A reader thread loops `getlastframe` while this thread switches the camera through abort, live, sequence and capture.
 function reader_switches(camera, st; sw, sh, exposure_tol)
     camera.exposure_time = 0.0125
     camera.roi = fresh_roi(0, 0, sw, sh)
-    seen = Tuple{Float64,Bool}[]   # (time, whether the call returned nothing)
-    seen_lock = ReentrantLock()
+    calls = NamedTuple{(:began, :ended, :frame),Tuple{Float64,Float64,Bool}}[]   # the reader's, `frame`: it returned one
+    calls_lock = ReentrantLock()
+    which(f) = lock(() -> filter(f, calls), calls_lock)
     reader_error = Ref{Any}(nothing)
     stop = Threads.Atomic{Bool}(false)
     reader = nothing
     errors = String[]
-    counts = Tuple{String,Int,Int,Int}[]   # (switch, nothings in the last attempt's window, attempts, frames in its windows)
-    count_between(t0, t1, nothing_wanted) = lock(seen_lock) do
-        count(e -> t0 <= e[1] <= t1 && e[2] == nothing_wanted, seen)
-    end
-    # Each switch is made while the reader is inside a frame wait, and counts the `nothing`s the reader returns from the
-    # start of the call to 0.2 s after it. A switch that happens to find the reader between two waits wakes nobody, so
-    # it is made again, up to three times; what counts is that some attempt of each switch woke the reader. An attempt
-    # that never saw the reader inside a wait does not count.
-    function switch!(name, f)
-        woke, frames, attempts = 0, 0, 0
-        for attempt in 1:3
-            attempts = attempt
+    switches = NamedTuple{(:name, :woke, :attempts, :first_frame),Tuple{String,Bool,Int,Float64}}[]
+    # Make a switch while the reader is inside a frame wait, and see from the reader's own calls what it did: it ended the
+    # wait it met when the call under way as it began returned `nothing` within 0.5 s. (The driver repeats its abort every
+    # 50 ms, and a wait times out by itself only after more than 1 s. Calls begun during the switch return `nothing` at
+    # once and say nothing about the wait.) A frame is the new capture's when its call began after the switch returned.
+    # The reader may be between two waits, or be held up for as long as a short sequence lasts, so a switch that did not
+    # show what is asked of it is made again, up to three times.
+    function switch!(name, f; gives_frames = false)
+        woke, first_frame, attempts = false, Inf, 0
+        while attempts < 3 && !(woke && (!gives_frames || isfinite(first_frame)))
+            attempts += 1
             inside = timedwait(() -> !isempty(camera.waits), 2.0; pollint = 0.001) === :ok
             t0 = time()
             try
@@ -479,23 +476,24 @@ function reader_switches(camera, st; sw, sh, exposure_tol)
                 push!(errors, "$name: " * oneline(sprint(showerror, e)))
                 break
             end
+            t_made = time()
             sleep(0.2)
-            t1 = time()
-            woke = counted_nothings(inside, count_between(t0, t1, true))
-            frames += count_between(t0, t1, false)
-            woke > 0 && break
+            woke |= inside && !isempty(which(c -> c.began < t0 < c.ended < t0 + 0.5 && !c.frame))
+            new_frames() = which(c -> c.began > t_made && c.frame)
+            gives_frames && timedwait(() -> !isempty(new_frames()), 1.8; pollint = 0.01) === :ok &&
+                (first_frame = first(new_frames()).ended - t_made)
         end
-        push!(counts, (name, woke, attempts, frames))
+        push!(switches, (; name, woke, attempts, first_frame))
     end
     try
         MicroscopeControl.live(camera)
         reader = Threads.@spawn begin
             try
                 while !stop[]
+                    began = time()
                     f = MicroscopeControl.getlastframe(camera)
-                    lock(seen_lock) do
-                        push!(seen, (time(), f === nothing))
-                    end
+                    call = (; began, ended = time(), frame = f !== nothing)
+                    lock(() -> push!(calls, call), calls_lock)
                     yield()
                 end
             catch e
@@ -504,16 +502,10 @@ function reader_switches(camera, st; sw, sh, exposure_tol)
         end
         sleep(0.3)
         switch!("abort", () -> MicroscopeControl.abort(camera))
-        switch!("live", () -> MicroscopeControl.live(camera))
-        sleep(0.3)
-        switch!("sequence", () -> MicroscopeControl.sequence(camera, 10))
-        switch!("capture", function ()
-            t0 = time()
-            while camera.is_running && time() - t0 < 30
-                sleep(0.01)
-            end
-            MicroscopeControl.capture(camera)
-        end)
+        switch!("live", () -> MicroscopeControl.live(camera); gives_frames = true)
+        switch!("sequence", () -> MicroscopeControl.sequence(camera, 10); gives_frames = true)
+        timedwait(() -> !camera.is_running, 30.0; pollint = 0.01)   # `capture` refuses while the sequence runs
+        switch!("capture", () -> MicroscopeControl.capture(camera))
     finally
         stop[] = true
         try
@@ -527,16 +519,18 @@ function reader_switches(camera, st; sw, sh, exposure_tol)
     reader_error[] === nothing || push!(errors, "the reader threw: " * oneline(sprint(showerror, reader_error[])))
     isempty(errors) || fail(join(errors, "; "))
     check_exposure(camera, 0.0125, exposure_tol)
-    frames = lock(seen_lock) do
-        count(e -> !e[2], seen)
-    end
-    st.details = ["reader returned nothing during: " * join(("$(c[1]) $(c[2]) times in $(c[3]) attempt$(c[3] == 1 ? "" : "s")" for c in counts), ", ") *
-                  "; $frames frames in all, " * join(("$(c[4]) in the windows of $(c[1])" for c in counts if c[1] in ("live", "sequence")), ", ")]
-    silent = [c[1] for c in counts if c[2] == 0]
-    isempty(silent) || fail("the reader returned `nothing` during none of: " * join(silent, ", ") * " (expected at least once in each)")
-    mute = [c[1] for c in counts if c[1] in ("live", "sequence") && c[4] == 0]
-    isempty(mute) || fail("the reader returned no frame in the 0.2 s windows after: " * join(mute, ", ") * " (expected frames after each)")
-    "no call threw, the reader returned nothing across each of abort, live, sequence and capture, and frames after live and sequence ($frames frames in all)"
+    frames = length(which(c -> c.frame))
+    st.details = ["switches that ended the reader's wait: " *
+                  join(("$(s.name) $(s.woke ? "yes" : "no") ($(s.attempts) attempt$(s.attempts == 1 ? "" : "s"))" for s in switches), ", ") *
+                  "; first frame: " * join(("$(isfinite(s.first_frame) ? ms(s.first_frame) : "none") after $(s.name)" for s in switches if s.name in ("live", "sequence")), ", ") *
+                  "; $frames frames in all"]
+    silent = [s.name for s in switches if !s.woke]
+    mute = [s.name for s in switches if s.name in ("live", "sequence") && !isfinite(s.first_frame)]
+    problems = String[]
+    isempty(silent) || push!(problems, "no try ended the reader's frame wait: " * join(silent, ", "))
+    isempty(mute) || push!(problems, "the reader returned no frame within 2 s after: " * join(mute, ", "))
+    isempty(problems) || fail(join(problems, "; "))
+    "no call threw; abort, live, sequence and capture each ended the reader's frame wait; frames came after live and sequence ($frames frames in all)"
 end
 
 # The longest gap between ticks of a ticker on another thread, and the frames that came in, while this thread waits for
