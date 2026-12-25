@@ -97,6 +97,17 @@
         stack = CameraInterface.getdata(cam)
         @test size(stack) == (4, 6, 2)
         @test stack[:, :, 1] == img && stack[:, :, 2] == img
+        # a frame the SDK does not copy is an error, not a black frame, and the buffers are freed all the same
+        cam.pImage_Id = [Ref(Cint(1)), Ref(Cint(2))]
+        freed = Ref(0)
+        @eval DCX is_FreeImageMem(hCam, pcMem, id) = ($freed[] += 1; IS_SUCCESS)
+        @eval DCX function is_CopyImageMem(hCam, pcSource, nID, pcDest)
+            nID == 2 && return Cint(-1)
+            copyto!(pcDest, $raw)
+            return IS_SUCCESS
+        end
+        @test_throws r"frame 2 of 2 could not be copied" CameraInterface.getdata(cam)
+        @test freed[] == 2 && !cam.is_running
     end
 
     @testset "ThorCam CSC reads the full sensor and crops to the ROI" begin
