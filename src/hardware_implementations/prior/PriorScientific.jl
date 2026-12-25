@@ -19,6 +19,9 @@ include("link.jl")
 include("proscan.jl")
 include("nanoscanz.jl")
 
+# Compiled with the package: the first stop of a session is not to wait for the compiler.
+precompile(StageInterface.stopmotion, (ProScanStage,))
+
 export ProScanStage, NanoScanZStage
 
 end

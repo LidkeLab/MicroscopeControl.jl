@@ -572,7 +572,7 @@ source, not observed. The checks owed on a device are the steps of `test/hardwar
   took it. `find_travel_range!` throws when a later move takes its channel.
 - `TCubeLaser`: `initialize` warns when `max_setcurrent`, with `max_setpoint`, is not the controller's scale of 220 mA. It is the
   scale between mA and the controller's word and easily taken for a limit: at half the true value the diode runs at twice the
-  current asked for.
+  current asked for, and the limit `max_current` is twice as high as well.
 - Two NI-DAQmx tests that read source files as text failed on a Windows checkout with `core.autocrlf`: a regex
   capture ended in `"\r"`. They now normalize line endings before matching.
 - NI-DAQmx, in the layer moved in from DAQmx.jl (checked against a recording stand-in for NI's library):

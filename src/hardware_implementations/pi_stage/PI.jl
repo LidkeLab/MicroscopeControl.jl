@@ -16,6 +16,9 @@ module PI
     include("config_methods.jl")
     include("interface_methods.jl")
 
+    # Compiled with the package: the first stop of a session is not to wait for the compiler.
+    precompile(StageInterface.stopmotion, (PIStage,))
+
     export PIStage
     # export initialize, shutdown
     # `servo`, `stopmotion` and `getposition` are PI-local implementations wrapped

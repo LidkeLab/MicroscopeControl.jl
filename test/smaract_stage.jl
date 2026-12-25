@@ -45,6 +45,7 @@ end
 
 @testset "SmarAct MCS2: the time limit of a move stops what still moves in it, and no later move" begin
     SA, F = MicroscopeControl.HardwareImplementations.MCS2Stage_mod, FakeSmarAct
+    StageInterface = MicroscopeControl.HardwareInterfaces.StageInterface
     quiet(f) = Base.CoreLogging.with_logger(f, Base.CoreLogging.NullLogger())
     caught(f) = try quiet(f); "" catch e sprint(showerror, e isa TaskFailedException ? e.task.exception : e) end
     LIMIT, LONG = 0.3, 60.0
@@ -56,6 +57,7 @@ end
         quiet(() -> f(stage))
         sleep(LIMIT + 0.3)
         sent = copy(F.stops)
+        @test haskey(StageInterface._STOPPED_SHORT_OF, stage) == !isempty(sent)      # each stop is noted for the panels
         F.reset!()                                                # so that tasks with the long limit end
         return sent
     end

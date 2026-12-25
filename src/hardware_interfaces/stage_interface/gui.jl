@@ -46,20 +46,22 @@ _set_targets!(stage, targets) = foreach((axis, target) -> setproperty!(stage, ax
 
 # The targets that a stage had when it was stopped: a place it was kept from reaching, which the drivers keep as the target
 # (NaN for an axis that was not stopped). Held by stage, so it holds for every panel of that stage, also for one opened later.
-const _STOPPED_SHORT_OF = WeakKeyDict{Any,Any}()
+const _STOPPED_SHORT_OF = WeakKeyDict{Stage,Vector{Float64}}()
 
 """
-    note_stopped!(stage::Stage, axes = 1:stage.dimensions)
+    note_stopped!(stage::Stage, axes = 1:3)
 
-Note that `stage` was stopped on `axes` (1, 2 and 3 are x, y and z), so that its targets there are places it did not reach.
-An arrow of the shared panels then steps on these axes from where the stage stands, and not from the target, until the
-stage has another target. A driver calls it in `stopmotion` after the command, also when the stop's answer is lost, so that
-a stop sent by a program counts as one from the panel's button does. Public, not exported.
+Note that `stage` was stopped on `axes` (1, 2 and 3 are x, y and z; those it does not have are skipped), so that its targets
+there are places it did not reach. An arrow of the shared panels then steps on these axes from where the stage stands, and not
+from the target, as long as the target is the one it had at the stop. A driver calls it in `stopmotion` after the command,
+also when the stop's answer is lost, so that a stop sent by a program counts as one from the panel's button does. Public, not
+exported.
 """
-function note_stopped!(stage::Stage, axes = 1:stage.dimensions)
-    n = min(stage.dimensions, length(_AXES))
-    earlier, targets = get(_STOPPED_SHORT_OF, stage, ntuple(_ -> NaN, n)), _targets(stage, n)
-    _STOPPED_SHORT_OF[stage] = ntuple(i -> i in axes ? targets[i] : earlier[i], n)
+function note_stopped!(stage::Stage, axes = 1:3)
+    targets = get!(() -> fill(NaN, 3), _STOPPED_SHORT_OF, stage)
+    for i in axes
+        i <= min(stage.dimensions, 3) && (targets[i] = getproperty(stage, _AXES[i][2]))
+    end
     return nothing
 end
 
@@ -78,7 +80,7 @@ end
 # when the stage may still be slowing down.
 function _step_from(stage, n)
     targets, stopped = _targets(stage, n), get(_STOPPED_SHORT_OF, stage, nothing)
-    stopped !== nothing && any(targets .== stopped) || return targets
+    stopped !== nothing && any(i -> targets[i] == stopped[i], 1:n) || return targets
     getposition(stage)
     return ntuple(i -> targets[i] == stopped[i] ? getproperty(stage, _AXES[i][1]) : targets[i], n)
 end

@@ -14,8 +14,8 @@
 # axes, reads the travel range, the velocity and the position. `initialize` also sets the velocity of both axes to the object's default, `PIStage.velocity` = 1.0 on each
 # axis (the controller's length unit per second), and the script does not restore the controller's earlier velocity.
 # That happens in every run. With `move=<amount in mm>` (above twice `tol`) it also moves the X axis by that amount
-# and back (+X if the amount fits below the X maximum, else -X) and sends one target beyond the end of the X travel
-# that the controller must refuse. Nothing else moves: Y stays where the reference move left it. What must be in place:
+# and back (+X if the amount fits below the X maximum, else -X), starts the same move again, stops it on its way and moves
+# back, and sends one target beyond the end of the X travel that the controller must refuse. Nothing else moves: Y stays where the reference move left it. What must be in place:
 # the stage's travel is clear, nothing else (PIMikroMove, another Julia) holds the controller, and `move` fits in the
 # room left in X on one side. When a wait for the stage to report stopped fails, the script sends one stop
 # (`stopmotion`), waits up to 2 s for the stage to report stopped, and commands no further move: the steps that would
@@ -36,6 +36,9 @@
 #                               is below its maximum. The two move steps are NOT RUN when it was not read.
 #   move X by <amount> and back with `move=`: each reading, once the stage reports it has stopped, is within `tol` of
 #                               its target (X) and of the unchanged Y.
+#   stop on the way             with `move=`: the same move is commanded and `stopmotion` called at once. The stage then stands
+#                               short of the target by more than `tol`, and an arrow of the panel would step from there
+#                               (nothing is pressed: the script asks the panel's own function).
 #   target beyond travel refused with `move=`: `move` to a target `amount` past the X maximum throws the driver's
 #                               "PI_MOV refused" error, both recorded targets are unchanged, and the position read
 #                               after is where it was within `tol`.
@@ -50,10 +53,11 @@ Base.include(@__MODULE__, joinpath(@__DIR__, "helpers", "report.jl"))
 using .HardwareReport
 
 const PI = MicroscopeControl.HardwareImplementations.PI
+const StageInterface = MicroscopeControl.HardwareInterfaces.StageInterface
 
 const SPEC = [
     Arg("reference", nothing, "yes: initialize runs the reference move of both axes, and the travel is clear"; required = true),
-    Arg("move", nothing, "X move in mm, above twice tol: +X if it fits, else -X; enables the two move steps"),
+    Arg("move", nothing, "X move in mm, above twice tol: +X if it fits, else -X; enables the three move steps"),
     Arg("tol", "0.01", "tolerance for positions, mm"),
     Arg("stop_timeout", "30", "seconds to wait for the stage to report it has stopped after a move"),
 ]
@@ -154,7 +158,14 @@ function run_steps(stage, report; move, tol, stop_timeout, moving)
         "getposition ($(mm(x1)), $(mm(y1))) equals the position initialize read within $(mm(tol)); the targets equal it"
     end
 
-    ranged = Ref(false)   # the two move steps take their targets from the travel range
+    ranged = Ref(false)   # the move steps take their targets from the travel range
+    # The X target `move` away from `x0`, on the side where it fits.
+    function aim(x0)
+        lo, hi = stage.range_x
+        x0 + move <= hi && return x0 + move
+        x0 - move >= lo && return x0 - move
+        fail("a move of $(mm(move)) from $(mm(x0)) does not fit in the X travel $(mm(lo)) to $(mm(hi))")
+    end
     step!(report, "travel range") do st
         connected() === nothing || return connected()
         stage.range_x = (NaN, NaN)
@@ -173,9 +184,7 @@ function run_steps(stage, report; move, tol, stop_timeout, moving)
         stopped() === nothing || return stopped()
         ranged[] || return NotRun("the travel range was not read")
         x0, y0 = settle!(stage, stop_timeout)
-        lo, hi = stage.range_x
-        target = x0 + move <= hi ? x0 + move : x0 - move >= lo ? x0 - move : nothing
-        target === nothing && fail("a move of $(mm(move)) from $(mm(x0)) does not fit in the X travel $(mm(lo)) to $(mm(hi))")
+        target = aim(x0)
         move!(target, y0)
         x1, y1 = settle!(stage, stop_timeout)
         move!(x0, y0)
@@ -186,6 +195,25 @@ function run_steps(stage, report; move, tol, stop_timeout, moving)
         max(abs(x2 - x0), abs(y2 - y0)) <= tol ||
             fail("after the move back the stage read ($(mm(x2)), $(mm(y2))); expected ($(mm(x0)), $(mm(y0))) within $(mm(tol))")
         "X moved $(mm(target - x0)) and back; both readings within $(mm(tol)) of their targets"
+    end
+
+    step!(report, "stop on the way") do st
+        move === nothing && return NotRun("no move given: move=<mm>")
+        connected() === nothing || return connected()
+        stopped() === nothing || return stopped()
+        ranged[] || return NotRun("the travel range was not read")
+        x0, y0 = settle!(stage, stop_timeout)
+        target = aim(x0)
+        move!(target, y0)
+        MicroscopeControl.stopmotion(stage)
+        x1, y1 = settle!(stage, stop_timeout)
+        from = StageInterface._step_from(stage, 2)
+        move!(x0, y0)
+        settle!(stage, stop_timeout)
+        abs(x1 - target) > tol || fail("the stage read X $(mm(x1)), its target, although it was stopped right after the command")
+        max(abs(from[1] - x1), abs(from[2] - y1)) <= tol ||
+            fail("a panel arrow would step from $(mm.(from)); expected ($(mm(x1)), $(mm(y1))), where the stage stands, within $(mm(tol))")
+        "stopped at X $(mm(x1)) on the way to $(mm(target)); a panel arrow would step from there"
     end
 
     step!(report, "target beyond travel refused") do st

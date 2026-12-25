@@ -743,6 +743,9 @@ const moving_forever = Ref(false)
 "A refused move that changes the recorded Y target of this stage (a driver fault)."
 const stage = Ref{Any}(nothing)
 const corrupt_y_on_refusal = Ref(false)
+"A stop that is answered and does nothing, and where the stage was before its last move: a stop leaves it halfway."
+const ignores_stop = Ref(false)
+const before = [0.0, 0.0]
 "The calls of `PI_qTMN` that fail (numbered from 1 in a run), the calls so far, and the stops sent (`PI_HLT`)."
 const qtmn_fail_calls = Set{Int}()
 const qtmn_calls = Ref(0)
@@ -775,6 +778,7 @@ end
             S.corrupt_y_on_refusal[] && (S.stage[].targ_y += 1.0)
             return Cint(0)
         end
+        S.before .= S.F.position
         S.frozen[] || for (i, a) in enumerate(order)
             S.F.position[a] = values[i]
         end
@@ -812,12 +816,13 @@ end
         st == 1 && (values[1] = values[2] = 0.0)
         return st
     end
-    # The fake leaves a stop unmodelled; this one counts it, and a stop that is not refused ends the motion.
+    # This one counts the stops, and a stop that is not refused ends the motion.
     function PI_HLT(ID, axes)
         S = $(PiStandIn)
         S.halts[] += 1
         st = S.F.status!("PI_HLT")
         st == 1 && (S.F.moving_polls[] = 0)
+        st == 1 && !S.ignores_stop[] && (S.F.position .= (S.before .+ S.F.position) ./ 2)
         return st
     end
 end
@@ -829,7 +834,7 @@ function pi_run(; setup = nothing, opts...)
     push!(F.connect_ids, 5, 6)
     F.position .= (5.0, 20.0)
     for r in (PiStandIn.accept_all, PiStandIn.frozen, PiStandIn.moving_forever, PiStandIn.corrupt_y_on_refusal,
-            PiStandIn.interrupt_move)
+            PiStandIn.interrupt_move, PiStandIn.ignores_stop)
         r[] = false
     end
     empty!(PiStandIn.qtmn_fail_calls)
@@ -857,7 +862,7 @@ function pi_run(; setup = nothing, opts...)
     end
 end
 
-const PI_STEPS = ["initialize", "position after initialize", "travel range", "move X and back",
+const PI_STEPS = ["initialize", "position after initialize", "travel range", "move X and back", "stop on the way",
     "target beyond travel refused", "shutdown", "second initialize"]
 
 @testset "pi_stage.jl on the fake GCS2 library" begin
@@ -869,13 +874,14 @@ const PI_STEPS = ["initialize", "position after initialize", "travel range", "mo
         @test occursin("X moved 0.5 mm and back", text)
         @test occursin("was refused (GCS error code 7)", text)
         @test F.moves[1] == ("1 2", [5.5, 20.0]) && F.moves[2] == ("1 2", [5.0, 20.0])
-        @test PiStandIn.halts[] == 0
+        @test F.moves[3] == F.moves[1] && F.moves[4] == F.moves[2] && PiStandIn.halts[] == 1
+        @test occursin("stopped at X 5.25 mm on the way to 5.5 mm; a panel arrow would step from there", text)
     end
-    @testset "without move= the two move steps report NOT RUN and the check passes" begin
+    @testset "without move= the three move steps report NOT RUN and the check passes" begin
         ok, text = pi_run(move = nothing)
         @test passing(ok, text)
         d = outcomes(text)
-        @test d["move X and back"] == ["NOT RUN"] && d["target beyond travel refused"] == ["NOT RUN"]
+        @test all(s -> d[s] == ["NOT RUN"], ("move X and back", "stop on the way", "target beyond travel refused"))
         @test isempty(F.moves)   # nothing moved but the reference move inside initialize (the fake does not record it)
     end
     @testset "a move no larger than twice the tolerance is an argument error" begin
@@ -901,6 +907,9 @@ const PI_STEPS = ["initialize", "position after initialize", "travel range", "mo
         ok, text = pi_run(setup = () -> (PiStandIn.frozen[] = true))
         @test !ok
         @test "move X and back" in failed_steps(text)
+        ok, text = pi_run(setup = () -> (PiStandIn.ignores_stop[] = true))
+        @test !ok
+        @test failed_steps(text) == ["stop on the way"] && occursin("although it was stopped", text)
         ok, text = pi_run(setup = () -> (F.close_leaves_open[] = true))
         @test !ok
         @test failed_steps(text) == ["shutdown", "shutdown at the end"]
@@ -936,7 +945,7 @@ const PI_STEPS = ["initialize", "position after initialize", "travel range", "mo
         ok, text = pi_run(setup = () -> (PiStandIn.qtmx_fails_on[] = 2))
         @test !ok
         @test failed_steps(text) == ["travel range"] && isempty(F.moves)
-        @test all(s -> outcomes(text)[s] == ["NOT RUN"], ("move X and back", "target beyond travel refused"))
+        @test all(s -> outcomes(text)[s] == ["NOT RUN"], ("move X and back", "stop on the way", "target beyond travel refused"))
         # a refused move that changes the recorded Y target: both targets are compared, not X alone
         ok, text = pi_run(setup = () -> (PiStandIn.corrupt_y_on_refusal[] = true))
         @test !ok
@@ -946,7 +955,7 @@ const PI_STEPS = ["initialize", "position after initialize", "travel range", "mo
         @test !ok
         d = outcomes(text)
         @test failed_steps(text) == ["move X and back"]
-        @test d["target beyond travel refused"] == ["NOT RUN"] && d["second initialize"] == ["NOT RUN"]
+        @test all(s -> d[s] == ["NOT RUN"], ("stop on the way", "target beyond travel refused", "second initialize"))
         @test occursin("did not report stopped earlier", text)
         @test PiStandIn.halts[] == 1 && !occursin("MAY STILL BE MOVING", text)   # the stop was accepted
         @test F.moves == [("1 2", [5.5, 20.0])]   # the move to X + move only: nothing was commanded after the stop

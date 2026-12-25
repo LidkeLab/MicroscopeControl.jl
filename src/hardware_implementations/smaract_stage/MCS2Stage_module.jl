@@ -29,6 +29,9 @@ include("interface_methods_smaract.jl")
 # 6. Adapts MCS2Stage onto the shared StageInterface contract
 include("stageinterface_bridge_smaract.jl")
 
+# Compiled with the package: the first stop of a session is not to wait for the compiler.
+precompile(StageInterface.stopmotion, (MCS2Stage,))
+
 # Public exports
 export MCS2Stage          # the stage struct + constructor
 

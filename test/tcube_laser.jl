@@ -1573,7 +1573,7 @@
             FakeKinesis.reset!()
             return [string(l.message) for l in logs if l.level == Base.CoreLogging.Warn && occursin("max_setcurrent", string(l.message))]
         end
-        times(w) = [match(r"come out (\S+) times", m).captures[1] for m in w]
+        times(w) = [match(r"max_current with it, comes out (\S+) times", m).captures[1] for m in w]
         @test isempty(warnings(cc()))
         @test times(warnings(cc(; max_setcurrent = 110.0))) == ["2.0", "2.0"]
         @test times(warnings(cc(; max_setpoint = 16383.5))) == ["0.5", "0.5"]
