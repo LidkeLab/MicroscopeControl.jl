@@ -53,15 +53,15 @@
 # misbehave (a pot that does not take, a mode bit that does not set, a
 # setpoint that reads back wrong) so that every refusal has a test.
 #
-# Since 0.2.6 the fake answers ONE REQUEST BEHIND, as the 642 nm rig's TLD001
-# does (2026-09-29): a request captures the controller's state, and the getters
+# Since 0.2.6 the fake answers ONE REQUEST BEHIND, as a TLD001
+# does: a request captures the controller's state, and the getters
 # return the state captured at the PREVIOUS request of the same kind, so two
 # requests in a row answer the state at the first. This holds for the status
 # word, the readings, the current limit, the potentiometer position and the W/A
 # factor. The exception is the setpoint read-back, which stays live: the driver
-# never requests it and the rig verified that polling refreshes it. The fake
-# also models the photodiode on the rig's numbers (threshold 67.6 mA, ~145
-# words per mA above it on the 1 mA range) with a `pd_scale` knob, and sets the
+# never requests it, and on a device polling was seen to refresh it. The fake
+# also models a photodiode (`pd_threshold_mA`, and `pd_words_per_mA` above it
+# on the 1 mA range) with a `pd_scale` knob, and sets the
 # current-limit status bit (0x400) whenever the model saturates.
 # `photocurrent_raw` is an override of the model. `poll!` makes the status word
 # and the readings current, as a background poll that had caught up would.
@@ -122,9 +122,9 @@ const pending = Dict{Symbol,Any}()
 
 "The status bit the controller sets when the drive current is at its limit."
 const LIMIT = 0x00000400
-"The photocurrent word with no light: raw 65532 read signed (642 nm rig, 2026-09-29)."
+"The photocurrent word with no light: a few counts below zero, read signed."
 const PD_DARK_RAW = -4
-"The 642 nm rig's photodiode (2026-09-29): threshold 67.6 mA, ~145 words per mA above it on the 1 mA range."
+"The model diode's threshold, and its photodiode's words per mA above it on the 1 mA range."
 const pd_threshold_mA = Ref(67.6)
 const pd_words_per_mA = Ref(145.0)
 "Counts per unit light relative to calibration: 1.0 is the calibrated setup; 0.5 gives half the words for the same light."
@@ -151,11 +151,10 @@ const setpoint_held = Ref{UInt16}(0)
 const setpoint_readback = Ref{Union{Nothing,UInt16}}(nothing)
 
 """
-The rig's TLD001 IGNORES a setpoint sent while its output is off, and with the
-output off `LD_GetLaserSetPoint` returns a stale word (65530 on the rig) that
-has nothing to do with what was sent. Measured 2026-09-28; the fake does the
-same, so a driver that sends setpoints with the output off fails here as it did
-on the rig.
+A TLD001 IGNORES a setpoint sent while its output is off, and with the
+output off `LD_GetLaserSetPoint` returns a stale word that has nothing to do
+with what was sent. The fake does the same, so a driver that sends setpoints
+with the output off fails here as it does on a device.
 """
 const STALE_SETPOINT = UInt16(65530)
 
@@ -165,9 +164,8 @@ const digpot_takes = Ref(true)
 const digpot_sets = Int[]
 
 """
-When `true`, the diode current limit follows the potentiometer on the scale
-measured on the 642 nm rig's TLD001 (position 204 -> 160.74 mA, 194 -> 152.43
-mA, about 0.831 mA per step) instead of returning `diode_limit_raw`. The
+When `true`, the diode current limit follows the potentiometer on a scale like
+a TLD001's, which is not the header's (`limit_mA_for`), instead of returning `diode_limit_raw`. The
 closed-loop tests turn it on; the open-loop ones rely on a fixed limit.
 """
 const limit_follows_pot = Ref(false)
@@ -204,14 +202,14 @@ controller adds its change since the last setpoint write (`ext_at_write`) only w
 """
 const ext_words = Ref{Int}(0)
 """
-The external input at the last setpoint write. A TLD001 (2026-10-13) keeps ONE setpoint register:
+The external input at the last setpoint write. A TLD001 keeps ONE setpoint register:
 a USB write sets it outright and later MOD IN changes add only their DIFFERENCE, so the register holds
 the written word plus (ext_words - ext_at_write), and `LD_GetLaserSetPoint` reads that sum.
 """
 const ext_at_write = Ref{Int}(0)
 """
-The controller loses a MOD IN change made within `settle_s` of its last setpoint write (a TLD001, 2026-10-14: up to
-~0.95 s): the change is absorbed into the register reference instead of adding (`apply_ext!`). 0 = no window.
+The controller loses a MOD IN change made within `settle_s` of its last setpoint write (a TLD001: up to
+about 1 s): the change is absorbed into the register reference instead of adding (`apply_ext!`). 0 = no window.
 """
 const settle_s = Ref(0.0)
 "`time()` of the last setpoint write the controller took (output on)."
@@ -473,7 +471,7 @@ end
     LD_RequestControlSource(serialNo) = Main.FakeKinesis.record!("LD_RequestControlSource")
     function LD_GetControlSource(serialNo)
         Main.FakeKinesis.record!("LD_GetControlSource")
-        # As a TLD001 (2026-10-13): a source of 2 or 3 reads back as 1, although the
+        # As a TLD001: a source of 2 or 3 reads back as 1, although the
         # external input demonstrably works; 5 (and, assumed, 7) read back as set.
         s = Main.FakeKinesis.source[]
         return source_flags(s in (2, 3) ? 1 : s)

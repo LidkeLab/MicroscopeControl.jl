@@ -53,9 +53,8 @@ and records `is_on = true` because emission cannot be ruled out. `CrystaLaser` a
 requested level for metadata and any staged request for a later enable.
 On a failed DO switch-off (`VortranLaser`, or a `DaqTrLight` with a `do_channel`),
 AO 0 is also attempted, but the DO failure still throws and `is_on` stays true.
-AO 0 lowers the output rather than extinguishing it: measured output was
-0.964 mW with DO on at 0 V, versus 13.53 nW with DO off
-(MicroscopeAdapt `dev/test_laser.jl:25-26`). Use `lights_off` to
+AO 0 lowers the output rather than extinguishing it: with DO on at 0 V a laser
+was seen to emit about a milliwatt, and next to nothing with DO off. Use `lights_off` to
 attempt every light during teardown even when one fails. Closing a control
 panel does not switch off its light.
 
@@ -240,9 +239,9 @@ One consistent snapshot of the controller, as a `NamedTuple`:
 
 - `word::UInt32`: the raw status word;
 - `output_enabled`, `key`, `interlock`, `closed_loop`, `psu_ok`: `Bool`;
-- `current_mA`: `[limitation]` with the output OFF this is not a measurement: the
-  642 nm rig's TLD001 reported a "drive current" equal to its limit after a
-  potentiometer change, with no current flowing (2026-09-28).
+- `current_mA`: `[limitation]` with the output OFF this is not a measurement: a
+  TLD001 was seen to report a "drive current" equal to its limit after a
+  potentiometer change, with no current flowing.
 - `saturated::Bool`: the drive current is at its limit (bit `0x400`), reported
   only while the output is enabled (the raw bit is still in `word`). In
   [`ConstantPhotocurrent`](@ref) mode this means *the loop is at the clamp and

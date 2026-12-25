@@ -154,8 +154,9 @@ end
     read_scalar(task::DITask; timeout = 10.0) -> UInt32
 
 Read one sample from a one-channel digital input task (`DAQmxReadDigitalScalarU32`), in port format: bit `n` is
-line `n` of the port, even when the channel holds one line (NI's documentation; not yet confirmed on hardware for
-reads, as the archive's `NationalInstruments/SDK/nidaqmx/BINDING.md`, "Digital lines", records).
+line `n` of the port, even when the channel holds one line (NI's documentation; confirmed on a device
+under Linux and not yet checked on Windows, as the archive's `NationalInstruments/SDK/nidaqmx/BINDING.md`,
+"Digital lines", records).
 """
 function read_scalar(task::DITask; timeout::Real = 10.0)
     value = Ref{uInt32}(0)

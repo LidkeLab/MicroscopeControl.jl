@@ -17,9 +17,8 @@ binding: use [`KBOOL_ARG`](@ref) for an argument and [`KBOOL_RET`](@ref) for a
 return.
 
 `[limitation]` The vendor headers do **not** declare `BOOL` for these fields.
-Two rigs have now read their own vendor-installed
-`Thorlabs.MotionControl.TCube.LaserDiode.h` — Kinesis 1.14.10 on the seq-sr rig
-and 1.14.47.22504 on quickbeam — and **both declare lowercase C++ `bool` with
+The installed `Thorlabs.MotionControl.TCube.LaserDiode.h` of Kinesis 1.14.10
+and of Kinesis 1.14.47.22504 were read, and **both declare lowercase C++ `bool` with
 `#pragma pack(1)` active**. This `Cuint` is therefore wrong for
 `TLI_DeviceInfo`, and is left in place only because no single layout fits both
 versions anyway (they disagree on `serialNo`'s length), so there is nothing to
@@ -32,7 +31,7 @@ lowercase `bool` at all, and on its strength the change was reverted — but tha
 file is a Clang.jl generation input, hand-edited to parse without the Windows
 SDK, and its typedefs are artefacts of the editing rather than the vendor's ABI.
 Splitting the two roles is the correct answer, and the vendor-installed headers
-since read off both rigs confirm it.
+of both versions confirm it.
 """
 const BOOL = Cuint
 
@@ -119,9 +118,9 @@ end
 looked at, and it is left alone deliberately, because there is no single
 layout that would match both.**
 
-Two rigs read their installed headers and reported different declarations:
+The installed headers of two versions differ:
 
-| | Kinesis 1.14.10 (seq-sr rig) | Kinesis 1.14.47.22504 (quickbeam) |
+| | Kinesis 1.14.10 | Kinesis 1.14.47.22504 |
 |---|---|---|
 | `serialNo` | `char serialNo[9]` | `char serialNo[16]` |
 | flags | 1-byte C++ `bool` | 1-byte C++ `bool` |
@@ -141,8 +140,7 @@ SDK version in use, assert `sizeof`, and keep it beside the header it was
 read from.
 
 **One copy of this header on the lab NAS contradicts all of the above; do not
-trust it.** `Personal Folders/Sheng/code/generate_lib/lib/` holds a Clang.jl
-generation input, hand-edited to parse without Windows headers: local
+trust it.** That copy is a Clang.jl generation input, hand-edited to parse without Windows headers: local
 typedefs including `typedef unsigned int BOOL`, `OaIdl.h` and `__declspec`
 stripped, both pack pragmas commented out, every lowercase `bool` rewritten.
 Those are artefacts of the editing. This docstring briefly asserted, on the

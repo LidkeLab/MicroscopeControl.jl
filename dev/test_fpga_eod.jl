@@ -8,9 +8,9 @@ using MicroscopeControl.HardwareImplementations.XEM_DAC
 
 
 fpga = XEM_dac()
-#fpga.xem.bitfile = raw"C:\Users\sheng\Documents\Vivado\dac_slowclk_eod\dac_slowclk_eod.runs\dac_eod_dac1280ns.bit"
-fpga.xem.bitfile = raw"C:\Users\sheng\Documents\Vivado\dac_slowclk_eod\dac_slowclk_eod.runs\dac_eod_dac80ns.bit"
-#fpga.xem.bitfile = raw"C:\Users\sheng\Documents\Vivado\dac_slowclk_eod\dac_slowclk_eod.runs\impl_1\dac_eod.bit"
+#fpga.xem.bitfile = raw"<your Vivado folder>\dac_slowclk_eod\dac_slowclk_eod.runs\dac_eod_dac1280ns.bit"
+fpga.xem.bitfile = raw"<your Vivado folder>\dac_slowclk_eod\dac_slowclk_eod.runs\dac_eod_dac80ns.bit"
+#fpga.xem.bitfile = raw"<your Vivado folder>\dac_slowclk_eod\dac_slowclk_eod.runs\impl_1\dac_eod.bit"
 initialize(fpga.xem)
 
 va = 0.0 # voltage for channel A

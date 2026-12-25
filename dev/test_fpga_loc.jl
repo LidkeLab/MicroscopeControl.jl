@@ -6,7 +6,7 @@ using MicroscopeControl.HardwareImplementations.OK_XEM
 
 
 fpga = XEM()
-fpga.bitfile = raw"C:\Users\sheng\Documents\Vivado\test_div\test_div.runs\impl_1\normalize_fp.bit"
+fpga.bitfile = raw"<your Vivado folder>\test_div\test_div.runs\impl_1\normalize_fp.bit"
 initialize(fpga)
 
 

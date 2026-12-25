@@ -1,5 +1,5 @@
 # The TLD001 ignores LD_SetLaserSetPoint while its output is disabled and runs
-# on its stored setpoint at the next enable (642 nm rig, 2026-09-28). These
+# on its stored setpoint at the next enable. These
 # cases pin the order the driver sends things in, against the fake controller
 # in `tcube_fake_sdk.jl`, which models that behaviour.
 using Test
@@ -11,7 +11,7 @@ using MicroscopeControl.HardwareImplementations.TCubeLaserControl
     FK = Main.FakeKinesis
 
     # A fresh, initialized laser on a controller holding a stale
-    # above-full-scale setpoint word, as found on the rig.
+    # above-full-scale setpoint word, as a device can.
     function fresh()
         FK.reset!(stored = 32767)
         l = TCubeLaser("00000000")

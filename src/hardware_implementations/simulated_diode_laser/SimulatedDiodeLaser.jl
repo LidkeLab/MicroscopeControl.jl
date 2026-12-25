@@ -119,8 +119,8 @@ In `ConstantPhotocurrent` mode `wa_calibration`, `tia_range`, `tec_stabilised`,
 and `ref_ratio` are accepted into the [`PhotodiodeLoop`](@ref). `[limitation]` the
 simulation neither ramps, checks for a loop lock, nor re-checks a calibration
 reference; it only stores them. `threshold_current` defaults to
-65 mA and, in `ConstantCurrent` mode, `max_current` to 160 mA (the 642 nm
-diode's numbers); the model fields are documented on the type.
+65 mA and, in `ConstantCurrent` mode, `max_current` to 160 mA; the
+model fields are documented on the type.
 
 Unlike `TCubeLaser`, whose default `properties` are 0.2.4's `"mW"` labels, the
 default `properties` here are labeled `"mA"`, as they have been since the type was added, because its values
