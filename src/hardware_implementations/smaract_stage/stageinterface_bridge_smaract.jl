@@ -50,14 +50,7 @@ Channels with no positioner attached (`stage.connected[i] == false`) are skipped
 `_apply_servo!` and the rest of helper_smaract.jl.
 """
 function _apply_move!(stage::MCS2Stage, targets_um::Vector{Float64})
-    targets_pm = copy(stage.pos_pm)
-
-    for i in eachindex(targets_um)
-        stage.connected[i] || continue   # skip channels with no positioner
-        targets_pm[i] = round(Int64, targets_um[i] * PM_PER_UM)
-    end
-
-    move!(stage, targets_pm; axes = eachindex(targets_um))
+    move!(stage, round.(Int64, targets_um .* PM_PER_UM))
 
     if stage.connected[1]
         stage.targ_x = targets_um[1]

@@ -1437,7 +1437,23 @@
         # The word of a power does not depend on the current scale.
         laser, other = cp(), cp(; max_setpoint = 16000.0)
         @test TCube.photocurrent_code(laser, 0.25e-3) == TCube.photocurrent_code(other, 0.25e-3) == floor(0.25 * 32767)
+        @test TCube.photocurrent_code(other, 0.75e-3) == floor(0.75 * 32767)   # above `other`'s own full-scale word
         @test TCube.photocurrent_from_code(other, 32767, 1e-3) == 1e-3
+        # nor does the step of a ramp: in 3 mW steps, 10 mW are four writes
+        ramped = map((32767.0, 16000.0)) do full
+            FK.reset!()
+            FK.limit_follows_pot[] = true
+            l = cp(; ramp_step_mW = 3.0)
+            initialize(l)
+            light_on(l)
+            l.max_setpoint = full
+            empty!(FK.setpoints)
+            TCube.send_setpoint_ramped(l, TCube.photocurrent_code(l, 10.0 / 1000 / TEST_WA_CALIBRATION), 0)
+            copy(FK.setpoints)
+        end
+        @test ramped[1] == ramped[2] && length(ramped[1]) == 4
+        FK.reset!()
+        FK.limit_follows_pot[] = true
         initialize(laser)
         setoutputpower!(laser, 25.0)
         light_on(laser)

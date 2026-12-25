@@ -43,7 +43,7 @@ so that an 80 mA call can never become an 80 mW one.
 - `max_setcurrent::Float64`: Full-scale current of the setpoint DAC, in mA.
 - `max_setpoint::Float64`: Full-scale value of the setpoint DAC, the word that stands for `max_setcurrent`: 32767, the
   default, on a TLD001. A value outside `(0, 32767]` throws an `ArgumentError` at construction. It scales currents and the
-  current limit only; a photodiode word is always `0..32767` over `pd.tia_range`.
+  current limit only; the word of a photodiode current is always `32767` at `pd.tia_range`.
 - `serialNo::String`: Thorlabs Kinesis serial number of the controller.
 - `task_mod`: The NI-DAQmx task driving the analogue modulation input, or `0`
   before `setupIO` runs.
