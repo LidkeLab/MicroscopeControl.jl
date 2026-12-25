@@ -53,6 +53,31 @@ function MicroscopeControl.getlastframe(camera::ScriptedCamera)
     return frame
 end
 
+# A camera with every field the panel reads, whose commands can be made to throw.
+Base.@kwdef mutable struct FaultyCamera <: MicroscopeControl.Camera
+    unique_id::String = "faulty"
+    exposure_time::Float64 = 0.001
+    roi::CameraROI = CameraROI(0, 0, 8, 4)
+    capture_mode::MicroscopeControl.HardwareImplementations.SimulatedCamera.CaptureMode = MicroscopeControl.HardwareImplementations.SimulatedCamera.LIVE
+    trigger_mode::MicroscopeControl.HardwareImplementations.SimulatedCamera.TriggerMode = first(instances(MicroscopeControl.HardwareImplementations.SimulatedCamera.TriggerMode))
+    sequence_length::Int = 3
+    is_running::Int = 0
+    fails::Set{Symbol} = Set{Symbol}()
+    reads::Int = 0
+end
+_command(camera::FaultyCamera, name, running) =
+    (camera.is_running = name in camera.fails ? camera.is_running : running; name in camera.fails && error("$name failed"); nothing)
+MicroscopeControl.live(camera::FaultyCamera) = _command(camera, :live, 1)
+MicroscopeControl.sequence(camera::FaultyCamera) = _command(camera, :sequence, 1)
+MicroscopeControl.abort(camera::FaultyCamera) = _command(camera, :abort, 0)
+MicroscopeControl.capture(camera::FaultyCamera) = (_command(camera, :capture, 0); ones(UInt16, 4, 8))
+function MicroscopeControl.getlastframe(camera::FaultyCamera)
+    camera.reads += 1
+    :getlastframe in camera.fails && error("getlastframe failed")
+    camera.capture_mode === MicroscopeControl.HardwareImplementations.SimulatedCamera.SEQUENCE && camera.reads >= camera.sequence_length && (camera.is_running = 0)
+    return ones(UInt16, 4, 8)
+end
+
 # End a child process in bounded time: SIGTERM, a grace period, then SIGKILL, then a bounded wait. A child stuck in exit
 # cleanup can survive SIGTERM, and an unbounded `wait` would then hang the suite. Returns whether the process is gone.
 function terminate_process!(proc; grace = 5.0, final = 10.0)
@@ -182,6 +207,75 @@ end
         sleep(0.2)
         GLMakie.closeall()
         @test timedwait(() -> cam.is_running == 0 && istaskdone(task), 10.0; pollint = 0.01) === :ok
+    end
+
+    @testset "The camera panel tells the instrument that the camera has stopped" begin
+        CI = MicroscopeControl.HardwareInterfaces.CameraInterface
+        SEQUENCE = MicroscopeControl.HardwareImplementations.SimulatedCamera.SEQUENCE
+        quiet(f) = Base.CoreLogging.with_logger(f, Base.CoreLogging.NullLogger())
+        soon(f) = timedwait(f, 10.0; pollint = 0.005) === :ok
+        # The panel of `cam`: a function that clicks a button, the panel's window, and its line for errors.
+        function panel(cam; kwargs...)
+            screen = quiet(() -> gui(cam; kwargs...))
+            blocks = current_figure().content
+            click(label) = quiet() do
+                button = only(filter(b -> b isa Button && b.label[] == label, blocks))
+                button.clicks[] = button.clicks[] + 1
+            end
+            warning = only(filter(b -> b isa Label && b.text[] == "", blocks))
+            return click, screen, warning
+        end
+        for (start, stops_alone) in (("Start Live", false), ("Start Sequence", true))
+            cam, told = FaultyCamera(), Ref(0)
+            stops_alone && (cam.capture_mode = SEQUENCE)
+            click, _, warning = panel(cam; on_stop = () -> (told[] += 1))
+            @test told[] == 0                             # opening the panel says nothing
+            click(start)
+            if stops_alone                                # the last frame came, with the window still open
+                @test soon(() -> told[] == 1) && cam.is_running == 0
+            else
+                @test cam.is_running == 1 && told[] == 0  # not while the camera runs
+                click("Abort")
+                @test cam.is_running == 0 && told[] == 1  # at once
+            end
+            GLMakie.closeall()
+            @test warning.text[] == ""
+        end
+        # closing the live window, also when the abort throws; the camera is then still running, and the light goes off
+        for fails in (Set{Symbol}(), Set([:abort]))
+            cam, told, closed = FaultyCamera(; fails), Ref(0), Ref(0)
+            quiet(() -> CI.start_live(cam; on_stop = () -> (told[] += 1), on_close = () -> (closed[] += 1)))
+            try quiet(GLMakie.closeall) catch end
+            @test soon(() -> told[] >= 1 && closed[] == 1)
+            cam.is_running = 0
+        end
+        # a camera that fails while it runs, a single frame, and commands that throw
+        for (button, fails) in (("Start Live", [:getlastframe]), ("Start Capture", Symbol[]), ("Start Capture", [:capture]),
+                ("Start Live", [:live]), ("Start Sequence", [:sequence]), ("Abort", [:abort]))
+            cam, told = FaultyCamera(; fails = Set(fails)), Ref(0)
+            click, _, _ = panel(cam; on_stop = () -> (told[] += 1))
+            click(button)
+            @test soon(() -> told[] >= 1)
+            cam.is_running = 0
+            quiet(GLMakie.closeall)
+        end
+        # an error in on_stop is shown in the panel, does not end it, and goes away when a later call works
+        cam, broken = FaultyCamera(), Ref(true)
+        click, _, warning = panel(cam; on_stop = () -> broken[] && error("the laser did not answer"))
+        click("Abort")
+        @test occursin("may still be on", warning.text[]) && occursin("the laser did not answer", warning.text[])
+        broken[] = false
+        click("Abort")
+        @test warning.text[] == ""
+        quiet(GLMakie.closeall)
+        # without it the panel works as it did
+        cam = FaultyCamera()
+        click, _, _ = panel(cam)
+        click("Start Live")
+        @test cam.is_running == 1
+        click("Abort")
+        @test cam.is_running == 0
+        quiet(GLMakie.closeall)
     end
 
     @testset "Simulated Light Source" begin

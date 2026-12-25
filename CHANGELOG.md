@@ -534,6 +534,14 @@ source, not observed. The checks owed on a device are the steps of `test/hardwar
   `ThorcamDCXCamera` and `ThorCamCSCCamera` all call it. Tested on non-square images with known content, with and
   without padding, and through the DCAM4 fake SDK, replaced ThorCam DCx and CSC SDK calls, and `SimCamera`.
 
+- The camera panel tells the instrument that the camera has stopped: `gui(camera; on_stop = f)` calls `f()`, for example
+  `() -> lights_off(lights)`, after "Abort", after its live or sequence window was closed (also when the abort throws),
+  after a single frame, after a start that threw, and when a live view or a sequence ends with its window open. An error in
+  `f` is shown in the panel. The panel stopped the camera and told nobody, so a light that the instrument had switched on
+  stayed on. `start_live` and `start_sequence` take `on_stop` too. Without it nothing changes, except that `start_live`'s
+  `on_close` is now also called when the abort throws. The panel's window is wide enough for its two menus, whose ends were
+  cut off. Not run on a device.
+
 ### Fixed
 
 - `TrigInterface.setoutputrange` on a `Triggerscope4` accepts a `Range` (`ZEROTOFIVE`, say); it threw a `MethodError`.

@@ -75,6 +75,13 @@ on `ThorCamCSCCamera`, above). Check types, not just names. **[guarantee, 0.2.7-
 **[limitation, 0.2.7-DEV]** because `capture(::SimCamera)` returns an enum, "Start Capture"
 only works for cameras whose `capture` returns the frame.
 
+**[guarantee, 0.3.0-DEV]** (suite: testing) `gui(cam; on_stop = f)` calls `f()` when the camera has stopped, so that an
+instrument can switch its lights off: after "Abort" and after a window the panel opened was closed (also when the abort
+throws), after a single frame, after a start that threw, and when a live view or a sequence ends with its window open.
+`f` must be quick and safe to call twice, for example `() -> lights_off(lights)`. An error in it is logged and shown in the
+panel. **[limitation]** Without `on_stop` the panel stops the camera and tells nobody, so a light the instrument switched
+on stays on; a stop made by code while no panel window is open is not reported either.
+
 ## `gui(::LightSource)` and `gui(::Attenuator)`
 
 **[guarantee, 0.2.7-DEV]** (since 0.2.7) The light panel reads `unique_id` and
