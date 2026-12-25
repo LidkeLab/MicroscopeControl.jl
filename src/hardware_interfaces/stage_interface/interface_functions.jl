@@ -67,6 +67,10 @@ Gets the current position of the given stage. This function is expected to be im
 # Description
 This function is responsible for retrieving the current position of the stage. The specific method of retrieving the position may vary depending on the specific type of stage.
 
+A stage that is used with the shared panels also writes what it read into its fields `real_x`, `real_y` and `real_z`, in the
+unit of the targets, and throws when it cannot read: the panels show those fields, and after "Stop Motion" an arrow steps
+from them.
+
 """
 function getposition(stage::Stage)
     #function to get stage position

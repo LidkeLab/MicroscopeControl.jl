@@ -355,8 +355,16 @@ MicroscopeControl.home(s::SlowStage{N}) where {N} = (_or_fail(s, :home); move(s,
             @test stage.log == [goal[1:n], from_goal]
             click("Stop Motion")
             click("Home")
+            click("Stop Motion")
+            click("Home")                                 # the same target again
             click(right, k)
-            @test stage.log[3:end] == [zeros(n), stepped(zeros(n), 1, 1)]
+            @test stage.log[3:end] == [zeros(n), zeros(n), stepped(zeros(n), 1, 1)]
+            GLMakie.closeall()
+            # code that gives one axis a new target after Stop: that axis steps from it, the others from where they stand
+            stage, click, _ = stopped()
+            stage.targ_x = 5.0
+            click(right, k)
+            @test stage.log == [[5.0 + step; here[2:n]]]
             GLMakie.closeall()
         end
     end

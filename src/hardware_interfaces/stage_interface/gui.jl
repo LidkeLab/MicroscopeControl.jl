@@ -49,24 +49,22 @@ _set_targets!(stage, targets) = foreach((axis, target) -> setproperty!(stage, ax
 const _STOPPED_SHORT_OF = WeakKeyDict{Any,Any}()
 
 function _stop!(stage, n)
-    _STOPPED_SHORT_OF[stage] = _targets(stage, n)       # before the command: its answer can be lost after the stage has stopped
     try
         stopmotion(stage)
-    catch e
-        e isa ArgumentError && delete!(_STOPPED_SHORT_OF, stage)    # no stop command (the NanoScanZ): it went to its target
-        rethrow()
+    finally      # also when it throws: its answer can be lost after the stage has stopped
+        _STOPPED_SHORT_OF[stage] = _targets(stage, n)
     end
     return nothing
 end
 
-# Where an arrow steps from: the target, so that clicks made during a move add up. While the target is still the one that
-# Stop kept the stage from reaching, it is where the driver says that the stage is, on every axis. That is read here and
-# not at Stop, when the stage may still be slowing down.
+# Where an arrow steps from, on each axis: the target, so that clicks made during a move add up; but where the driver says
+# that the stage is, while the target is still the one that Stop kept it from reaching. That is read here and not at Stop,
+# when the stage may still be slowing down.
 function _step_from(stage, n)
-    targets = _targets(stage, n)
-    get(_STOPPED_SHORT_OF, stage, nothing) == targets || return targets
+    targets, stopped = _targets(stage, n), get(_STOPPED_SHORT_OF, stage, nothing)
+    stopped !== nothing && any(targets .== stopped) || return targets
     getposition(stage)
-    return ntuple(i -> getproperty(stage, _AXES[i][1]), n)
+    return ntuple(i -> targets[i] == stopped[i] ? getproperty(stage, _AXES[i][1]) : targets[i], n)
 end
 
 # Coordinate entries, arrows and Home share the same refusal guard: a command that throws leaves the targets as they were.
@@ -74,6 +72,7 @@ function _command_target!(command, stage, shown)
     previous, displayed = _targets(stage, length(shown)), map(getindex, shown)
     try
         command()
+        delete!(_STOPPED_SHORT_OF, stage)     # it has a target again, be it the old one
         foreach(setindex!, shown, _targets(stage, length(shown)))
     catch e
         _set_targets!(stage, previous)
@@ -87,7 +86,6 @@ function _move_to!(stage, shown, target)
     _command_target!(stage, shown) do
         _set_targets!(stage, target)
         move(stage, target...)
-        delete!(_STOPPED_SHORT_OF, stage)
     end
 end
 
