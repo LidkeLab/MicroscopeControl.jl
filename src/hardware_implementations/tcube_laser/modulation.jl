@@ -3,7 +3,7 @@
 # ---------------------------------------------------------------------------
 #
 # With `modulator !== nothing` the TLD001's rear SMA MOD IN carries the level (see "With a modulator"
-# on `TCubeLaser`). The controller keeps ONE setpoint register (TLD001 64865766 and 64849775): a USB
+# on `TCubeLaser`). The controller keeps ONE setpoint register: a USB
 # `LD_SetLaserSetPoint` sets it outright, taking the MOD IN voltage at that moment as the reference, and a later
 # MOD IN change adds only its DIFFERENCE (`LD_GetLaserSetPoint` reads the sum). So with the modulator at 0 V a
 # USB 0 leaves the register at `V x scale`: absolute, the DAQ's 0 V offset cancelled. That is the whole model:
@@ -11,8 +11,8 @@
 # modulator holds a level, and puts the level on MOD IN only after a settle wait and a USB zero made while on.
 #
 # Control source 3 (software + external) is used, never 5 or 7: the front potentiometer adds an offset, and a cube
-# was found at 5. A source of 2 (external only) would make the register absolute in both loops and skip the settle
-# wait (-1.3 s per `light_on`) but needs premises not yet measured on both cubes; it is not implemented. Where it
+# can come up at 5. A source of 2 (external only) would make the register absolute in both loops and skip the settle
+# wait (-1.3 s per `light_on`) but needs premises not yet established; it is not implemented. Where it
 # would go: `MODULATED_SOURCE`, and `light_on_modulated`'s steps 3 and 4 (and `check_scale!`, whose reference is a
 # USB setpoint, would set source 3 around its emission).
 
@@ -57,12 +57,10 @@ end
 """
     MOD_SETTLE_S
 
-Seconds after a setpoint write (`LD_SetLaserSetPoint`) during which a MOD IN change is NOT safe. Measured on TLD001
-64849775 in closed loop (2026-10-14): a change up to about 0.95 s after the last write was LOST, entirely or in part.
-At 1.0 s a change was often partly lost; from 1.1 s every change was applied, at bases of 2 to 60 mW with steps of 1 to
-10 mW. On TLD001 64865766 (2026-10-19): lost up to 0.91 s, applied from 1.00 s, 117 of 117. Status and photocurrent
-reads do not cause it, and MOD IN changes alone were applied at every rate tried (up to 2 kHz). 1.3 s leaves about
-0.2 s of margin over 1.1 s. A `Ref`, so tests can shorten it.
+Seconds after a setpoint write (`LD_SetLaserSetPoint`) during which a MOD IN change is NOT safe. On the TLD001s
+tested in closed loop a change made up to about 1 s after the last write was LOST, entirely or in part, and from 1.1 s
+every change was applied, at the powers and steps tested. Status and photocurrent reads do not cause it, and MOD IN
+changes alone were applied at every rate tried, up to 2 kHz. 1.3 s leaves about 0.2 s of margin. A `Ref`, so tests can shorten it.
 
 With a modulator, [`light_on`](@ref) waits this long between its USB zero and the first level it puts on MOD IN.
 Every later level change is a MOD IN change alone, so none of them waits.
@@ -74,8 +72,8 @@ const MOD_SETTLE_S = Ref(1.3)
 
 How far the setpoint register may be from the code the request asks for when [`light_on`](@ref) confirms a MOD IN
 level: `max(MOD_CONFIRM_WORDS, MOD_CONFIRM_FRACTION * code)` words. Wide enough for the DAC's own offset, the
-readback's rounding and `per_volt`'s measured precision; far narrower than the 3.2x the manual's scale was off in
-closed loop on 64865766.
+readback's rounding and `per_volt`'s measured precision; far narrower than the factor of about three by which
+the manual's scale was off in closed loop on one controller.
 """
 const MOD_CONFIRM_WORDS = 30
 const MOD_CONFIRM_FRACTION = 0.03
@@ -228,9 +226,9 @@ end
 Poll the controller's setpoint register (`LD_GetLaserSetPoint`, which reads the sum of the USB word and MOD IN's
 contribution) until it is within `max(MOD_CONFIRM_WORDS, MOD_CONFIRM_FRACTION * code)` words of `code`, the code the
 request asks for, or [`SETPOINT_CONFIRM_TIMEOUT_S`](@ref); throw if it never is. This is the check on the modulator's
-`per_volt`: a scale that disagrees with the laser's own (the manual's, 3.2x too high in closed loop on 64865766), a dead
+`per_volt`: a scale that disagrees with the laser's own (the manual's can be about 3x too high in closed loop), a dead
 cable, an unarmed control source and a MOD IN change the controller lost all leave the register elsewhere. It also
-catches interleavings: a `light_off` during the wait leaves a stale read-back (65530), a level change from another
+catches interleavings: a `light_off` during the wait leaves a stale read-back, a level change from another
 task is lost and the register shows the old level.
 """
 function confirm_modulated_setpoint(light::TCubeLaser, code::UInt16; superseded=() -> false)

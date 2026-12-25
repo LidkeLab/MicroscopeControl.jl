@@ -1,5 +1,5 @@
 using Pkg
-Pkg.activate("C:\\Users\\nanol\\.julia\\dev\\MicroscopeControl.jl")
+Pkg.activate(joinpath(@__DIR__, ".."))
 using MicroscopeControl
 
 stage = MCS2Stage(

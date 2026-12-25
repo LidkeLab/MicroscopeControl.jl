@@ -8,8 +8,8 @@ precompilation. `@ccall libdcam.f(...)` then works on any platform.
 Override any path with the matching environment variable, e.g.
 `MICROSCOPECONTROL_LIBDCAM=/opt/hamamatsu/lib/libdcamapi.so`.
 
-Verified 2026-10-05: `libdcam` against DCAM-API Lite v26.6.7175 on Ubuntu 26.04
-(capture confirmed) and on Windows (resolves to `dcamapi.dll`); `libmadlib`
+Checked with the vendors' libraries: `libdcam` against DCAM-API Lite v26.6.7175 on
+Ubuntu 26.04 (capture confirmed) and on Windows (resolves to `dcamapi.dll`); `libmadlib`
 against Madlib 2.0.1 on both. The env-var override exists so a wrong guess
 costs nothing.
 """

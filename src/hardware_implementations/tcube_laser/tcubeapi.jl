@@ -1,7 +1,3 @@
-# serial number: 64849775
-
-serialNo::String = "64849775"
-
 const tcube_dll_path = "C:\\Program Files\\Thorlabs\\Kinesis\\Thorlabs.MotionControl.TCube.LaserDiode.dll"
 
 # Build device list: builds a list of all connected devices

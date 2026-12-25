@@ -811,6 +811,34 @@ Answers to the camera and laser items in 0.2.6's "Known issues" are marked "Answ
 
 ### Changed
 
+- **Breaking:** the `LCC1620` attenuator throws when it does not send a command. `setdrivevoltage` and
+  `settransmission` logged a message and returned, so a caller went on as if the light were at the power it had asked
+  for. With the Triggerscope's port closed, or for `settransmission` with no calibration set, they now throw an
+  `ErrorException`; for a voltage or a transmission outside its range (`NaN` included) an `ArgumentError`. Nothing is
+  sent, and `getdrivevoltage` gives what it gave before. Code that sets a voltage or a transmission with the port closed,
+  or a transmission before `set_calibration!`, now stops there: call `initialize` or `set_calibration!` first.
+  Clean-up code has to allow for the throw. Switch the light source off first, then darken the attenuators: a clean-up
+  that darkens first and stops there leaves the source on. Darken each attenuator in its own `try`: with several in one,
+  the first that throws leaves the others as they are.
+- **Breaking:** after a command that failed on the way (a serial error, a lost reply, a Ctrl-C), `getdrivevoltage` and
+  `gettransmission` of an `LCC1620` give `NaN` until the next command. They gave the voltage before it, though the new one
+  may have reached the board.
+- A voltage sent to an `LCC1620` that was not initialized goes out as before, in the code of the range that the
+  Triggerscope object has on record, but is recorded as `NaN`: the board may be on another range, and the record gave the
+  voltage that was asked for. `shutdown` does the same. A command to go dark is not refused while the port is open.
+  `[limitation]` By the source of some versions of the Triggerscope's firmware, the range command that `initialize` sends
+  sets the board's other outputs to their lowest voltage, which opens the other attenuators while their records stay as
+  they were. Not checked on a board, and not new: initialize every attenuator with the light source off, before any of them
+  is used.
+- **Breaking:** `set_calibration!` of an `LCC1620` throws an `ArgumentError` (`DimensionMismatch` for vectors of two
+  lengths) for a table it cannot use, which it logged while keeping the old one. A table with a `NaN` is now one of them:
+  some were taken, and every transmission then sent the same voltage. `LCC1620(; dac_channel)` throws for a channel the
+  Triggerscope does not have.
+- The attenuator panel shows the reason a voltage was not sent and says when the voltage is not known, sends a voltage
+  typed again after a failure, and takes only a number within the range (it sent the nearest end, and 0 V for `NaN`). A
+  double click on its slider stays where it was made; it went back to the voltage the panel was opened at, so one on the
+  dark end could open the attenuator fully. `shutdown` of an `LCC1620` with the port
+  already closed still returns without sending. All of this was tested on a fake serial port; none has run on a device.
 - The three lights on NI-DAQ lines (`CrystaLaser`, `VortranLaser`, `DaqTrLight`) are one module, `DaqLightControl`
   (`src/hardware_implementations/daq_lights/`), with the operations they share, which were internal to `NIDAQcard`
   and are no longer reachable there. No call of a light behaves differently. `CrystaLaserControl`,
@@ -902,6 +930,9 @@ Answers to the camera and laser items in 0.2.6's "Known issues" are marked "Answ
   exported driver functions. Each device type's docstring states where the device is opened (constructor,
   `initialize`, or the driver's own SDK call), the units of its fields where the code gives them, and its
   limitations.
+- The TCube laser's `CALIBRATION.md` keeps the calibration procedure and the controller behavior the driver relies on;
+  one laser's calibration figures and dated readings are out of it, and of the docstrings and comments. A calibration
+  is kept with its instrument, and the numbers in the examples are made up. No code that is loaded changes.
 - README: pins `v0.2.6`, lists every supported device, and has a short example. `CLAUDE.md`: `setpower` on a
   `DiodeLaser` is deprecated: in `ConstantCurrent` mode it forwards to `setcurrent!` after a deprecation warning
   (and throws under `--depwarn=error`); it throws in `ConstantPhotocurrent` mode.

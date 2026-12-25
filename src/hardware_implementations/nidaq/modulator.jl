@@ -16,7 +16,7 @@ light opens and closes it.
 finite or lies outside `v_range`.
 
 `write_timeout` (seconds, default 0.5) is the DAQmx timeout of every analogue write this modulator makes, instead of
-DAQmx's 10 s default. A software-timed scalar write to an NI USB DAQ takes about 0.5 ms (measured, PR #83, 2026-10-13), so 0.5 s
+DAQmx's 10 s default. A software-timed scalar write to an NI USB DAQ takes about 0.5 ms, so 0.5 s
 is three orders of magnitude of margin and bounds a stall.
 `[limitation]` DAQmx's scalar write is a synchronous native call: with ONE Julia thread, a write stalled on its transport
 blocks the whole thread, so a `light_off` issued from another task cannot run until the write returns or times out, up to

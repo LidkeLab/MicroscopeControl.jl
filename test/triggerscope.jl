@@ -13,7 +13,8 @@
 # `_arm_timeouts!` refills it.
 #
 # Like the other fakes, the replacements are global and permanent for the process, which is why runtests.jl includes
-# this file last; Julia prints a "Method definition ... overwritten" warning for each.
+# this file after the others (only `attenuator.jl`, which uses the fake, follows it). Julia prints a "Method
+# definition ... overwritten" warning for each.
 
 module FakeTriggerscopePort
 
