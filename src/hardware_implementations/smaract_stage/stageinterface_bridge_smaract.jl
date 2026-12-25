@@ -44,8 +44,9 @@ end
 
 Shared implementation behind both `StageInterface.move` methods below.
 `targets_um[i]` corresponds to `stage.channel_ids[i]`, in micrometres.
-Channels with no positioner attached (`stage.connected[i] == false`) keep
-their current position — same "skip disconnected channels" convention as
+Only the channels `targets_um` has an entry for are commanded: a move in x and y sends
+nothing to z, which may still be on its way to an earlier target.
+Channels with no positioner attached (`stage.connected[i] == false`) are skipped — same "skip disconnected channels" convention as
 `_apply_servo!` and the rest of helper_smaract.jl.
 """
 function _apply_move!(stage::MCS2Stage, targets_um::Vector{Float64})
@@ -56,7 +57,7 @@ function _apply_move!(stage::MCS2Stage, targets_um::Vector{Float64})
         targets_pm[i] = round(Int64, targets_um[i] * PM_PER_UM)
     end
 
-    move!(stage, targets_pm)
+    move!(stage, targets_pm; axes = eachindex(targets_um))
 
     if stage.connected[1]
         stage.targ_x = targets_um[1]
@@ -75,7 +76,8 @@ end
 """
     StageInterface.move(stage::MCS2Stage, x::Float64, y::Float64)
 
-Used by gui2d. x, y in micrometres. See `_apply_move!`.
+Used by gui2d. x, y in micrometres. A third channel is not commanded. Returns before the stage has
+arrived. See `_apply_move!`.
 """
 function StageInterface.move(stage::MCS2Stage, x::Float64, y::Float64)
     _apply_move!(stage, Float64[x, y])

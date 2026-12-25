@@ -797,6 +797,14 @@ Answers to the camera and laser items in 0.2.6's "Known issues" are marked "Answ
   `is_running` of the later acquisition, for calls made from one thread (`SimCamera` takes no lock). `SimCamera` has
   a new field, `capture_generation` (the name `DCAM4Camera` uses for the same count), set by the constructor; the
   12-argument positional constructor still works.
+- `TCubeLaser(; max_setpoint)` throws for a value outside `(0, 32767]`, the controller's range. In power mode a larger one
+  was taken: with 65534 the laser gave twice the power asked for, and `initialize` set the current clamp at up to twice
+  `max_current`, while the driver's read-backs agreed with the request. The word for a power no longer depends on
+  `max_setpoint`, which scales currents. With the default nothing changes.
+- `MCS2Stage`: `move(stage, x, y)` on a three-axis stage sends nothing to z. It sent z back to where it had been read last,
+  which undid a z move that was still under way.
+- `ThorcamDCXCamera`: `getdata` throws, naming the frame, when the SDK does not copy one. It returned the stack with that
+  frame black. The sequence is kept, so `getdata` can be called again.
 
 ### Changed
 

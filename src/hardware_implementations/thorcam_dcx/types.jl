@@ -24,7 +24,7 @@ logs an error and returns without throwing. `shutdown` closes the camera.
 Frames are `UInt8`, `(roi.height, roi.width)` indexed `[y, x]`.
 
 `[limitation]` `getdata` does not wait for a sequence: it copies every sequence buffer at once, without checking
-the frame count or the copy status, then calls `abort`, so a `getdata` right after `sequence` can return a stack of
+the frame count, then calls `abort`, so a `getdata` right after `sequence` can return a stack of
 the right shape whose later frames were never exposed. When the capture starts, `sequence` returns the `Task`
 that polls the frame count and then tries to stop the capture (when a buffer or the start fails, it logs an error
 and returns `nothing`). So check that `t = sequence(camera)` is a `Task`, then `wait(t)` before `getdata(camera)`;

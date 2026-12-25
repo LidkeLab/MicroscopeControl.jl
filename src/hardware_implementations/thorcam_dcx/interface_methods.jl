@@ -206,8 +206,9 @@ end
 
 The sequence as `(roi.height, roi.width, sequence_length)` `UInt8`, indexed `[y, x, frame]`, each frame converted
 once from the SDK's row-major buffer with `CameraInterface.rowmajor_to_yx` (lab decision 0040; see
-`docs/src/conventions.md`). `[limitation]` It copies the buffers at once, without waiting for the sequence or
-checking each copy, and then calls `abort`, which frees them; see [`ThorcamDCXCamera`](@ref).
+`docs/src/conventions.md`). It then calls `abort`, which frees the buffers. A frame that the SDK does not copy throws an
+error that names it, and the buffers are kept, so `getdata` can be called again; `abort` frees them. `[limitation]` It
+copies at once, without waiting for the sequence; see [`ThorcamDCXCamera`](@ref).
 """
 function CameraInterface.getdata(camera::ThorcamDCXCamera)
     Width = camera.roi.width
@@ -216,6 +217,8 @@ function CameraInterface.getdata(camera::ThorcamDCXCamera)
     for i in 1:camera.sequence_length
         img_vector = zeros(UInt8, Width * Height)
         success = is_CopyImageMem(camera.camera_handle, camera.pImage_Mem[i][], camera.pImage_Id[i][], img_vector)
+        success == IS_SUCCESS || error("$(camera.unique_id): frame $i of $(camera.sequence_length) could not be copied " *
+            "(uc480 error $success); the frames are kept: call getdata again, or abort to give them up")
         data[:,:,i] = CameraInterface.rowmajor_to_yx(img_vector, Width, Height)
     end
 

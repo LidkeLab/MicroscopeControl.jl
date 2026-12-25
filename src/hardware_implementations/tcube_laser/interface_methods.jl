@@ -464,12 +464,12 @@ end
 """
     photocurrent_from_code(light::TCubeLaser{ConstantPhotocurrent}, code)
 
-Decode a closed-loop setpoint or photocurrent reading to amps: `0..max_setpoint`
+Decode a closed-loop setpoint or photocurrent reading to amps: `0..32767` ([`SETPOINT_PROTOCOL_MAX`](@ref))
 spans `0..pd.tia_range`. The one definition [`setoutputpower!`](@ref),
 [`measured_photocurrent`](@ref) and [`photocurrent_code`](@ref) share.
 """
 photocurrent_from_code(light::TCubeLaser, code, tia_range::Float64) =
-    Float64(code) / light.max_setpoint * tia_range
+    Float64(code) / SETPOINT_PROTOCOL_MAX * tia_range
 
 """
     photocurrent_code(light::TCubeLaser{ConstantPhotocurrent}, photocurrent_A)
@@ -483,8 +483,8 @@ function photocurrent_code(light::TCubeLaser{ConstantPhotocurrent}, photocurrent
     range = light.pd.tia_range
     (isfinite(photocurrent_A) && photocurrent_A >= 0) || throw(ArgumentError(
         "TCubeLaser $(light.serialNo): photocurrent must be finite and non-negative, got $(photocurrent_A) A"))
-    code = floor(photocurrent_A / range * light.max_setpoint)
-    code <= light.max_setpoint || throw(ArgumentError(
+    code = floor(photocurrent_A / range * SETPOINT_PROTOCOL_MAX)
+    code <= SETPOINT_PROTOCOL_MAX || throw(ArgumentError(
         "TCubeLaser $(light.serialNo): $(photocurrent_A) A of photocurrent is above the amplifier's full scale of $(range) A. " *
         "No software setting can reach it: select a less sensitive range on the rear-panel DIP switch and state it in tia_range."))
     while code > 0 && photocurrent_from_code(light, code, range) > photocurrent_A
@@ -600,7 +600,7 @@ send_setpoint_ramped(light::TCubeLaser{ConstantCurrent}, code::UInt16, from::Int
 function send_setpoint_ramped(light::TCubeLaser{ConstantPhotocurrent}, code::UInt16, from::Integer)
     serialNo, pd = light.serialNo, light.pd
     isfinite(pd.ramp_step_mW) || return send_setpoint(light, code)   # ramp off: one write
-    step = max(1, round(Int, pd.ramp_step_mW / 1000 / pd.wa_calibration / pd.tia_range * light.max_setpoint))
+    step = max(1, round(Int, pd.ramp_step_mW / 1000 / pd.wa_calibration / pd.tia_range * SETPOINT_PROTOCOL_MAX))
     if 0 <= from && Int(code) - from > step
         for c in (from + step):step:(Int(code) - 1)
             check_err(LD_SetLaserSetPoint(serialNo, UInt16(c)), "LD_SetLaserSetPoint", serialNo)
