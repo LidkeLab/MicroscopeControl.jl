@@ -245,12 +245,15 @@ function run_steps(scope, report, ask_person; dac, watch, ttl, program, arm, rep
         for command in ("RANGE$watch,1", "DAC$watch,32768")
             ask(scope, command, wait).found || fail("$command was not echoed")
         end
-        before = ask_number(ask_person, "Output $watch is set to 2.5 V. Read the voltmeter on it and type the volts.")
-        abs(before - 2.5) <= tol_v || fail("output $watch reads $before V, not 2.5 V: is the voltmeter on it?")
-        r = ask(scope, "RANGE$dac,1", wait)
-        r.found || fail("RANGE$dac,1 was not echoed")
-        after = ask_number(ask_person, "Output $dac was given its range again. Read the voltmeter on output $watch once more and type the volts.")
-        ask(scope, "DAC$watch,0", wait)
+        before, after = try
+            before = ask_number(ask_person, "Output $watch is set to 2.5 V. Read the voltmeter on it and type the volts.")
+            abs(before - 2.5) <= tol_v || fail("output $watch reads $before V, not 2.5 V: is the voltmeter on it?")
+            r = ask(scope, "RANGE$dac,1", wait)
+            r.found || fail("RANGE$dac,1 was not echoed")
+            before, ask_number(ask_person, "Output $dac was given its range again. Read the voltmeter on output $watch once more and type the volts.")
+        finally
+            ask(scope, "DAC$watch,0", wait)   # also when nobody answers: the last step closes the port before the closing actions
+        end
         push!(st.details, "output $watch: $before V before RANGE$dac,1 and $after V after it")
         abs(after - before) <= tol_v || fail("a range command to output $dac moved output $watch from $before V to $after V: " *
             "it does the same to every device on the board, and opens an attenuator there")

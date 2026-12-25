@@ -261,7 +261,7 @@ end
 
     @testset "a panel opened after a failed command says that the voltage is not known" begin
         att = attenuator()
-        Fake.STATE.fail_send = true
+        Fake.STATE.answer = _ -> "?"                 # refused: the port stays open, and the channel on its range
         @test thrown(() -> setdrivevoltage(att, 1.0)) isa ErrorException
         Fake.reset!()
         fig = AI._attenuator_panel(att)

@@ -1831,7 +1831,7 @@ const TRIGGERSCOPE_STEPS = ["firmware", "accepted commands", "reply time", "refu
         ok, text, _ = triggerscope_run(setup = _ -> (T.range_drops[] = true), watch = 7)
         @test !ok && failed_steps(text) == ["range and other outputs"] && occursin("moved output 7 from 2.5 V to 0.0 V", text)
         ok, text, _ = triggerscope_run(person = _ -> "0.02", watch = 7)
-        @test !ok && failed_steps(text) == ["range and other outputs"] && occursin("is the voltmeter on it?", text)
+        @test !ok && failed_steps(text) == ["range and other outputs"] && occursin("is the voltmeter on it?", text) && T.watched[] == 0.0
         ok, text, _ = triggerscope_run(person = _ -> nothing, watch = 7)
         @test passing(ok, text) && occursin(r"range and other outputs +NOT RUN", text) && T.watched[] == 0.0
         # a line nobody asked for, which does not disturb the commands
