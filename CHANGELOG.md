@@ -547,13 +547,17 @@ source, not observed. The checks owed on a device are the steps of `test/hardwar
   `is_on` is `true` if that fails too.
 - `TCubeLaser`: when the enable command of a `light_on` does not return, `light_off` and `shutdown` from another thread
   send their disable after 0.5 s (`ENABLE_WAIT_S`) and throw, with `is_on` still `true`, and `lights_off` goes on to the
-  next light. An enable that returns later is followed by another disable. (With a modulator they waited for it without
-  a limit.)
-- `TCubeLaser`: `shutdown` is final without a modulator too. A `light_on` that came while it closed the connection could
-  turn the laser on; it now throws until the next `initialize`.
+  next light. An enable that returns later is followed by another disable; `shutdown` leaves the connection open for it and
+  is called again. (With a modulator they waited for the enable without a limit.) `[limitation]` Whether the vendor's
+  library takes a command while another one hangs has not been tried on a device. On Julia 1.11 a garbage collection
+  waits for the hung call and stops every thread.
+- `TCubeLaser`: `shutdown` is final without a modulator too. A `light_on` that came while it, or an `initialize` that had
+  failed, closed the connection could turn the laser on; it now throws until the next `initialize`.
+- `TCubeLaser` with a modulator: a `light_off` from another thread at the moment in which a `light_on` begins could be
+  taken for one that came before it, and the laser came on.
 - `TCubeLaser` power mode: a `light_off` during the calibration-reference re-check of the first `light_on` does not leave
-  the controller in open loop, where every later `light_on` was refused until `initialize`. The next `light_on` or
-  `setoutputpower!` puts closed loop back.
+  the controller in open loop, where every later `light_on` was refused until `initialize`. The next `light_on` (or,
+  without a modulator, `setoutputpower!`) puts closed loop back.
 - `TrigInterface.setoutputrange` on a `Triggerscope4` accepts a `Range` (`ZEROTOFIVE`, say); it threw a `MethodError`.
   The integer code the shared panel passes still works.
 - `MCLStage` keeps one table of the stages that hold a Madlib handle, because the library's handles belong to the

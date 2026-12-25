@@ -194,7 +194,7 @@ delivered power drifts while photocurrent is held steady. That is why
   succeeds while the output is recorded on; the controller ignores a zero sent with the output off)
   or `initialize`. The next power-mode `light_on` warns that the controller's stored setpoint may be stale.
 - `left_in_open_loop::Bool`: state, `true` once a `light_off` ended the reference re-check, perhaps in open loop. The next
-  `light_on` or `setoutputpower!` puts closed loop back if the controller is not in it.
+  `light_on` (or, without a modulator, `setoutputpower!`) puts closed loop back if the controller is not in it.
 
 Construct it with the keyword form, which fills the last fourteen fields.
 """

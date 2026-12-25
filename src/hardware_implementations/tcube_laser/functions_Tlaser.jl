@@ -154,8 +154,12 @@ function LD_DisableOutput(serialNo)
     ccall((:LD_DisableOutput, Thorlabs_Tcube_laser), Cshort, (Ptr{Cchar},), serialNo)
 end
 
-function LD_EnableOutput(serialNo)
-    ccall((:LD_EnableOutput, Thorlabs_Tcube_laser), Cshort, (Ptr{Cchar},), serialNo)
+# gc_safe: a garbage collection does not wait for this call to return. It would hold every thread meanwhile, also the one that
+# switches off when this call hangs (`ENABLE_WAIT_S`). Julia 1.11 has no such option.
+@static if VERSION >= v"1.12"
+    LD_EnableOutput(serialNo) = @ccall gc_safe = true Thorlabs_Tcube_laser.LD_EnableOutput(serialNo::Ptr{Cchar})::Cshort
+else
+    LD_EnableOutput(serialNo) = @ccall Thorlabs_Tcube_laser.LD_EnableOutput(serialNo::Ptr{Cchar})::Cshort
 end
 
 function LD_RequestControlSource(serialNo)

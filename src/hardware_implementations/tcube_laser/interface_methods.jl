@@ -710,7 +710,7 @@ Any failure inside the re-check (a `set_open_loop!` refusal, a command error, or
 latches the refusal until the next `initialize`: `scale_refused` is set before the check
 starts and cleared only on a pass, so every later `light_on` refuses at once, without
 lighting the diode again. A `light_off` during the re-check ([`superseded`](@ref)) ends it without a verdict: nothing is
-latched, no further command is sent, and the next `light_on` puts closed loop back if the re-check ended in open loop
+latched, the diode is not lit again, and the next `light_on` puts closed loop back if the re-check ended in open loop
 (`pd.left_in_open_loop`) and makes the re-check. A command failure is also cleaned up
 ([`disable_after_failure`](@ref)) and rethrown; a mismatch leaves the output off and
 closed loop restored. Whatever it throws (that latched refusal, a reference above the
@@ -744,9 +744,11 @@ function check_scale!(light::TCubeLaser{ConstantPhotocurrent}, gen::Int)
     superseded(light, gen) && throw(superseded_error(light))
     pd.scale_refused = true                      # any failure from here to the pass latches until initialize
     check_current(light, pd.ref_current_mA)      # within the programmed clamp; nothing is sent if not
+    open_loop = false
     word = try
         zero_then_disable(light)                  # the mode command is never sent while the diode is lit
         superseded(light, gen) && throw(superseded_error(light))
+        open_loop = true
         set_open_loop!(light)                     # LD_SetOpenLoopMode, output off, open loop confirmed before the enable
         enable_output!(light, gen)
         send_setpoint(light, setpoint_code(light, pd.ref_current_mA), gen)   # after the enable: a setpoint sent with the output off is ignored
@@ -759,7 +761,7 @@ function check_scale!(light::TCubeLaser{ConstantPhotocurrent}, gen::Int)
     catch
         if superseded(light, gen)
             pd.scale_refused = false              # no verdict
-            pd.left_in_open_loop = true           # perhaps: the next safety check looks, and puts closed loop back
+            open_loop && (pd.left_in_open_loop = true)    # perhaps: the next safety check looks, and puts closed loop back
             throw(superseded_error(light))
         end
         disable_after_failure(light, "the calibration-reference re-check")
@@ -937,7 +939,8 @@ function _initialize(light::TCubeLaser)
         lower_open_loop_clamp!(light)
         # With the output off: open the modulator (0 V), record the control source, set source 3.
         begin_modulation!(light)
-    catch
+    catch err
+        err isa CommandNotReturned && rethrow()   # the connection stays open for the disable that follows a late enable
         # The open succeeded, so this handle is ours to close; a controller
         # left open refuses the next `LD_Open` and so blocks the retry. The
         # close is reported but never rethrown: the failure that stopped
@@ -945,9 +948,7 @@ function _initialize(light::TCubeLaser)
         light.disable_pending && disable_after_failure(light, "initialize")
         end_modulation!(light)   # a modulator opened by this or an earlier initialize: restore the source, release the output (once the output is off)
         try
-            LD_StopPolling(serialNo)
-            LD_Close(serialNo)
-            light.connected = false
+            close_connection!(light)
         catch closeerr
             @error "TCubeLaser $serialNo: LD_Close failed while cleaning up a failed initialize" exception = closeerr
         end
@@ -955,6 +956,24 @@ function _initialize(light::TCubeLaser)
     end
 
     @info "Laser initialized" serialNo devices = numdev mode = nameof(typeof(regulation_mode(light))) controller_max_current = "$(light.controller_max_current) mA" enforced_max_current = "$(effective_max_current(light)) mA"
+    return nothing
+end
+
+"""
+    close_connection!(light::TCubeLaser)
+
+Stop polling and close the Kinesis handle. No `light_on` enables from here on, until an `initialize` has opened it again.
+"""
+function close_connection!(light::TCubeLaser)
+    serialNo = light.serialNo
+    light.closing = true
+    try
+        LD_StopPolling(serialNo) # returns Cvoid: no status to check
+    catch stoperr
+        @error "TCubeLaser $serialNo: LD_StopPolling failed" exception = stoperr
+    end
+    LD_Close(serialNo) # returns Cvoid: no status to check
+    light.connected = false
     return nothing
 end
 
@@ -1107,7 +1126,7 @@ function LightSourceInterface.light_on(light::TCubeLaser)
     # A light_off, initialize or shutdown from here on changes `generation`. It has switched the output off, or thrown to its
     # own caller, and what the controller does afterwards is not this call's: this call then sends nothing more, cleans nothing up and throws.
     gen = light.generation[]
-    light.closing && error("TCubeLaser $serialNo: light_on refused: a shutdown has begun (initialize clears it)")
+    light.closing && error("TCubeLaser $serialNo: light_on refused: the connection is closed or a shutdown has begun (initialize clears it)")
     try
         _require_clamp(regulation_mode(light), light, "light_on")
         check_scale!(light, gen)
@@ -1161,11 +1180,12 @@ function _require_clamp(::ConstantPhotocurrent, light::TCubeLaser, op)
     bits = read_status_fresh(light.serialNo)
     if light.pd.left_in_open_loop && bits & STATUS_BITS.closed_loop == 0
         # This driver's own doing: a `light_off` came between the two mode commands of the calibration-reference re-check.
+        # (A `light_on` that is overtaken at this point sends these commands too: off and closed loop, as they should be.)
         zero_then_disable(light)                  # the mode command is never sent while the diode is lit
         set_closed_loop!(light)
-        light.pd.left_in_open_loop = false
         bits = read_status_fresh(light.serialNo)
     end
+    light.pd.left_in_open_loop = false            # a later open loop is not this driver's
     bits & STATUS_BITS.closed_loop != 0 || error(
         "TCubeLaser $(light.serialNo): $op refused: the controller is not in closed loop (status 0x$(string(bits; base=16))); " *
         "was the mode changed on the front panel? Call initialize again.")
@@ -1483,9 +1503,9 @@ record it ([`zero_then_disable`](@ref)). A failed zero is logged and does not
 throw, since the output is still turned off; a failed disable throws and leaves
 `properties.is_on` unchanged. The recorded request (`drive_current`, or
 `pd.output_power_requested`) is kept, so `light_on` returns to it. A `light_on` still running in
-another task enables nothing after this returns. When that `light_on` hangs in the enable command, this sends the disable
-after [`ENABLE_WAIT_S`](@ref) (0.5 s) and throws, with `is_on` still `true`. It has to run on another thread for that: a
-call that hangs holds its own. With a `modulator`
+another task enables nothing after this returns. When that `light_on` hangs in the enable command, this, called on another
+thread, sends the disable after [`ENABLE_WAIT_S`](@ref) (0.5 s) and throws, with `is_on` still `true`; see "Locking" on
+[`TCubeLaser`](@ref) for what that needs. With a `modulator`
 the output is disabled first, at once, without waiting for the light's lock or a MOD IN write, and level 0 is written
 after (a failure is logged and does not stop the switch-off); no USB zero is sent.
 """
@@ -1506,8 +1526,9 @@ end
 Zero the setpoint and disable the output ([`zero_then_disable`](@ref)), stop
 polling and close the connection. A failed zero is logged; a failed disable
 throws, but the connection is closed either way: leaving the Kinesis handle open
-would also block the reconnection a caller needs in order to retry the disable. It is final: until the next `initialize`,
-`light_on` throws.
+would also block the reconnection a caller needs in order to retry the disable. (Only while an enable hangs does it stay
+open, for the disable that follows a late enable: call `shutdown` again.) It is final: until the next `initialize`, `light_on`
+throws.
 
 With a `modulator`: the output is disabled first, at once; then level 0 is written and, only if the
 disable succeeded, the control source recorded by `initialize` is restored and the modulator closed
@@ -1523,22 +1544,13 @@ function shutdown(light::TCubeLaser)
 end
 
 function _shutdown(light::TCubeLaser)
-    serialNo = light.serialNo
-    modulator_err = nothing
     try
         zero_then_disable(light)
-    finally
-        # With a modulator: restore the control source and close it (0 V, release) while the handle is open.
-        modulator_err = end_modulation!(light)
-        try
-            LD_StopPolling(serialNo) # returns Cvoid: no status to check
-        catch stoperr
-            @error "TCubeLaser $serialNo: LD_StopPolling failed during shutdown" exception = stoperr
-        end
-        LD_Close(serialNo) # returns Cvoid: no status to check
-        light.connected = false
+    catch e
+        e isa CommandNotReturned || close_connection!(light)
+        rethrow()
     end
-    modulator_err === nothing || throw(modulator_err)   # after the handle is closed; the claim is kept for a retry
+    close_connection!(light)
     println("$(light.laser_color)" * "_laser is shutdown")
     return nothing
 end

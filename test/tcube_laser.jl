@@ -1179,10 +1179,12 @@
         ref_mA = 90.0
         ref_A = 145.0 * (ref_mA - 67.6) / 32767 * 1e-3    # the fake's photodiode at the reference current
         cpr() = cp(; ref_current_mA = ref_mA, ref_photocurrent_A = ref_A)
-        for op in ("LD_RequestLaserDiodeMaxCurrentLimit", "LD_SetOpenLoopMode", "LD_GetLaserSetPoint", "LD_RequestReadings")
+        for op in ("LD_RequestLaserDiodeMaxCurrentLimit", "LD_DisableOutput", "LD_SetOpenLoopMode", "LD_GetLaserSetPoint", "LD_RequestReadings")
             l = ready(cpr)
+            n = count(==("LD_SetOpenLoopMode"), FK.calls)
             during(() -> light_off(l), op)
             @test_throws r"superseded" light_on(l)
+            op == "LD_DisableOutput" && @test count(==("LD_SetOpenLoopMode"), FK.calls) == n && !l.pd.left_in_open_loop
             @test !FK.enabled() && !l.properties.is_on && !l.pd.scale_checked && !l.pd.scale_refused
             light_on(l)
             @test FK.enabled() && l.properties.is_on && l.pd.scale_checked
@@ -1230,9 +1232,10 @@
         # an enable that does not return: light_off waits a limited time, sends its disable and says that the light may be on, so
         # `lights_off` reaches the next light. The enable that goes through after all does not leave the laser on.
         limit = TCube.ENABLE_WAIT_S[]
+        @test limit == 0.5
         TCube.ENABLE_WAIT_S[] = 0.05
         try
-            for make in (cc, cp), how in (:lights_off, :shutdown)
+            for make in (cc, cp), how in (:lights_off, :shutdown, :initialize)
                 l = ready(make)
                 lamp = SimLight()
                 light_on(lamp)
@@ -1241,19 +1244,46 @@
                 on = @async try light_on(l) catch e; e end
                 @test timedwait(() -> l.properties.is_on, 5.0; pollint = 0.001) === :ok      # the enable is sent
                 n = count(==("LD_DisableOutput"), FK.calls)
-                off = @async try how === :shutdown ? shutdown(l) : lights_off(l, lamp) catch e; e end
-                in_time = timedwait(() -> istaskdone(off), 5.0; pollint = 0.001)
+                sw = @async try how === :lights_off ? lights_off(l, lamp) : off_by(l, how) catch e; e end
+                in_time = timedwait(() -> istaskdone(sw), 5.0; pollint = 0.001)
                 @test in_time === :ok
                 in_time === :ok || notify(go)
-                @test occursin("has not returned", sprint(showerror, fetch(off)))
+                @test occursin("has not returned", sprint(showerror, fetch(sw)))
                 @test count(==("LD_DisableOutput"), FK.calls) == n + 1 && l.properties.is_on   # sent; possibly on
                 how === :lights_off && @test !lamp.properties.is_on
+                @test FK.opened[]                      # for the disable that follows the enable
                 notify(go)
                 @test occursin("superseded", sprint(showerror, fetch(on)))
-                how === :shutdown && continue          # the connection is closed: no command reaches the controller any more
                 @test !FK.enabled() && !l.properties.is_on && !l.disable_pending
+                if how === :shutdown
+                    shutdown(l)
+                    @test !FK.opened[]
+                end
+                how === :lights_off || initialize(l)
                 light_on(l)                            # and the next light_on works
                 @test FK.enabled() && l.properties.is_on
+            end
+            # a call that really holds its thread, as a call of the library does. Here it is Julia's first one, which serves
+            # the timers: the limit does not count on them. Needs a second thread, as Julia has by default since 1.12.
+            if Threads.threadpool() !== :default || Threads.nthreads(:default) >= 2
+                @static if VERSION < v"1.12"
+                    hold(s) = Libc.systemsleep(s)
+                elseif Sys.iswindows()
+                    hold(s) = @ccall gc_safe = true Sleep(round(UInt32, 1e3 * s)::UInt32)::Cvoid
+                else
+                    hold(s) = @ccall gc_safe = true usleep(round(Cuint, 1e6 * s)::Cuint)::Cint
+                end
+                l = ready(cc)
+                back = Ref(Inf)
+                t0 = time()
+                during("LD_EnableOutput") do
+                    t0 = time()
+                    off[] = Threads.@spawn :default (r = try light_off(l) catch e; e end; back[] = time() - t0; r)
+                    hold(1.5)
+                end
+                @test_throws r"superseded" light_on(l)
+                @test occursin("has not returned", sprint(showerror, fetch(off[]))) && back[] < 1.0
+                @test !FK.enabled() && !l.properties.is_on
             end
         finally
             TCube.ENABLE_WAIT_S[] = limit
@@ -1279,10 +1309,16 @@
             light_on(l)
             @test FK.enabled() && l.properties.is_on && l.pd.scale_checked
         end
-        # open loop that this driver did not leave is refused, as before
-        l = ready(cp)
-        FK.setbits!(FK.CLOSED; on = false)
-        @test_throws r"not in closed loop" light_on(l)
+        # open loop that this driver did not leave is refused, as before: also after a re-check that was ended once, by a
+        # light_off or by an initialize
+        for how in (:light_off, :initialize)
+            l = ready(cpr)
+            during(() -> off_by(l, how), "LD_RequestReadings")
+            @test_throws r"superseded" light_on(l)
+            light_on(l)
+            FK.setbits!(FK.CLOSED; on = false)
+            @test_throws r"not in closed loop" setoutputpower!(l, 20.0)
+        end
 
         # shutdown is final: a light_on that comes while it closes the connection is refused, until the next initialize
         for make in (cc, cp), op in ("LD_StopPolling", "LD_Close")
@@ -1296,6 +1332,13 @@
             light_on(l)
             @test FK.enabled() && l.properties.is_on
         end
+        # the same while an initialize that failed closes it
+        l = ready(cc)
+        seen = Ref{Any}(nothing)
+        FK.polling_ok[] = false
+        during(() -> (seen[] = try light_on(l) catch e; e end), "LD_Close")
+        @test_throws r"LD_StartPolling" initialize(l)
+        @test occursin("the connection is closed", sprint(showerror, seen[])) && !FK.enabled() && !l.properties.is_on
         # a shutdown that comes before an initialize has opened the controller does not hold back what that initialize opens
         l = ready(cc)
         during(() -> shutdown(l), "TLI_BuildDeviceList")

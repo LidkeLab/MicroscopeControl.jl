@@ -980,12 +980,15 @@ end
         @testset "light_off and shutdown disable promptly, whatever the activation is waiting on" begin
             LAT = 0.1   # seconds from the call to the output being disabled
             function latency(trigger)    # `trigger()` starts the off call in a task; returns seconds until the output is off
-                GC.enable(false)             # one full collection takes longer than LAT
-                t0 = time()
-                task = trigger()
-                ok = timedwait(() -> !FK.enabled(), 5.0; pollint=0.001)
-                lat = time() - t0
-                GC.enable(true)
+                collecting = GC.enable(false)    # one full collection takes longer than LAT
+                task, ok, lat = try
+                    t0 = time()
+                    task = trigger()
+                    ok = timedwait(() -> !FK.enabled(), 5.0; pollint=0.001)
+                    task, ok, time() - t0
+                finally
+                    GC.enable(collecting)
+                end
                 @test ok === :ok
                 push!(LATENCIES, lat)
                 return lat, task
@@ -1121,8 +1124,10 @@ end
                     FK.hook!("LD_EnableOutput", get(FK.op_counts, "LD_EnableOutput", 0) + 1, () -> wait(go))
                     act = @async try quiet(() -> light_on(l)) catch e; e end
                     @test timedwait(() -> l.properties.is_on, 5.0; pollint=0.001) === :ok
+                    n = count(==("LD_DisableOutput"), FK.calls)
                     sw = @async try quiet(() -> off(l)) catch e; e end
                     @test timedwait(() -> istaskdone(sw), 5.0; pollint=0.001) === :ok
+                    @test count(==("LD_DisableOutput"), FK.calls) == n + 1 && l.properties.is_on && FK.opened[]
                     notify(go)
                     @test timedwait(() -> istaskdone(sw) && istaskdone(act), 20.0) === :ok
                     @test occursin("has not returned", sprint(showerror, fetch(sw)))

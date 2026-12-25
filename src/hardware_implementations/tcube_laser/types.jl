@@ -79,7 +79,8 @@ so that an 80 mA call can never become an 80 mW one.
   `shutdown` (with a modulator also another `light_on`). `usb_lock::ReentrantLock`: held for one enable or disable
   command. See "Locking" below.
 - `lock::ReentrantLock`, `arming::Bool`: State of a light with a modulator, see
-  "Locking" below; `closing::Bool`: a `shutdown` has begun (no activation may arm or enable) until the next `initialize`.
+  "Locking" below; `closing::Bool`: a `shutdown` has begun, or the connection was closed (no activation may arm or enable),
+  until the next `initialize`. `enable_overtaken::Threads.Atomic{Bool}`: a disable was sent while the enable under way had not returned.
 - `disable_pending::Bool`: State. The output is not known to be off: `initialize` has begun and has not disabled it yet, or
   a `LD_DisableOutput` failed and has not been retried. With a modulator, a `shutdown`
   retried after the handle closed reopens it to retry the disable.
@@ -99,7 +100,12 @@ else is locked: setpoints sent from two tasks at once are not ordered.
 
 A disable waits for an enable under way, at most `ENABLE_WAIT_S` (0.5 s): an enable that takes longer has hung. The
 disable is then sent all the same and `light_off` throws, with `is_on` still `true`; `lights_off` goes on to the next
-light. If the enable returns after all, the output is disabled again and recorded off.
+light. If the enable returns after all, the output is disabled again and recorded off. A `shutdown` or `initialize` in that
+time throws as well and leaves the connection open for that disable: call it again.
+`[limitation]` The switch-off has to run on another thread than the call that hangs. When that is Julia's first thread, a
+light that prints to the terminal holds up the ones after it in `lights_off`. On Julia 1.11 a garbage collection waits for
+the hung call, and stops every thread. Whether the vendor's library takes a command while another one to the same controller
+hangs has not been tried on a device.
 
 `[guarantee]` With a modulator, two locks. `lock` serializes the writes and state changes of `initialize`, a second `light_on`, the level
 setters and the MOD IN writes. `usb_lock` serializes only the Kinesis enable and disable commands, each a single call.
@@ -199,6 +205,7 @@ mutable struct TCubeLaser{M<:RegulationMode} <: DiodeLaser
     disable_pending::Bool
     const usb_lock::ReentrantLock
     closing::Bool
+    const enable_overtaken::Threads.Atomic{Bool}
 
     function TCubeLaser{M}(unique_id, properties, laser_color, min_current, max_current,
         max_setcurrent, max_setpoint, serialNo, task_mod, daq,
@@ -227,7 +234,8 @@ mutable struct TCubeLaser{M<:RegulationMode} <: DiodeLaser
         new{M}(unique_id, properties, laser_color, min_current, max_current,
             max_setcurrent, max_setpoint, serialNo, task_mod, daq,
             controller_max_current, daq_device, ao_channel, drive_current,
-            threshold_current, pd, modulator, nothing, false, Threads.Atomic{Int}(0), ReentrantLock(), false, false, ReentrantLock(), false)
+            threshold_current, pd, modulator, nothing, false, Threads.Atomic{Int}(0), ReentrantLock(), false, false, ReentrantLock(), false,
+            Threads.Atomic{Bool}(false))
     end
 end
 
