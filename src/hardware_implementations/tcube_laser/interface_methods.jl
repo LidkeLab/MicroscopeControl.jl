@@ -906,6 +906,8 @@ end
 function _initialize(light::TCubeLaser)
     reset_loop_state!(light)
     serialNo = light.serialNo
+    scale = TLD001_FULL_SCALE_mA / light.max_setcurrent * light.max_setpoint / SETPOINT_PROTOCOL_MAX
+    scale ≈ 1 || @warn "TCubeLaser $serialNo: max_setcurrent = $(light.max_setcurrent) mA at max_setpoint = $(light.max_setpoint) is not the controller's scale, $TLD001_FULL_SCALE_mA mA at $SETPOINT_PROTOCOL_MAX. This is a scale between mA and the controller's word, not a limit (that is max_current): unless this full scale was measured, a current that is asked for and the limit set in the controller come out $(round(scale; digits = 3)) times as large."
     check_err(TLI_BuildDeviceList(), "TLI_BuildDeviceList", serialNo)
     numdev = TLI_GetDeviceListSize()
 
@@ -958,7 +960,6 @@ function _initialize(light::TCubeLaser)
         rethrow()
     end
 
-    light.max_setcurrent == TLD001_FULL_SCALE_mA || @warn "TCubeLaser $serialNo: max_setcurrent is $(light.max_setcurrent) mA, not the controller's $TLD001_FULL_SCALE_mA. It is the scale between mA and the controller's word, not a limit (that is max_current): every current is $(round(TLD001_FULL_SCALE_mA / light.max_setcurrent; digits = 3)) times what is asked for, unless this full scale was measured."
     @info "Laser initialized" serialNo devices = numdev mode = nameof(typeof(regulation_mode(light))) controller_max_current = "$(light.controller_max_current) mA" enforced_max_current = "$(effective_max_current(light)) mA"
     return nothing
 end

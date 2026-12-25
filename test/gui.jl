@@ -82,6 +82,8 @@ function MicroscopeControl.move(s::SlowStage{N}, to::Vararg{Float64,N}) where {N
     _or_fail(s, :move)
     push!(s.log, collect(to))
     (s.targ_x, s.targ_y, s.targ_z) = (to..., zeros(3 - N)...)
+    :stopped_short in s.fails && MicroscopeControl.HardwareInterfaces.StageInterface.note_stopped!(s)
+    _or_fail(s, :stopped_short)
     return nothing
 end
 MicroscopeControl.stopmotion(s::SlowStage) = (_or_fail(s, :stopmotion); nothing)
@@ -366,6 +368,16 @@ MicroscopeControl.home(s::SlowStage{N}) where {N} = (_or_fail(s, :home); move(s,
             MicroscopeControl.HardwareInterfaces.StageInterface.note_stopped!(stage)
             stage.at .= here[1:n]
             click, _ = panel(stage)
+            click(right, k)
+            @test stage.log == [goal[1:n], from_here]
+            GLMakie.closeall()
+            # a program stops a move that the panel waits for, as the ProScan's is: the move throws, and the target before it is back
+            stage = SlowStage(n)
+            click, type = panel(stage)
+            stage.at .= here[1:n]
+            push!(stage.fails, :stopped_short)
+            type(goal[1:n])
+            empty!(stage.fails)
             click(right, k)
             @test stage.log == [goal[1:n], from_here]
             GLMakie.closeall()

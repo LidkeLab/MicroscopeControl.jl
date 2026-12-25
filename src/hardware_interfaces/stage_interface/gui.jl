@@ -53,11 +53,11 @@ const _STOPPED_SHORT_OF = WeakKeyDict{Any,Any}()
 
 Note that `stage` was stopped on `axes` (1, 2 and 3 are x, y and z), so that its targets there are places it did not reach.
 An arrow of the shared panels then steps on these axes from where the stage stands, and not from the target, until the
-stage has another target. A driver calls it in `stopmotion`, also when the stop's answer is lost, so that a stop sent by a
-program counts as one from the panel's button does. Public, not exported.
+stage has another target. A driver calls it in `stopmotion` after the command, also when the stop's answer is lost, so that
+a stop sent by a program counts as one from the panel's button does. Public, not exported.
 """
 function note_stopped!(stage::Stage, axes = 1:stage.dimensions)
-    n = stage.dimensions
+    n = min(stage.dimensions, length(_AXES))
     earlier, targets = get(_STOPPED_SHORT_OF, stage, ntuple(_ -> NaN, n)), _targets(stage, n)
     _STOPPED_SHORT_OF[stage] = ntuple(i -> i in axes ? targets[i] : earlier[i], n)
     return nothing
@@ -86,12 +86,17 @@ end
 # Coordinate entries, arrows and Home share the same refusal guard: a command that throws leaves the targets as they were.
 function _command_target!(command, stage, shown)
     previous, displayed = _targets(stage, length(shown)), map(getindex, shown)
+    stopped = pop!(_STOPPED_SHORT_OF, stage, nothing)     # with the command it has a target again, be it the old one
     try
         command()
-        delete!(_STOPPED_SHORT_OF, stage)     # it has a target again, be it the old one
         foreach(setindex!, shown, _targets(stage, length(shown)))
     catch e
         _set_targets!(stage, previous)
+        if haskey(_STOPPED_SHORT_OF, stage)     # a program stopped this very move, which waits for its end and threw
+            note_stopped!(stage)                # the stage is not at the targets that are back either
+        elseif stopped !== nothing
+            _STOPPED_SHORT_OF[stage] = stopped
+        end
         foreach(setindex!, shown, displayed)
         @error "Stage move refused" exception=(e, catch_backtrace())
     end

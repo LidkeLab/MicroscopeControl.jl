@@ -312,12 +312,22 @@ const INIT_COMMANDS = ["?", "DATE", "VERSION", "?", "STAGE", "COMP", "COMP,0", "
         delete!(node.model.replies, "I")
         node.model.errors["I"] = 5
         @test caught(() -> stopmotion(stage)) isa PS.PriorError
-        # also a stop whose answer is lost is noted for the panel: an arrow steps from the counts, not from the target
-        SI = MicroscopeControl.HardwareInterfaces.StageInterface
-        stage.targ_x, stage.targ_y = 4321.0, 1234.0
-        @test SI._step_from(stage, 2) == (4321.0, 1234.0)
-        @test caught(() -> stopmotion(stage)) isa PS.PriorError
-        @test SI._step_from(stage, 2) == (stage.real_x, stage.real_y) != (4321.0, 1234.0)
+        @test quiet(fake)
+    end
+
+    @testset "a stop whose answer is lost is noted for the panel" begin
+        (; stage, fake, node, ctl) = ready(ctl = ProScanCtl(step = 10))
+        move(stage, 20_000.0, 0.0; wait = false)
+        for _ in 1:3
+            PS.ask(stage.link, "\$,S")
+        end
+        @test ctl.moving && SI._step_from(stage, 2) == (20_000.0, 0.0)
+        node.model.latency_ns = 70_000_000                       # the answer comes after the queue has filled with idle reports
+        stall_read!(fake, 100_000_000; after_write = true)
+        @test caught(() -> stopmotion(stage)) isa PS.IncompleteAnswer
+        node.model.latency_ns = 1_000_000
+        @test !ctl.moving && 0 < ctl.x < 20_000                   # the controller did stop
+        @test SI._step_from(stage, 2) == (ctl.x, ctl.y)
         @test quiet(fake)
     end
 

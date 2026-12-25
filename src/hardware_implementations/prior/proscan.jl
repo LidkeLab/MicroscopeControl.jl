@@ -307,8 +307,11 @@ StageInterface.getrange(s::ProScanStage) = (s.range_x, s.range_y)
 Stop a running move: sends `I` and requires the answer `R`. The controller answers `R` when nothing moves too.
 """
 function StageInterface.stopmotion(s::ProScanStage)
-    StageInterface.note_stopped!(s)      # before the command: its answer can be lost after the stage has stopped
-    expect(s.link, "I", "R")
+    try
+        expect(s.link, "I", "R")
+    finally      # also when it throws: its answer can be lost after the stage has stopped
+        StageInterface.note_stopped!(s)
+    end
     return nothing
 end
 

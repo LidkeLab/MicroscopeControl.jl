@@ -1561,13 +1561,24 @@
         FK.reset!()
     end
 
-    @testset "a full-scale current other than the controller's is named at every start" begin
-        FakeKinesis.reset!()
-        @test_logs min_level = Base.CoreLogging.Warn initialize(cc())
-        FakeKinesis.reset!()
-        @test_logs (:warn, r"max_setcurrent is 110.0 mA.*every current is 2.0 times what is asked for") match_mode = :any initialize(
-            cc(; max_setcurrent = 110.0))
-        FakeKinesis.reset!()
+    @testset "a current scale other than the controller's is named at every start" begin
+        # the scale warnings of two starts of one laser
+        function warnings(laser)
+            logs, _ = Test.collect_test_logs() do
+                for _ in 1:2
+                    FakeKinesis.reset!()
+                    try initialize(laser) catch end
+                end
+            end
+            FakeKinesis.reset!()
+            return [string(l.message) for l in logs if l.level == Base.CoreLogging.Warn && occursin("max_setcurrent", string(l.message))]
+        end
+        times(w) = [match(r"come out (\S+) times", m).captures[1] for m in w]
+        @test isempty(warnings(cc()))
+        @test times(warnings(cc(; max_setcurrent = 110.0))) == ["2.0", "2.0"]
+        @test times(warnings(cc(; max_setpoint = 16383.5))) == ["0.5", "0.5"]
+        @test isempty(warnings(cc(; max_setcurrent = 110.0, max_setpoint = 16383.5)))      # the same scale
+        @test times(warnings(cp(; max_setcurrent = 110.0))) == ["2.0", "2.0"]
     end
 
     @testset "tcube_refresh explains itself instead of firing" begin

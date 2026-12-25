@@ -47,8 +47,8 @@ end
 Function call to smoothly stop motion of the PI Stage
 """
 function stopmotion(stage::PIStage)
-    StageInterface.note_stopped!(stage)
     isstopped = PI_HLT(stage.id, "1 2")
+    StageInterface.note_stopped!(stage)
     if isstopped == 1
         @info "Motion successfully stopped"
     else
@@ -60,8 +60,8 @@ end
 Function call to immediately stop the PI Stage
 """
 function immediatestop(stage::PIStage)
-    StageInterface.note_stopped!(stage)
     isstopped = PI_STP(stage.id)
+    StageInterface.note_stopped!(stage)
     if isstopped == 1
         @info "Motion successfully stopped"
     else

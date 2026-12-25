@@ -567,10 +567,12 @@ source, not observed. The checks owed on a device are the steps of `test/hardwar
   their Stop button does, on `PIStage`, `ProScanStage` and `MCS2Stage`: an arrow after it steps from where the stage stands.
   A driver outside the package gets the same by calling `StageInterface.note_stopped!(stage)` in its `stopmotion` (new, public,
   not exported).
-- `MCS2Stage`: the time limit of a move stops only the channels that are still in that move. It also stopped a later move that
-  had replaced it.
-- `TCubeLaser`: `initialize` warns when `max_setcurrent` is not the controller's 220 mA. It is the scale between mA and the
-  controller's word and easily taken for a limit: at half the true value the diode runs at twice the current asked for.
+- `MCS2Stage`: the time limit of a move stops only the channels that still move in that move. It also stopped channels that had
+  arrived, and a later move that had replaced it. A move that one channel refuses now has its time limit on the channels that
+  took it. `find_travel_range!` throws when a later move takes its channel.
+- `TCubeLaser`: `initialize` warns when `max_setcurrent`, with `max_setpoint`, is not the controller's scale of 220 mA. It is the
+  scale between mA and the controller's word and easily taken for a limit: at half the true value the diode runs at twice the
+  current asked for.
 - Two NI-DAQmx tests that read source files as text failed on a Windows checkout with `core.autocrlf`: a regex
   capture ended in `"\r"`. They now normalize line endings before matching.
 - NI-DAQmx, in the layer moved in from DAQmx.jl (checked against a recording stand-in for NI's library):

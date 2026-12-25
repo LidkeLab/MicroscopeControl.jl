@@ -79,11 +79,12 @@ end
 end
 
 @testset "PI stage: after a stop sent by a program the panel steps from where the stage stands" begin
-    for stop in (stopmotion, MicroscopeControl.HardwareImplementations.PI.immediatestop)
+    for (stop, command) in ((stopmotion, "PI_HLT"), (MicroscopeControl.HardwareImplementations.PI.immediatestop, "PI_STP"))
         F.reset!()
         stage = PIStage(connectionstatus=true)
         move(stage, 20.0, 18.0)
         Base.CoreLogging.with_logger(() -> stop(stage), Base.CoreLogging.NullLogger())
+        @test last(F.calls) == command
         F.position .= [4.0, 6.0]
         fig = gui(stage)
         arrow = only(filter(x -> x isa Button && x.label[] == ">", fig.content))
