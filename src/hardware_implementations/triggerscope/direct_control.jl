@@ -101,15 +101,18 @@ line. `scope.dacranges[dacchannel]` is updated only after the write and its
 reply succeed, so a failed command leaves the stored range, and the board, as they were. Later voltage
 conversions use the new range.
 
-`[limitation]` By the source of the firmware for Micro-Manager, a range command puts this channel at 0 V and drives
-EVERY other output of the board to the bottom of its range (0 V, or -10 V on `PLUSMINUS10`), where it stays until it
-is given a voltage again; nothing in the scope records it. With `MM_PROTOCOL`, set all ranges first, with the lights
-off and the beams blocked, and the voltages after them.
+`[limitation]` By the source of the firmware for Micro-Manager, a range command drives EVERY analog output of the board
+to the bottom of its range (0 V, or -10 V on `PLUSMINUS10`). This channel goes on to 0 V at once; the others stay there
+until they are given a voltage again, and nothing in the scope records it. With `MM_PROTOCOL`, set all ranges first,
+with the lights off and the beams blocked, and the voltages after them.
 """
 function setrange(scope::Triggerscope4, dacchannel::Int, range::Range)
     # the range-cache update, the write and its reply in one transaction, so no DAC code is encoded against a
     # range the board does not have
     return lock(scope.lock) do
+        # before it is sent: the firmware for Micro-Manager reads a channel above 255 as another, valid one
+        checkbounds(scope.dacranges, dacchannel)
+
         #create the command string
         commandstring = range_command(scope, dacchannel, range) * "\n"
 
@@ -140,7 +143,9 @@ end
 
 Send `TEST?` and return the response line, unparsed. What the device does during the test is defined by
 the vendor, not by this code. By the source of the firmware for Micro-Manager, the board then waits for the next
-thing sent to it, and drives all analog outputs to +10 V, then to -10 V, and all TTL outputs high.
+thing sent to it, and drives the analog outputs to +10 V, then to -10 V, and the TTL outputs high. It leaves every analog
+output on the range of 0 to 10 V, which the scope does not know, so a voltage sent after it is wrong until
+[`setrange`](@ref) has been called for every channel in use.
 """
 function runtest(scope::Triggerscope4)
     #create the command string

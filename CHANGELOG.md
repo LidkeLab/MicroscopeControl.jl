@@ -95,12 +95,13 @@ source, not observed. The checks owed on a device are the steps of `test/hardwar
   (its version string ends in `-MM`) takes other command words than the vendor's firmware, so it refused every voltage
   and range this package sent: a `Galvo` or `EOD` on it threw at `initialize`, and `setdac` or an `LCC1620` changed
   nothing without saying so. With the keyword they send that firmware's words. The default, `GENERIC_PROTOCOL`, sends
-  what it always did. `setttl`, `focus`, `reset`, `savesettings` and the sequence functions have no counterpart in that
-  firmware and throw before anything is sent. `initialize` warns when the board's version string does not go with
-  `protocol`. By the firmware's source, each range command there drives every other output of the board to the bottom
-  of its range (-10 V on `PLUSMINUS10`), so set the ranges, and `initialize` the devices on the board, with the lights
-  off and the beams blocked. The words are from the firmware's published source; not yet run on a board through this
-  version.
+  what it always did. `setttl`, `focus`, `reset`, `savesettings` and the functions that program and arm a sequence then
+  throw before anything is sent: that firmware does not know their words, and this driver does not have its own.
+  `initialize` warns when the board's version string does not go with `protocol`. By the firmware's source, a range
+  command there drives every analog output of the board to the bottom of its range (-10 V on `PLUSMINUS10`), so set the
+  ranges, and `initialize` the devices on the board, with the lights off and the beams blocked. The words are from the
+  firmware's published source; not yet run on a board through this version. With either firmware, `setrange` for a
+  channel that does not exist now throws before it is sent; it threw after.
 
 - **Hardware checks as scripts (`test/hardware/`).** The checks that merged changes to five drivers left owed on a
   device, until now lists in pull request descriptions, are scripts that a person runs at the instrument's computer

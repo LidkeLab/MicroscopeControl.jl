@@ -194,6 +194,7 @@ after `clearall` has already been sent; the later range-selection and programmin
 variables and fields that do not exist (`dacChannelVals` outside its loop, `command.progLine`).
 """
 function progarray(scope::Triggerscope4, signalArr::SignalArray, NLoops::Int, arm::Bool)
+    check_firmware_has(scope, "PROG_DAC")   # before CLEAR_ALL, which the firmware for Micro-Manager has, erases its program
     # Basic Setting init
     clearall(scope)
     trigmode(scope, Int(signalArr.trigMode))

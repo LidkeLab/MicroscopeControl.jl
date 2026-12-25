@@ -15,6 +15,9 @@ function TrigInterface.initialize(scope::Triggerscope4)
     # Acknowledgement test to verify connection
     try
         response = acknowledgetest(scope)
+        # A board that has just been powered starts when its port is opened, and prints this line before its version.
+        # The command after `*` would be lost if it were sent before the version has come.
+        strip(response) == "done." && (response = readresponse(scope))
         @info "Triggerscope version: $response"
         # A board takes only its own firmware's words, and of the devices on it only a galvo or an EOD reads the replies.
         if occursin("-MM", response) && scope.protocol != MM_PROTOCOL
@@ -48,6 +51,7 @@ function TrigInterface.setoutputvalue(scope::Triggerscope4, output::Output, chan
             setdac(scope, channel, value)
         end
     elseif output.label == "TTL"
+        check_firmware_has(scope, "TTL$channel")   # before the record: a refused value is not on the board
         scope.ttlvalues[channel] = value
         scope.outputs[2].values[channel] = value
 

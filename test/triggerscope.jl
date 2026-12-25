@@ -23,13 +23,14 @@ mutable struct PortState
     events::Vector{Tuple{Symbol,Any}}   # (:new_port | :arm | :flush | :send | :receive | :open | :close, detail)
     fail_send::Bool          # the next `_send!` throws
     send_delay_s::Float64    # a `_send!` yields this long, so another task could interleave
-    reply::String            # what every reply read returns
+    reply::String            # what every reply read returns, once
+    first::Vector{String}    # these are used up
 end
 
-const STATE = PortState(0.0, 0.001, Tuple{Symbol,Any}[], false, 0.0, "OK")
+const STATE = PortState(0.0, 0.001, Tuple{Symbol,Any}[], false, 0.0, "OK", String[])
 const STATE_LOCK = ReentrantLock()
 
-function reset!(; cost_s = 0.001, send_delay_s = 0.0, reply = "OK")
+function reset!(; cost_s = 0.001, send_delay_s = 0.0, reply = "OK", first = String[])
     lock(STATE_LOCK) do
         STATE.budget_s = 0.0
         STATE.cost_s = cost_s
@@ -37,6 +38,7 @@ function reset!(; cost_s = 0.001, send_delay_s = 0.0, reply = "OK")
         STATE.fail_send = false
         STATE.send_delay_s = send_delay_s
         STATE.reply = reply
+        STATE.first = first
     end
     return nothing
 end
@@ -78,7 +80,7 @@ const TS_MODULE = MicroscopeControl.HardwareImplementations.Triggerscope
         end
         spent || error("fake LibSerialPort Timeout: the read budget is spent")
         Main.FakeTriggerscopePort.record!(:receive, current_task())
-        return S.reply
+        return isempty(S.first) ? S.reply : popfirst!(S.first)
     end
     openport(scope::Triggerscope4) = (Main.FakeTriggerscopePort.record!(:open, scope.portname); nothing)
     closeport(scope::Triggerscope4) = (Main.FakeTriggerscopePort.record!(:close, scope.portname); nothing)
@@ -337,10 +339,28 @@ end
         scope = newmmscope()
         Fake.reset!()
         @test_throws "COM_FAKE: $word was not sent" command(scope)
-        @test isempty(Fake.events())                         # the port was not reset either
+        @test isempty(Fake.events()) && !islocked(scope.lock)   # the port was not reset either
         @test scope.trigmode == TS.RISING && !scope.ttlvalues[3] && scope.dacvalues[2] == 0
         command(newscope())                                  # the vendor's firmware gets it
         @test Fake.sent() == [word * "\n"]
+    end
+
+    @testset "the firmware for Micro-Manager: nothing is recorded or erased for a refused command" begin
+        scope = newmmscope()
+        Fake.reset!()
+        @test_throws "TTL3 was not sent" TS.TrigInterface.setoutputvalue(scope, scope.outputs[2], 3, true)   # the panel
+        @test !scope.ttlvalues[3] && !scope.outputs[2].values[3]
+        array = TS.SignalArray(TS.CHANGE, TS.CommandSignal[])
+        @test_throws "PROG_DAC was not sent" TS.progarray(scope, array, 1, false)       # and not after CLEAR_ALL
+        @test isempty(Fake.events())
+    end
+
+    @testset "a range for a channel that does not exist is not sent" begin
+        for scope in (newscope(), newmmscope()), channel in (0, 17, 261)    # "SAR261-4" reads as channel 5, range 1
+            Fake.reset!()
+            @test_throws BoundsError TS.setrange(scope, channel, TS.PLUSMINUS10)
+            @test isempty(Fake.events())
+        end
     end
 
     @testset "initialize warns when the board's firmware is not the scope's" begin
@@ -351,6 +371,8 @@ end
             @test_logs connect connected (:info, "Triggerscope version: $reply") initialize(scope)
         end
         Fake.reset!(reply = micromanager)
+        @test_logs connect connected (:info, r"613-MM") (:warn, r"with protocol = MM_PROTOCOL") initialize(newscope())
+        Fake.reset!(reply = micromanager, first = ["done.\r"])   # a board that has just been powered
         @test_logs connect connected (:info, r"613-MM") (:warn, r"with protocol = MM_PROTOCOL") initialize(newscope())
         Fake.reset!(reply = general)
         @test_logs connect connected (:info, r"610") (:warn, r"without protocol = MM_PROTOCOL") initialize(newmmscope())

@@ -53,12 +53,14 @@ Which firmware a Triggerscope runs, and so which command words it takes: the `pr
 `MM_PROTOCOL` is the firmware for Micro-Manager (`SAO1-32767`, `SAR1-4`), whose version string ends in `-MM`;
 [`initialize`](@ref) logs that string, and warns when it does not go with `protocol`.
 
-The Micro-Manager firmware has no words for the vendor's TTL, focus, reset, settings and sequence commands. Under
-`MM_PROTOCOL` the functions that send them (`setttl`, `focus`, `reset`, `savesettings`, `arm`, `cleartable`,
-`timecycles`, `trigmode` and those that begin with `prog`) throw before anything is sent. What is left is
-[`setdac`](@ref), [`setrange`](@ref), `acknowledgetest`, `getstatus`, `runtest` and `clearall`. The firmware's own
-commands for TTL outputs and triggered sequences are not in this driver. `[limitation]` The words are from the
-firmware's published source (v.613-MM); this driver has not been run on a board with it.
+With `MM_PROTOCOL` the driver has [`setdac`](@ref), [`setrange`](@ref), `acknowledgetest`, `getstatus`, `runtest` and
+`clearall`. The others (`setttl`, `focus`, `reset`, `savesettings`, `arm`, `cleartable`, `timecycles`, `trigmode` and those
+that begin with `prog`) throw before anything is sent: the firmware does not know their words, and its own commands for TTL
+outputs and triggered sequences are not in this driver. Nor are those that stop a sequence or the blanking of an
+output that Micro-Manager left on, so power the board off and on after it was used there.
+
+`[limitation]` The words are from the firmware's published source (v.613-MM); this driver has not been run on a board
+with it. By that source a range command also moves the board's other outputs: see [`setrange`](@ref).
 """
 @enum FirmwareProtocol begin
     GENERIC_PROTOCOL = 1
@@ -211,6 +213,16 @@ mutable struct SignalArray
     trigMode::TriggerMode
     commands::Vector{CommandSignal}
 end
+
+"""
+The vendor's own firmware on a Triggerscope, the default. See [`FirmwareProtocol`](@ref).
+"""
+GENERIC_PROTOCOL
+
+"""
+The firmware for Micro-Manager on a Triggerscope. See [`FirmwareProtocol`](@ref).
+"""
+MM_PROTOCOL
 
 """
 Trigger mode "rising"; `trigmode` sends code 2. See [`TriggerMode`](@ref).

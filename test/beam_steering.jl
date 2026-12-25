@@ -690,6 +690,10 @@ end
     shutdown(g)
     @test FakeBoard.commands == ["SAO1-32768", "SAO2-32768"]
     FakeBoard.reset!()
+    FakeBoard.reply[] = "!ERROR_SAR: Format: SARn-s n=1-16 (DAC=1-16), s=1:0-5V 2:0-10V 3:-5-+5V 4:-10-+10V 5:-2-+2V"
+    @test_throws "did not accept SAR1-3" initialize(g)
+    @test !g.isopen && FakeBoard.commands == ["SAR1-3"]
+    FakeBoard.reset!()
 end
 
 @testset "Triggerscope backend: the Y axis is parked when the X park is refused" begin

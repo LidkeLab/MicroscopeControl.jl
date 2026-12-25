@@ -9,8 +9,8 @@ with a selectable voltage range, and TTL outputs (16 of each by default), set di
 programmed as a triggered sequence (the `prog*` functions, then `arm`). `[limitation]` Part of sequence
 programming does not work today: `progarray` cannot complete; its docstring says why. Its abstract type, `TRIG`, describes channel groups for
 the shared control panel and is not an `AbstractInstrument`. An `LCC1620` attenuator takes its drive voltage from
-one of its DAC channels. A board that runs the firmware for Micro-Manager takes other command words, and only for the
-DAC outputs: its scope is built with `protocol = MM_PROTOCOL` (see [`FirmwareProtocol`](@ref)).
+one of its DAC channels. A board that runs the firmware for Micro-Manager takes other command words: its scope is built
+with `protocol = MM_PROTOCOL`, and the driver then sets its DAC outputs only (see [`FirmwareProtocol`](@ref)).
 
 ## Trigger controller interface
 

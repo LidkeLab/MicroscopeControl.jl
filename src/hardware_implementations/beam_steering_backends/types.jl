@@ -9,10 +9,10 @@ range that still reaches the deflection you need and the steps get corresponding
 [`min_voltage_step`](@ref) reports what the current range gives you.
 
 A board that runs the firmware for Micro-Manager needs its scope built with `protocol = MM_PROTOCOL` (see
-[`FirmwareProtocol`](@ref)). `[limitation]` By that firmware's source, setting the Y range drives X to the bottom of
-its range (-10 V on `PLUSMINUS10`), whatever limits the device has, until `initialize` sends 0 V right after, and
-leaves every output of the board other than X and Y at the bottom of its range. Initialize with the beam blocked and
-an EOD's amplifier off, and before anything else on the board is set.
+[`FirmwareProtocol`](@ref)). `[limitation]` By that firmware's source, `initialize` drives X and Y to the bottom of
+their range (-10 V on `PLUSMINUS10`), whatever limits the device has, before it puts them at 0 V; if it throws, they can
+stay there. It leaves the board's other analog outputs at the bottom of theirs (see [`setrange`](@ref)). Initialize with
+the beam blocked and an EOD's amplifier off, and before anything else on the board is set.
 
 # Arguments
 - `scope::Triggerscope4`: The Triggerscope driving the device.

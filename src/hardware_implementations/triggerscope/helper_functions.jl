@@ -51,10 +51,16 @@ _receive!(sp) = readline(sp)
 # with ERROR_UNKNOWN_COMMAND, and the driver does not read replies, so the others are refused here, before the port.
 const MM_COMMANDS = ("*", "SAO", "SAR", "STAT?", "TEST?", "CLEAR_ALL")
 
-function writecommand(scope::Triggerscope4, commandstring::String)
+# Every command goes through here. A function that sends or records something before the command calls it first.
+function check_firmware_has(scope::Triggerscope4, commandstring::String)
     scope.protocol == MM_PROTOCOL && !any(word -> startswith(commandstring, word), MM_COMMANDS) && error(
         "Triggerscope $(scope.portname): $(strip(commandstring)) was not sent, the Triggerscope firmware for " *
         "Micro-Manager (protocol = MM_PROTOCOL) has no such command")
+    return nothing
+end
+
+function writecommand(scope::Triggerscope4, commandstring::String)
+    check_firmware_has(scope, commandstring)
     try
         _arm_timeouts!(scope.sp, scope.rwtimeout)   # the reply read that follows gets the full limit too
         _flush_port!(scope.sp)
