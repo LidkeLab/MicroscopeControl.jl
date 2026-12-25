@@ -534,16 +534,15 @@ source, not observed. The checks owed on a device are the steps of `test/hardwar
   `ThorcamDCXCamera` and `ThorCamCSCCamera` all call it. Tested on non-square images with known content, with and
   without padding, and through the DCAM4 fake SDK, replaced ThorCam DCx and CSC SDK calls, and `SimCamera`.
 
-- The camera panel tells the instrument that the camera has stopped: `gui(camera; on_stop = f)` calls `f()`, for example
-  `() -> lights_off(lights)`, after "Abort", after its live or sequence window was closed (also when the abort throws),
-  after a single frame, after a start that threw, and when a live view or a sequence ends with its window open. A button
-  that the camera refuses because it is running does not call it, nor does a start that ends one run to begin another. An
-  error in `f` is shown in the panel. The panel stopped
-  the camera and told nobody, so a light that the instrument had switched on stayed on. `start_live` and `start_sequence`
-  take `on_stop` too. The end of a sequence, and a single frame after it, are not seen on `ThorcamDCXCamera` and
-  `ThorCamCSCCamera`, whose drivers do not mark the end. Without `on_stop` nothing changes, except that an abort that throws when a window is closed is logged and no
-  longer thrown. The panel's window is wide enough for its two menus,
-  whose ends were cut off. Not run on a device.
+- The camera panel tells the instrument that a person has stopped the camera or that it failed: `gui(camera; on_stop = f)`
+  calls `f()`, for example `() -> lights_off(lights)`, after "Abort", after its live or sequence window was closed during the
+  run (also when the abort throws), after a start or a single frame that failed, and when the window's reading of frames ends
+  on an error. In ordinary use it does not call it: not after a single frame, at the end of a sequence, when other code stops
+  the camera or starts a run, or for a button that the camera refuses because it is running. An error in `f` is shown in the
+  panel. The panel stopped the camera and told nobody, so a light that the instrument had switched on stayed on. `start_live`
+  and `start_sequence` take `on_stop` too. Without `on_stop` nothing changes, except that an abort that throws when a window
+  is closed is logged and no longer thrown. The panel's window is wide
+  enough for its two menus, whose ends were cut off. Not run on a device.
 
 ### Fixed
 
@@ -562,6 +561,8 @@ source, not observed. The checks owed on a device are the steps of `test/hardwar
   position. The unexported `monitor`, which threw `UndefVarError` on axes 2 and 3, is removed.
 - Two NI-DAQmx tests that read source files as text failed on a Windows checkout with `core.autocrlf`: a regex
   capture ended in `"\r"`. They now normalize line endings before matching.
+- Closing the window of a live view or sequence that is over leaves the camera alone when it is in another run. It stopped
+  that run.
 - NI-DAQmx, in the layer moved in from DAQmx.jl (checked against a recording stand-in for NI's library):
   - No Julia memory reaches NI's library through an unrooted pointer. DAQmx.jl passed strings and buffers as
     `pointer(...)` with nothing keeping the object alive for the call; strings, buffers and out-parameters now go to
