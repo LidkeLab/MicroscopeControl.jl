@@ -86,25 +86,33 @@ modulated_request(light::TCubeLaser{ConstantPhotocurrent}) =
 """
     usb_locked(f, light::TCubeLaser)
 
-Run `f()` (one Kinesis enable or disable call) holding `light.usb_lock` when the light has a modulator; without one `f()`
-runs as it always did. Nothing else is called under it, and it is never held while `light.lock` is taken.
+Run `f()` (one Kinesis enable or disable call) holding `light.usb_lock`. Nothing else is called under it, and it is never
+held while `light.lock` is taken.
 """
-usb_locked(f, light::TCubeLaser) = light.modulator === nothing ? f() : lock(f, light.usb_lock)
+usb_locked(f, light::TCubeLaser) = lock(f, light.usb_lock)
+
+"""
+    superseded(light::TCubeLaser)
+
+Whether a `light_off`, `initialize` or `shutdown` (with a modulator also a newer `light_on`) came after the start of the
+`light_on` that is running.
+"""
+superseded(light::TCubeLaser) = light.arm_gen[] != light.generation[]
 
 """
     enable_output!(light::TCubeLaser)
 
-`LD_EnableOutput`. With a modulator it runs under `usb_lock` after checking that the activation that calls it is still
-current (`arm_gen == generation`), so no enable follows a `light_off`, `shutdown`, `initialize` or newer `light_on`.
+`LD_EnableOutput`, under `usb_lock` after checking that the `light_on` that calls it is still current ([`superseded`](@ref)),
+so no enable follows a `light_off`, `shutdown` or `initialize` that came while `light_on` was in its checks, which wait for
+fresh readings.
 """
 function enable_output!(light::TCubeLaser)
     serialNo = light.serialNo
     usb_locked(light) do
-        light.modulator === nothing || light.closing && error(
-            "TCubeLaser $serialNo: enable refused: a shutdown has begun")
-        light.modulator === nothing || light.arm_gen[] == light.generation[] || error(
+        light.closing && error("TCubeLaser $serialNo: enable refused: a shutdown has begun")
+        superseded(light) && error(
             "TCubeLaser $serialNo: enable refused: superseded by a light_off, initialize, shutdown or another light_on")
-        light.modulator === nothing || (light.properties.is_on = true)   # on (or unknown) from the moment the enable is sent, never after a supersession
+        light.properties.is_on = true   # on (or unknown) from the moment the enable is sent, never after a supersession
         check_err(LD_EnableOutput(serialNo), "LD_EnableOutput", serialNo)
     end
     return nothing

@@ -9,33 +9,37 @@ function initialize(sh::ShutterTTL)
     return nothing
 end
 
+# Both commands. One that throws may have put its level on the line (the write went through and the clearing of its task
+# failed), so what the shutter was last told is then not known.
+function _command!(sh::ShutterTTL, open::Bool)
+    lock(sh.lock) do
+        try
+            NIDAQcard.write_line(sh.daq, "DO", sh.channel, open ? 1.0 : 0.0)
+        catch
+            sh.is_open_requested = nothing
+            rethrow()
+        end
+        sh.is_open_requested = open
+    end
+    return nothing
+end
+
 """
     open_shutter(sh::ShutterTTL)
 
 Open the shutter: drive the line high. `sh.is_open_requested` becomes `true` once
-the write and the clearing of its task have both returned; if either throws, it keeps its previous value.
+the write and the clearing of its task have both returned; if either throws, it becomes `nothing`, not known: the line
+may be high.
 """
-function open_shutter(sh::ShutterTTL)
-    lock(sh.lock) do
-        NIDAQcard.write_line(sh.daq, "DO", sh.channel, 1.0)
-        sh.is_open_requested = true
-    end
-    return nothing
-end
+open_shutter(sh::ShutterTTL) = _command!(sh, true)
 
 """
     close_shutter(sh::ShutterTTL)
 
 Close the shutter: drive the line low. `sh.is_open_requested` becomes `false`
-once the write and the clearing of its task have both returned; if either throws, it keeps its previous value.
+once the write and the clearing of its task have both returned; if either throws, it becomes `nothing`, not known.
 """
-function close_shutter(sh::ShutterTTL)
-    lock(sh.lock) do
-        NIDAQcard.write_line(sh.daq, "DO", sh.channel, 0.0)
-        sh.is_open_requested = false
-    end
-    return nothing
-end
+close_shutter(sh::ShutterTTL) = _command!(sh, false)
 
 """
     shutdown(sh::ShutterTTL)
@@ -51,9 +55,10 @@ end
 """
     export_state(sh::ShutterTTL)
 
-`(attributes, nothing, children)` with `unique_id`, `channel` and, once a
-command has completed, `is_open_requested` (the state of the last completed command, its write and the clearing of
-its task both returned; the driver has no readback). Before the first there is no such attribute.
+`(attributes, nothing, children)` with `unique_id`, `channel` and, when the last
+command completed, `is_open_requested` (its write and the clearing of
+its task both returned; the driver has no readback). Before the first command, and after one that threw, there is no such
+attribute.
 """
 function export_state(sh::ShutterTTL)
     attributes = Dict{String,Any}(

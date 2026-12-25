@@ -140,7 +140,8 @@ end
 # line, and its deadline ends the wait at once, as a query's timeout does. A set's acknowledgement is not relied on:
 # it is complete at any line end, an empty line included, and past the deadline the wait goes on while bytes arrived
 # within the last `quiet` seconds, so an acknowledgement that is still coming is read whole, not left to be taken as
-# the next reply. The caller holds the lock.
+# the next reply; but for no more than a further `light.timeout`: a line that never falls silent is no acknowledgement,
+# and `lights_off` has other lights waiting. The caller holds the lock.
 function _exchange(light::CoherentSapphire, cmd::AbstractString, deadline::Real; quiet::Real = QUIET,
     hard::Bool = false)
     io = _port(light)
@@ -148,7 +149,7 @@ function _exchange(light::CoherentSapphire, cmd::AbstractString, deadline::Real;
     write(io, cmd * TERM)
     buf = UInt8[]
     t0 = tlast = time()
-    while time() - t0 < deadline || (!hard && time() - tlast <= quiet)
+    while time() - t0 < deadline || (!hard && time() - tlast <= quiet && time() - t0 < deadline + light.timeout)
         n = bytesavailable(io)
         if n > 0
             append!(buf, read(io, n))
@@ -326,11 +327,25 @@ getpower(light::CoherentSapphire) = _query_value(light, "?P", Float64)
 """
     light_on(light::CoherentSapphire)
 
-Enable emission at the current setpoint. Reads `?L` back and throws if the laser did not take the command;
-`is_on` then holds what the laser reported.
+Enable emission at the current setpoint and read `?L` back. If the laser did not take the command, or its answer cannot
+be read, switch emission off again and throw. `is_on` is then `false` only if the laser reported off; it is `true` if
+the laser may be on.
 """
 function LightSourceInterface.light_on(light::CoherentSapphire)
-    _set_emission!(light, true)
+    lock(light.lock) do
+        _port(light)                        # not open: nothing is sent and nothing changes
+        light.properties.is_on = true       # on, or not known to be off, from the moment `L=1` is sent until `?L` answers
+        try
+            _set_emission!(light, true)
+        catch
+            try
+                _set_emission!(light, false)
+            catch e
+                @error "$(light.unique_id): light_on failed, and so did switching off after it; is_on is $(light.properties.is_on)" exception = e
+            end
+            rethrow()
+        end
+    end
     return nothing
 end
 

@@ -286,14 +286,52 @@ end # module FakeSapphire
         err = try light_on(l); nothing catch e e end
         @test err isa ErrorException
         @test occursin("L=1", err.msg)
-        @test l.properties.is_on == false
+        @test l.properties.is_on == false              # `?L` read 0
         @test p.L == 0
+        @test wire(p) == ["L=1", "L=0"]
     end
 
-    @testset "a silent laser: light_on throws and is_on stays off" begin
+    @testset "a light_on whose read-back fails switches off again, and claims off only if the laser says so" begin
+        # the laser took L=1, and its answers do not end: nothing says that it is off
+        p = Port(:partial)
+        l = laser(p)
+        err = try quiet(() -> light_on(l)); nothing catch e e end
+        @test err isa ErrorException && occursin("incomplete", err.msg)
+        @test wire(p) == ["L=1", "L=0"] && p.L == 0
+        @test l.properties.is_on == true && export_state(l)[1]["is_on"] == true
+        p.mode = :ok
+        light_off(l)
+        @test l.properties.is_on == false
+        # only the first answer is lost: the switch-off after it is confirmed
+        p = Port(:ok; delay = 0.4)
+        l = laser(p)
+        t = @async (sleep(0.45); p.delay = 0.0)
+        @test_throws ErrorException light_on(l)
+        wait(t)
+        @test p.L == 0 && l.properties.is_on == false
+        # a laser that answers nothing may be on
         l = laser(Port(:silent))
+        @test_throws ErrorException quiet(() -> light_on(l))
+        @test l.properties.is_on == true
+        # nothing was sent: nothing changes
+        l = CoherentSapphire("FAKE")
         @test_throws ErrorException light_on(l)
         @test l.properties.is_on == false
+    end
+
+    @testset "a laser that never stops sending does not keep lights_off from the next light" begin
+        p = Port(:ok; L = 1)
+        l = laser(p; timeout = 0.2)
+        l.properties.is_on = true
+        lamp = SimLight()
+        light_on(lamp)
+        for k in 1:100
+            FakeSapphire.emit!(p, "x", 0.05k)          # 5 s of bytes, none of them a line end
+        end
+        t = @elapsed err = try lights_off(l, lamp); nothing catch e e end
+        @test t < 2.0
+        @test err isa MicroscopeControl.LightsOffError && length(err.failures) == 1 && !lamp.properties.is_on
+        @test p.L == 0 && l.properties.is_on == true   # it obeyed, and nothing it sent says so
     end
 
     @testset "a laser that does not switch off throws and is recorded as still on" begin

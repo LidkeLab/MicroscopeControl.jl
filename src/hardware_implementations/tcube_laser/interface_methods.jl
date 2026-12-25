@@ -703,7 +703,8 @@ with its own enable.
 Any failure inside the re-check (a `set_open_loop!` refusal, a command error, or a mismatch)
 latches the refusal until the next `initialize`: `scale_refused` is set before the check
 starts and cleared only on a pass, so every later `light_on` refuses at once, without
-lighting the diode again. A command failure is also cleaned up
+lighting the diode again. A `light_off` during the re-check ends it as a failure does: it can leave the controller in
+open loop, which `initialize` sets right. A command failure is also cleaned up
 ([`disable_after_failure`](@ref)) and rethrown; a mismatch leaves the output off and
 closed loop restored. Whatever it throws (that latched refusal, a reference above the
 ceiling, a failure or a mismatch), `light_on` first switches the output off
@@ -738,8 +739,7 @@ function check_scale!(light::TCubeLaser{ConstantPhotocurrent})
     word = try
         zero_then_disable(light)                  # the mode command is never sent while the diode is lit
         set_open_loop!(light)                     # LD_SetOpenLoopMode, output off, open loop confirmed before the enable
-        light.properties.is_on = true
-        enable_output!(light)                     # (without a modulator exactly `LD_EnableOutput`)
+        enable_output!(light)
         send_setpoint(light, setpoint_code(light, pd.ref_current_mA))   # after the enable: a setpoint sent with the output off is ignored
         sleep(REFERENCE_DWELL_S)
         w = read_photocurrent_word(light)
@@ -747,7 +747,7 @@ function check_scale!(light::TCubeLaser{ConstantPhotocurrent})
         set_closed_loop!(light)
         w
     catch
-        disable_after_failure(light, "the calibration-reference re-check")
+        superseded(light) || disable_after_failure(light, "the calibration-reference re-check")
         rethrow()
     end
     measured = photocurrent_from_raw(light, word, pd.tia_range)
@@ -844,9 +844,10 @@ It runs at the first power-mode [`light_on`](@ref) after each `initialize`.
 
 If any step after `LD_Open` fails, the handle is closed before the error
 propagates -- a half-open controller refuses the next `LD_Open` and so blocks
-the retry -- and the original error is the one raised. If the
-initial disable itself fails, `properties.is_on` is set `true`, since the diode may
-still be lit, and the same cleanup stops polling and closes. A power-mode failure
+the retry -- and the original error is the one raised. A failure before the initial
+disable (polling that does not start) disables first, so a controller found
+emitting is not left so. If the disable itself fails it is tried once more, and
+`properties.is_on` is `true` when that fails too, since the diode may still be lit. A power-mode failure
 leaves the output off. It sets `pd.max_current_clamp` to `NaN` first, so a failed
 re-initialize cannot leave a stale clamp.
 
@@ -869,7 +870,10 @@ sets status bit `0x4`; the W/A factor reads back. `[limitation]` the second flag
 of `LD_EnableMaxCurrentAdjust` (always passed `false`) is not verified.
 """
 function initialize(light::TCubeLaser)
-    light.modulator === nothing && return _initialize(light)
+    if light.modulator === nothing
+        bump_generation!(light)      # a `light_on` still in its checks enables nothing any more
+        return _initialize(light)
+    end
     # Under the light's lock, after superseding any activation in flight (which then throws and touches nothing).
     lock(light.lock) do
         light.closing = false
@@ -887,9 +891,9 @@ function _initialize(light::TCubeLaser)
 
     check_err(LD_Open(serialNo), "LD_Open", serialNo)
     light.connected = true
-    # With a modulator the output is unconfirmed-off until a disable succeeds: whatever the controller was left in, an
-    # early failure below must still disable it, and a later shutdown retry must know.
-    light.modulator === nothing || (light.disable_pending = true)
+    # The output is unconfirmed-off until a disable succeeds: whatever the controller was left in, an early failure below
+    # must still disable it, and with a modulator a later shutdown retry must know.
+    light.disable_pending = true
     try
         # A success FLAG, not a status code: `false` is the failure.
         check_flag(LD_StartPolling(serialNo, POLL_INTERVAL_MS), "LD_StartPolling", serialNo)
@@ -922,7 +926,7 @@ function _initialize(light::TCubeLaser)
         # left open refuses the next `LD_Open` and so blocks the retry. The
         # close is reported but never rethrown: the failure that stopped
         # initialization is the one the caller needs.
-        light.modulator !== nothing && light.disable_pending && disable_after_failure(light, "initialize")
+        light.disable_pending && disable_after_failure(light, "initialize")
         end_modulation!(light)   # a modulator opened by this or an earlier initialize: restore the source, release the output (once the output is off)
         try
             LD_StopPolling(serialNo)
@@ -1045,6 +1049,9 @@ once and carries on.
 
 A safety check that refuses while the output may be on zeroes and disables it first.
 
+A `light_off`, `initialize` or `shutdown` from another task while this call is in its checks, which wait for
+fresh readings, wins: nothing is enabled after it, and this call throws "superseded".
+
 `[limitation]` Between the enable and the setpoint the controller runs on its
 stored setpoint, bounded in hardware only by its current-limit potentiometer;
 see [`TCubeLaser`](@ref).
@@ -1079,31 +1086,38 @@ a second `light_on` while on reruns all of it, dark meanwhile. See [`light_on_mo
 """
 function LightSourceInterface.light_on(light::TCubeLaser)
     light.modulator === nothing || return light_on_modulated(light)
-    require_clamp(regulation_mode(light), light, "light_on")
+    serialNo = light.serialNo
+    # A light_off, initialize or shutdown from here on changes `generation`. It has switched the output off, and what the
+    # controller does afterwards is not this call's: this call then enables nothing, cleans nothing up and throws.
+    gen = light.arm_gen[] = light.generation[]
+    current() = light.generation[] == gen
+    overtaken() = error("TCubeLaser $serialNo: light_on was superseded by a light_off, initialize or shutdown")
     try
+        _require_clamp(regulation_mode(light), light, "light_on")
         check_scale!(light)
     catch
-        # require_clamp's safety catch: a refusal while the output may be on (an earlier switch-off
-        # failed, or the reference is above the clamp) zeroes and disables it first.
-        output_may_be_on(light) && disable_after_failure(light, "light_on (the calibration-reference check refused while the output may be on)")
+        current() || overtaken()
+        # A refusal while the output may be on (an earlier switch-off failed, or the reference is above the clamp)
+        # zeroes and disables it first.
+        output_may_be_on(light) && disable_after_failure(light, "light_on (a safety check refused while the output may be on)")
         rethrow()
     end
-    serialNo = light.serialNo
     light.pd isa PhotodiodeLoop && light.pd.zero_failed && @warn "TCubeLaser $serialNo: the last setpoint zero failed, so the controller's stored setpoint may be stale (after a failed re-check, the calibration-reference word read as a power target); the first moments after this enable may run toward it, bounded by the programmed clamp"
     has_request(light) || @warn "TCubeLaser $(serialNo): light_on before any setpoint was requested; sending setpoint 0, since the controller's stored setpoint cannot be trusted"
     code = intended_code(light)
-    # On (or unknown) from the moment the enable is sent (Codex C3); a failed
-    # enable is rolled back like a failed setpoint, since the SDK may report a
-    # failure for an enable that took (C2).
-    light.properties.is_on = true
+    # `enable_output!` records the light on (or unknown) from the moment the
+    # enable is sent (Codex C3); a failed enable is rolled back like a failed
+    # setpoint, since the SDK may report a failure for an enable that took (C2).
     try
-        check_err(LD_EnableOutput(serialNo), "LD_EnableOutput", serialNo)
+        enable_output!(light)
         send_setpoint_ramped(light, code, 0)   # the ramp starts from 0: every disable in this driver zeroes first
         check_lock(light, code)
     catch
+        current() || overtaken()
         disable_after_failure(light, "enable or setpoint after enable")
         rethrow()
     end
+    current() || overtaken()
     println("$(light.laser_color)" * "_laser is on")
     return nothing
 end
@@ -1392,9 +1406,8 @@ function disable_after_failure(light::TCubeLaser, what::AbstractString)
     note_zero!(light, zeroed)
     disabled, offerr = false, nothing
     try
-        status = LD_DisableOutput(serialNo)
-        disabled = status == 0
-        disabled || (offerr = "status $status")
+        disable_now!(light)
+        disabled = true
     catch err
         offerr = err
     end
@@ -1445,12 +1458,14 @@ Zero the setpoint while the output is still on, then disable the output, then
 record it ([`zero_then_disable`](@ref)). A failed zero is logged and does not
 throw, since the output is still turned off; a failed disable throws and leaves
 `properties.is_on` unchanged. The recorded request (`drive_current`, or
-`pd.output_power_requested`) is kept, so `light_on` returns to it. With a `modulator`
+`pd.output_power_requested`) is kept, so `light_on` returns to it. A `light_on` still running in
+another task enables nothing after this returns. With a `modulator`
 the output is disabled first, at once, without waiting for the light's lock or a MOD IN write, and level 0 is written
 after (a failure is logged and does not stop the switch-off); no USB zero is sent.
 """
 function LightSourceInterface.light_off(light::TCubeLaser)
     if light.modulator === nothing
+        bump_generation!(light)
         zero_then_disable(light)
     else
         light_off_modulated(light)    # disables at once, then writes level 0 (a failure is logged, never prevents the switch-off)
@@ -1474,8 +1489,9 @@ the output stays claimed until the next `shutdown` retries it. A disable that fa
 the source and the claim are kept, and the next `shutdown` reopens the handle to retry it.
 """
 function shutdown(light::TCubeLaser)
-    light.modulator === nothing && return _shutdown(light)
-    return shutdown_modulated(light)
+    light.modulator === nothing || return shutdown_modulated(light)
+    bump_generation!(light)
+    return _shutdown(light)
 end
 
 function _shutdown(light::TCubeLaser)

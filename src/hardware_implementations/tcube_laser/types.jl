@@ -67,16 +67,19 @@ so that an 80 mA call can never become an 80 mW one.
   state; a [`PhotodiodeLoop`](@ref) exactly when `M === ConstantPhotocurrent`,
   `nothing` otherwise.
 - `modulator::Union{Nothing,AbstractModulationControl}`: What puts the level on the
-  controller's rear MOD IN, or `nothing` (the default: every method then runs as it
-  always did). Fixed at construction, because its claim, its output and the control
+  controller's rear MOD IN, or `nothing` (the default: the level is the USB setpoint). Fixed at construction, because its claim, its output and the control
   source it needs belong to one modulator for life. See "With a modulator" below.
 - `source_before::Union{Nothing,Int}`: State. The control source `initialize` found,
   to restore at `shutdown`; `nothing` outside an open/close cycle of a modulator.
 - `connected::Bool`: State. Whether `initialize` has opened the Kinesis handle and `shutdown` has not closed it.
   With a modulator, a `shutdown` retried after the handle closed touches no closed-handle call.
-- `generation::Threads.Atomic{Int}`, `lock::ReentrantLock`, `arming::Bool`: State of a light with a modulator, see
+- `generation::Threads.Atomic{Int}`: State. Counts what ends a `light_on` in progress: `light_off`, `initialize`,
+  `shutdown` (with a modulator also another `light_on`); `arm_gen::Threads.Atomic{Int}`: its value when the running
+  `light_on` began; `usb_lock::ReentrantLock`: held for one enable or disable command. See "Locking" below.
+- `lock::ReentrantLock`, `arming::Bool`: State of a light with a modulator, see
   "Locking" below; `closing::Bool`: a `shutdown` has begun (no activation may arm or enable) until the next `initialize`.
-  `disable_pending::Bool`: State. A `LD_DisableOutput` failed and has not been retried; a `shutdown`
+- `disable_pending::Bool`: State. The output is not known to be off: `initialize` has begun and has not disabled it yet, or
+  a `LD_DisableOutput` failed and has not been retried. With a modulator, a `shutdown`
   retried after the handle closed reopens it to retry the disable.
 
 The first fourteen fields are in the order they have always been in, and the
@@ -84,9 +87,14 @@ two added in 0.2.5 and the two added since are at the end, so the pre-0.2.5
 positional forms still construct: they build a `TCubeLaser{ConstantCurrent}` with
 all of them defaulted.
 
-# Locking (with a modulator)
+# Locking
 
-`[guarantee]` Two locks. `lock` serializes the writes and state changes of `initialize`, a second `light_on`, the level
+`[guarantee]` Without a modulator: `light_on` checks `generation` and enables under `usb_lock`, and `light_off`,
+`initialize` and `shutdown` change `generation` and then disable under `usb_lock`. So a `light_on` that another task's
+`light_off` overtook, while it waited for fresh readings, enables nothing and throws. Nothing else is locked:
+setpoints sent from two tasks at once are not ordered.
+
+`[guarantee]` With a modulator, two locks. `lock` serializes the writes and state changes of `initialize`, a second `light_on`, the level
 setters and the MOD IN writes. `usb_lock` serializes only the Kinesis enable and disable commands, each a single call.
 `light_on` arms under `lock` (a generation bump, 0 V, the preflight, then the enable under `usb_lock` after a
 generation check, then USB 0), releases `lock` to sleep `MOD_SETTLE_S`, applies the CURRENT request under it, and polls
@@ -103,13 +111,13 @@ thread that would run `light_off` too, up to the write's timeout ([`NIDAQModulat
 `light_off` from another thread (`julia -t 2`, `Threads.@spawn`) to be independent of it. While arming, level setters record only
 (the activation applies the latest request); while on, they write MOD IN under `lock`. A USB setpoint is written only
 when the MOD IN zero succeeded in the same critical section, and never when the modulator is not open: then it is
-skipped and the output disabled. A light without a modulator takes no lock and runs as it always did.
+skipped and the output disabled.
 
 # With a modulator
 
 `TCubeLaser(serialNo; modulator = NIDAQModulator(...))` drives the setpoint through MOD IN instead of
 USB: a level change is one analogue write, not a USB setpoint and a lock check.
-`[guarantee]` With `modulator = nothing` none of this applies. With one:
+With one:
 
 - `initialize` is as always (never enables; zeroes and disables first), then, with the
   output off, opens the modulator (0 V), records the control source (once per
