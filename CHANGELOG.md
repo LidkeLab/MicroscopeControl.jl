@@ -549,6 +549,11 @@ source, not observed. The checks owed on a device are the steps of `test/hardwar
   handle, not only the one passed. `inithandle` returns `Cint` on every path.
 - `MCLStage.monitorZ` throws on a Madlib error code, as the other reads do, and no longer stores the code as a
   position. The unexported `monitor`, which threw `UndefVarError` on axes 2 and 3, is removed.
+- The stage panels: after "Stop Motion" an arrow steps from the position that the driver then reports: `getposition` writes it
+  into `real_x`, `real_y` and `real_z`, which its docstring now asks of a stage used with these panels. It stepped from the
+  target that the stop had kept the stage from reaching, on every axis, so one small step in x sent the stage on to the old
+  target, z included. Arrows pressed during a move add up as before. On the one- and three-axis panels a command that the
+  stage refuses is now logged and leaves the target as it was, as on the two-axis panel. The Home button of the one-axis panel no longer throws after homing.
 - Two NI-DAQmx tests that read source files as text failed on a Windows checkout with `core.autocrlf`: a regex
   capture ended in `"\r"`. They now normalize line endings before matching.
 - NI-DAQmx, in the layer moved in from DAQmx.jl (checked against a recording stand-in for NI's library):
@@ -797,11 +802,6 @@ Answers to the camera and laser items in 0.2.6's "Known issues" are marked "Answ
   `is_running` of the later acquisition, for calls made from one thread (`SimCamera` takes no lock). `SimCamera` has
   a new field, `capture_generation` (the name `DCAM4Camera` uses for the same count), set by the constructor; the
   12-argument positional constructor still works.
-- The stage panels: after "Stop Motion" an arrow steps from the position that the driver then reports: `getposition` writes it
-  into `real_x`, `real_y` and `real_z`, which its docstring now asks of a stage used with these panels. It stepped from the
-  target that the stop had kept the stage from reaching, on every axis, so one small step in x sent the stage on to the old
-  target, z included. Arrows pressed during a move add up as before. On the one- and three-axis panels a command that the
-  stage refuses is now logged and leaves the target as it was, as on the two-axis panel. The Home button of the one-axis panel no longer throws after homing.
 
 ### Changed
 
