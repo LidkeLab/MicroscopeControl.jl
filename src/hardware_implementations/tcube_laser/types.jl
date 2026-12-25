@@ -40,7 +40,10 @@ so that an 80 mA call can never become an 80 mW one.
   `ConstantPhotocurrent` mode it is also the clamp `initialize` programs into
   the controller's max-current potentiometer, because there the loop raises the
   current by itself.
-- `max_setcurrent::Float64`: Full-scale current of the setpoint DAC, in mA.
+- `max_setcurrent::Float64`: Full-scale current of the setpoint DAC, in mA: the current that the word `max_setpoint` stands
+  for, 220.0, the default, on a TLD001. **It is a scale, not a limit**: with half the true value the diode runs at twice the
+  current asked for, and the driver reports the current asked for. Your limit is `max_current`. `initialize` warns when it
+  is not 220.0; pass another value only if you measured it.
 - `max_setpoint::Float64`: Full-scale value of the setpoint DAC, the word that stands for `max_setcurrent`: 32767, the
   default, on a TLD001. A value outside `(0, 32767]` throws an `ArgumentError` at construction. It scales currents and the
   current limit only; the word of a photodiode current is always `32767` at `pd.tia_range`.

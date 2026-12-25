@@ -77,6 +77,23 @@ end
     @test target_label.text[] == "( 12.5, 12.5 )"
     F.reset!()
 end
+
+@testset "PI stage: after a stop sent by a program the panel steps from where the stage stands" begin
+    for stop in (stopmotion, MicroscopeControl.HardwareImplementations.PI.immediatestop)
+        F.reset!()
+        stage = PIStage(connectionstatus=true)
+        move(stage, 20.0, 18.0)
+        Base.CoreLogging.with_logger(() -> stop(stage), Base.CoreLogging.NullLogger())
+        F.position .= [4.0, 6.0]
+        fig = gui(stage)
+        arrow = only(filter(x -> x isa Button && x.label[] == ">", fig.content))
+        arrow.clicks[] += 1
+        @test last(F.moves) == ("1 2", [4.1, 6.0])
+        arrow.clicks[] += 1
+        @test last(F.moves)[2] ≈ [4.2, 6.0]
+    end
+    F.reset!()
+end
 end
 
 module LightPanelTaskTests

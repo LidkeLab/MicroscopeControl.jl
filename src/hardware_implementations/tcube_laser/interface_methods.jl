@@ -144,6 +144,9 @@ controller can be given.
 """
 const SETPOINT_PROTOCOL_MAX = 32767
 
+"The current in mA that the word 32767 stands for on a TLD001, by the Kinesis header."
+const TLD001_FULL_SCALE_mA = 220.0
+
 """
     setpoint_current(light::TCubeLaser, code)
 
@@ -955,6 +958,7 @@ function _initialize(light::TCubeLaser)
         rethrow()
     end
 
+    light.max_setcurrent == TLD001_FULL_SCALE_mA || @warn "TCubeLaser $serialNo: max_setcurrent is $(light.max_setcurrent) mA, not the controller's $TLD001_FULL_SCALE_mA. It is the scale between mA and the controller's word, not a limit (that is max_current): every current is $(round(TLD001_FULL_SCALE_mA / light.max_setcurrent; digits = 3)) times what is asked for, unless this full scale was measured."
     @info "Laser initialized" serialNo devices = numdev mode = nameof(typeof(regulation_mode(light))) controller_max_current = "$(light.controller_max_current) mA" enforced_max_current = "$(effective_max_current(light)) mA"
     return nothing
 end

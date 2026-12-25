@@ -118,6 +118,7 @@ function find_reference!(stage::MCS2Stage, ch_index::Int; timeout_s::Float64 = 6
     # Default referencing options (0 = forward, no special flags)
     _set_i32(stage, ch, SA_CTL_PKEY_REFERENCING_OPTIONS, Int32(0))
 
+    stage.move_counts[ch_index] += 1
     _check!(SA_CTL_Reference(stage.dHandle[], ch, Int32(0)),
             msg = "Failed to start referencing on channel $ch")
 
@@ -134,6 +135,19 @@ function find_reference!(stage::MCS2Stage, ch_index::Int; timeout_s::Float64 = 6
     @info "Channel $ch referenced."
 end
 
+# Command an absolute move of one channel; the only place that does. Returns the number of the move on that channel: once
+# `stage.move_counts` says another, a later move has the channel, and the time limit of this one is not to stop it.
+function _start_move!(stage::MCS2Stage, ch_index::Int, target_pm::Int64)
+    ch = stage.channel_ids[ch_index]
+    # Always set MOVE_MODE before moving. Without this the device uses whatever mode was
+    # last active, which could be relative or step mode — leading to completely wrong positions.
+    _set_i32(stage, ch, SA_CTL_PKEY_MOVE_MODE, Int32(SA_CTL_MOVE_MODE_CL_ABSOLUTE))
+    number = stage.move_counts[ch_index] += 1
+    _check!(SA_CTL_Move(stage.dHandle[], ch, target_pm, Int32(0)),
+            msg = "Move command failed on channel $ch")
+    return number
+end
+
 # Absolute move for a single channel
 
 function move_abs!(stage::MCS2Stage, ch_index::Int, target_pm::Int64;
@@ -145,13 +159,8 @@ function move_abs!(stage::MCS2Stage, ch_index::Int, target_pm::Int64;
         return
     end
 
-    # Always set MOVE_MODE before moving. Without this the device uses whatever mode was 
-    # last active, which could be relative or step mode — leading to completely wrong positions.
-    _set_i32(stage, ch, SA_CTL_PKEY_MOVE_MODE, Int32(SA_CTL_MOVE_MODE_CL_ABSOLUTE))
-
     @info "Moving channel $ch to $(target_pm / 1e6) µm ..."
-    _check!(SA_CTL_Move(stage.dHandle[], ch, target_pm, Int32(0)),
-            msg = "Move command failed on channel $ch")
+    number = _start_move!(stage, ch_index, target_pm)
 
     # Poll until not moving
     t0 = time()
@@ -160,7 +169,8 @@ function move_abs!(stage::MCS2Stage, ch_index::Int, target_pm::Int64;
         moving = (state & SA_CTL_CH_STATE_BIT_ACTIVELY_MOVING) != 0
         moving || break
         if time() - t0 > timeout_s
-            SA_CTL_Stop(stage.dHandle[], ch, Int32(0))
+            stage.move_counts[ch_index] == number || error("Move timeout on channel $ch: a later move has it")
+            stop_channel!(stage, ch_index)
             error("Move timeout on channel $ch — stop sent")
         end
         sleep(0.05)
@@ -177,8 +187,8 @@ end
 
 Send an absolute move command to each CONNECTED channel that `targets_pm` has an entry for, read
 the positions and return: the channels are still moving, and `stage.pos_pm` holds where they were
-just after the commands. A task polls them until they stand, and stops them after `timeout_s`
-seconds. `targets_pm` is a vector of Int64 positions for the first channels of `stage.channel_ids`,
+just after the commands. A task polls them until they stand, and stops those still in this move
+after `timeout_s` seconds: a channel that a later move has taken over is left to that one. `targets_pm` is a vector of Int64 positions for the first channels of `stage.channel_ids`,
 in their order: with two entries a third channel is sent nothing. Entries for disconnected channels
 (e.g. channel 2 on an XY-only stage) are ignored.
 """
@@ -186,35 +196,28 @@ function move_all!(stage::MCS2Stage, targets_pm::Vector{Int64}; timeout_s::Float
     length(targets_pm) <= stage.n_channels ||
         error("targets_pm length $(length(targets_pm)) > n_channels $(stage.n_channels)")
 
-    # Set mode and fire moves only for connected channels
-    moving_channels = Int32[]
+    # Fire moves only for connected channels: index => the number of its move
+    moving = Pair{Int,Int}[]
     for i in eachindex(targets_pm)       # a channel without a target may be on its way somewhere
-        ch = stage.channel_ids[i]
         stage.connected[i] || continue   # skip channels with no positioner
-        _set_i32(stage, ch, SA_CTL_PKEY_MOVE_MODE, Int32(SA_CTL_MOVE_MODE_CL_ABSOLUTE))
-        _check!(SA_CTL_Move(stage.dHandle[], ch, targets_pm[i], Int32(0)),
-                msg = "Move command failed on channel $ch")
-        push!(moving_channels, ch)
+        push!(moving, i => _start_move!(stage, i, targets_pm[i]))
     end
 
     # Wait for those channels to finish
     t0 = time()
     @async begin
     while true
-        all_done = true
-        for ch in moving_channels
-            state  = _get_i32(stage, ch, SA_CTL_PKEY_CHANNEL_STATE)
-            moving = (state & SA_CTL_CH_STATE_BIT_ACTIVELY_MOVING) != 0
-            moving && (all_done = false; break)
-        end
-        all_done && break
+        filter!(((i, number),) -> stage.move_counts[i] == number, moving)
+        any(moving) do (i, _)
+            _get_i32(stage, stage.channel_ids[i], SA_CTL_PKEY_CHANNEL_STATE) & SA_CTL_CH_STATE_BIT_ACTIVELY_MOVING != 0
+        end || break
         if time() - t0 > timeout_s
-            for ch in moving_channels
-                SA_CTL_Stop(stage.dHandle[], ch, Int32(0))
+            for (i, _) in moving
+                stop_channel!(stage, i)
             end
             # This runs inside the @async task: a thrown error would only
             # surface as a failed Task, so log it instead.
-            @error "Move-all timeout after $(timeout_s)s — all channels stopped"
+            @error "Move-all timeout after $(timeout_s)s — stop sent to the channels of this move"
             break
         end
         sleep(0.05)
@@ -234,6 +237,7 @@ channel has no positioner attached.
 function stop_channel!(stage::MCS2Stage, ch_index::Int)
     stage.connected[ch_index] || return
     ch = stage.channel_ids[ch_index]
+    StageInterface.note_stopped!(stage, ch_index)
     SA_CTL_Stop(stage.dHandle[], ch, Int32(0))
     @info "Stop sent to channel $ch"
 end
@@ -244,6 +248,7 @@ end
 Stops all CONNECTED channels.
 """
 function stop_all!(stage::MCS2Stage)
+    StageInterface.note_stopped!(stage)
     for (i, ch) in enumerate(stage.channel_ids)
         stage.connected[i] || continue   # skip channels with no positioner
         SA_CTL_Stop(stage.dHandle[], ch, Int32(0))
@@ -282,13 +287,13 @@ function find_travel_range!(stage::MCS2Stage, ch_index::Int;
  
     # --- Drive to negative end stop ----------------------------------------
     @info "Channel $ch: driving to negative end stop ..."
-    _drive_to_endstop!(stage, ch, -overshoot_pm, timeout_s)
+    _drive_to_endstop!(stage, ch_index, -overshoot_pm, timeout_s)
     min_pm = _get_i64(stage, ch, SA_CTL_PKEY_POSITION)
     @info "Channel $ch: negative end stop at $(min_pm / 1e6) µm"
  
     # --- Drive to positive end stop ----------------------------------------
     @info "Channel $ch: driving to positive end stop ..."
-    _drive_to_endstop!(stage, ch, overshoot_pm, timeout_s)
+    _drive_to_endstop!(stage, ch_index, overshoot_pm, timeout_s)
     max_pm = _get_i64(stage, ch, SA_CTL_PKEY_POSITION)
     @info "Channel $ch: positive end stop at $(max_pm / 1e6) µm"
  
@@ -303,7 +308,7 @@ function find_travel_range!(stage::MCS2Stage, ch_index::Int;
 end
  
 """
-    _drive_to_endstop!(stage, ch, target_pm, timeout_s)
+    _drive_to_endstop!(stage, ch_index, target_pm, timeout_s)
  
 Internal helper for `find_travel_range!`. Sends an absolute move to
 `target_pm` (deliberately beyond the real travel range) and waits until
@@ -313,10 +318,9 @@ because END_STOP_REACHED / MOVEMENT_FAILED was set.
 Unlike `move_abs!`, this does NOT treat a stopped/failed move as an error —
 hitting the end stop is the expected and desired outcome.
 """
-function _drive_to_endstop!(stage::MCS2Stage, ch::Int32, target_pm::Int64, timeout_s::Float64)
-    _set_i32(stage, ch, SA_CTL_PKEY_MOVE_MODE, Int32(SA_CTL_MOVE_MODE_CL_ABSOLUTE))
-    _check!(SA_CTL_Move(stage.dHandle[], ch, target_pm, Int32(0)),
-            msg = "Move command failed on channel $ch")
+function _drive_to_endstop!(stage::MCS2Stage, ch_index::Int, target_pm::Int64, timeout_s::Float64)
+    ch = stage.channel_ids[ch_index]
+    _start_move!(stage, ch_index, target_pm)
  
     t0 = time()
     while true

@@ -563,6 +563,14 @@ source, not observed. The checks owed on a device are the steps of `test/hardwar
   target that the stop had kept the stage from reaching, on every axis, so one small step in x sent the stage on to the old
   target, z included. Arrows pressed during a move add up as before. On the one- and three-axis panels a command that the
   stage refuses is now logged and leaves the target as it was, as on the two-axis panel. The Home button of the one-axis panel no longer throws after homing.
+- A stop sent by a program (`stopmotion`, and `stop_all!` and `stop_channel!` of an `MCS2Stage`) counts for the stage panels as
+  their Stop button does, on `PIStage`, `ProScanStage` and `MCS2Stage`: an arrow after it steps from where the stage stands.
+  A driver outside the package gets the same by calling `StageInterface.note_stopped!(stage)` in its `stopmotion` (new, public,
+  not exported).
+- `MCS2Stage`: the time limit of a move stops only the channels that are still in that move. It also stopped a later move that
+  had replaced it.
+- `TCubeLaser`: `initialize` warns when `max_setcurrent` is not the controller's 220 mA. It is the scale between mA and the
+  controller's word and easily taken for a limit: at half the true value the diode runs at twice the current asked for.
 - Two NI-DAQmx tests that read source files as text failed on a Windows checkout with `core.autocrlf`: a regex
   capture ended in `"\r"`. They now normalize line endings before matching.
 - NI-DAQmx, in the layer moved in from DAQmx.jl (checked against a recording stand-in for NI's library):

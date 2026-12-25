@@ -215,7 +215,9 @@ carry:
   `stagelabel` (the window title; a type that keeps its name in another field adds a
   `StageInterface.panel_title(stage)` method instead), `targ_*`/`real_*`/`range_*` for
   each axis it has; `servostatus`/`driftcorrectionstatus` optional (guarded by
-  `hasfield`). **[guarantee, suite: testing]** the Sim stages carry `label`, return it from
+  `hasfield`). `getposition` writes what it read into `real_*`, or throws, and `stopmotion`
+  calls `StageInterface.note_stopped!(stage)` before it commands the stop: an arrow of the panel
+  after a stop then steps from where the stage stands (since 0.3.0-DEV). **[guarantee, suite: testing]** the Sim stages carry `label`, return it from
   their `panel_title` method, and `gui(SimStage3d())` opens; `N472` lacks the position fields and
   ships its own `gui(::N472)` override, which is the alternative route (suite: testing).
 - **Camera**: `unique_id`, `exposure_time`, `roi::CameraROI`,

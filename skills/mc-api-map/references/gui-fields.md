@@ -41,8 +41,9 @@ starts at 1.0 (the step boxes show it as their placeholder). The Stop button thr
 
 **[guarantee, 0.2.7-DEV]** (since 0.2.7) Step boxes accept only finite, positive numbers. The panels
 catch and log refused moves and restore the previous target and its display (before 0.3.0-DEV only the 2D panel did).
-After "Stop Motion" an arrow steps from `real_*`, which it has `getposition` refresh, and not from the target that the stop
-kept the stage from reaching (since 0.3.0-DEV).
+After a stop an arrow steps from `real_*`, which it has `getposition` refresh, and not from the target that the stop
+kept the stage from reaching (since 0.3.0-DEV). The panel's own Stop button always counts; a stop sent by a program counts
+when the driver's `stopmotion` calls `StageInterface.note_stopped!(stage)`, as `PIStage`, `ProScanStage` and `MCS2Stage` do.
 
 | Device | Missing GUI fields | Panel opens (no hardware)? |
 |---|---|---|

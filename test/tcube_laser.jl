@@ -1561,6 +1561,15 @@
         FK.reset!()
     end
 
+    @testset "a full-scale current other than the controller's is named at every start" begin
+        FakeKinesis.reset!()
+        @test_logs min_level = Base.CoreLogging.Warn initialize(cc())
+        FakeKinesis.reset!()
+        @test_logs (:warn, r"max_setcurrent is 110.0 mA.*every current is 2.0 times what is asked for") match_mode = :any initialize(
+            cc(; max_setcurrent = 110.0))
+        FakeKinesis.reset!()
+    end
+
     @testset "tcube_refresh explains itself instead of firing" begin
         FakeKinesis.reset!()
         laser = cc()

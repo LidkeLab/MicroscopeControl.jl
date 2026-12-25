@@ -360,6 +360,15 @@ MicroscopeControl.home(s::SlowStage{N}) where {N} = (_or_fail(s, :home); move(s,
             click(right, k)
             @test stage.log[3:end] == [zeros(n), zeros(n), stepped(zeros(n), 1, 1)]
             GLMakie.closeall()
+            # a stop that a driver notes in its `stopmotion`, called by a program with no panel open, counts as the button does
+            stage = SlowStage(n)
+            quiet(() -> move(stage, goal[1:n]...))
+            MicroscopeControl.HardwareInterfaces.StageInterface.note_stopped!(stage)
+            stage.at .= here[1:n]
+            click, _ = panel(stage)
+            click(right, k)
+            @test stage.log == [goal[1:n], from_here]
+            GLMakie.closeall()
             # code that gives one axis a new target after Stop: that axis steps from it, the others from where they stand
             stage, click, _ = stopped()
             stage.targ_x = 5.0

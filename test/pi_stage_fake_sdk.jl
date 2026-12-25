@@ -112,8 +112,6 @@ function status!(op)
     return op in failing ? Cint(0) : Cint(1)
 end
 
-unmodelled(op) = error("FakePIStage: $op is not modelled")
-
 end # module FakePIStage
 
 FakePIStage.reset!()
@@ -201,6 +199,6 @@ FakePIStage.reset!()
         push!(Main.FakePIStage.moves, (String(axes), Float64.(values)))
         return st
     end
-    PI_HLT(ID, axes) = Main.FakePIStage.unmodelled("PI_HLT")
-    PI_STP(ID) = Main.FakePIStage.unmodelled("PI_STP")
+    PI_HLT(ID, axes) = Main.FakePIStage.status!("PI_HLT")
+    PI_STP(ID) = Main.FakePIStage.status!("PI_STP")
 end

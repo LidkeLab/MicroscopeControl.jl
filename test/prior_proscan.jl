@@ -312,6 +312,12 @@ const INIT_COMMANDS = ["?", "DATE", "VERSION", "?", "STAGE", "COMP", "COMP,0", "
         delete!(node.model.replies, "I")
         node.model.errors["I"] = 5
         @test caught(() -> stopmotion(stage)) isa PS.PriorError
+        # also a stop whose answer is lost is noted for the panel: an arrow steps from the counts, not from the target
+        SI = MicroscopeControl.HardwareInterfaces.StageInterface
+        stage.targ_x, stage.targ_y = 4321.0, 1234.0
+        @test SI._step_from(stage, 2) == (4321.0, 1234.0)
+        @test caught(() -> stopmotion(stage)) isa PS.PriorError
+        @test SI._step_from(stage, 2) == (stage.real_x, stage.real_y) != (4321.0, 1234.0)
         @test quiet(fake)
     end
 

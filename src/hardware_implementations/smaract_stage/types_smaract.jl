@@ -29,6 +29,8 @@ mutable struct MCS2Stage <: Stage
     range_x          :: Tuple{Float64, Float64}
     range_y          :: Tuple{Float64, Float64}
     range_z          :: Tuple{Float64, Float64}
+
+    move_counts      :: Vector{Int}    # moves commanded on each channel, so that a move knows when a later one replaced it
 end
 
 """
@@ -83,6 +85,7 @@ function MCS2Stage(;
 
     return MCS2Stage(
         stagelabel, n_channels, channel_ids, connectionstatus, dHandle, servostatus, pos_pm, min_pm, max_pm, home_pm, velocity_pm_s, accel_pm_s2,
-        is_calibrated, is_referenced, connected, dims, real_x, real_y, real_z, targ_x, targ_y, targ_z, rx, ry, rz
+        is_calibrated, is_referenced, connected, dims, real_x, real_y, real_z, targ_x, targ_y, targ_z, rx, ry, rz,
+        zeros(Int, length(channel_ids))
     )
 end

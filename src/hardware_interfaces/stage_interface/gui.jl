@@ -44,21 +44,37 @@ const _AXES = ((:real_x, :targ_x, :range_x), (:real_y, :targ_y, :range_y), (:rea
 _targets(stage, n) = ntuple(i -> getproperty(stage, _AXES[i][2]), n)
 _set_targets!(stage, targets) = foreach((axis, target) -> setproperty!(stage, axis[2], target), _AXES, targets)
 
-# The targets that a stage had when Stop was pressed on a panel: a place the person kept it from reaching, which the drivers
-# keep as the target. Held by stage, so it holds for every panel of that stage, also for one opened later.
+# The targets that a stage had when it was stopped: a place it was kept from reaching, which the drivers keep as the target
+# (NaN for an axis that was not stopped). Held by stage, so it holds for every panel of that stage, also for one opened later.
 const _STOPPED_SHORT_OF = WeakKeyDict{Any,Any}()
 
-function _stop!(stage, n)
+"""
+    note_stopped!(stage::Stage, axes = 1:stage.dimensions)
+
+Note that `stage` was stopped on `axes` (1, 2 and 3 are x, y and z), so that its targets there are places it did not reach.
+An arrow of the shared panels then steps on these axes from where the stage stands, and not from the target, until the
+stage has another target. A driver calls it in `stopmotion`, also when the stop's answer is lost, so that a stop sent by a
+program counts as one from the panel's button does. Public, not exported.
+"""
+function note_stopped!(stage::Stage, axes = 1:stage.dimensions)
+    n = stage.dimensions
+    earlier, targets = get(_STOPPED_SHORT_OF, stage, ntuple(_ -> NaN, n)), _targets(stage, n)
+    _STOPPED_SHORT_OF[stage] = ntuple(i -> i in axes ? targets[i] : earlier[i], n)
+    return nothing
+end
+
+# The Stop button. The panel notes the stop itself too, for a driver that does not.
+function _stop!(stage)
     try
         stopmotion(stage)
     finally      # also when it throws: its answer can be lost after the stage has stopped
-        _STOPPED_SHORT_OF[stage] = _targets(stage, n)
+        note_stopped!(stage)
     end
     return nothing
 end
 
 # Where an arrow steps from, on each axis: the target, so that clicks made during a move add up; but where the driver says
-# that the stage is, while the target is still the one that Stop kept it from reaching. That is read here and not at Stop,
+# that the stage is, while the target is still the one that a stop kept it from reaching. That is read here and not at the stop,
 # when the stage may still be slowing down.
 function _step_from(stage, n)
     targets, stopped = _targets(stage, n), get(_STOPPED_SHORT_OF, stage, nothing)
@@ -205,7 +221,7 @@ function gui1d(stage::Stage)
             return
         end
 
-        _stop!(stage, 1)
+        _stop!(stage)
     end
     on(control_buttons[3].clicks) do initialize_click
         MicroscopeControl.gui_initialize(stage, "stage") || return
@@ -441,7 +457,7 @@ function gui2d(stage::Stage)
             return
         end
 
-        _stop!(stage, 2)
+        _stop!(stage)
     end
     on(control_buttons[3].clicks) do initialize_click
         MicroscopeControl.gui_initialize(stage, "stage") || return
@@ -706,7 +722,7 @@ function gui3d(stage::Stage)
             return
         end
 
-        _stop!(stage, 3)
+        _stop!(stage)
     end
     on(control_buttons[3].clicks) do initialize_click
         MicroscopeControl.gui_initialize(stage, "stage") || return
