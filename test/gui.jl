@@ -263,6 +263,15 @@ end
             @test told[] >= 1 && closed[] == 1
             cam.is_running = 0
         end
+        # on_close runs before the camera is stopped, which may fail or not return, and an error in it does not keep the
+        # camera from being stopped
+        for (start, fails) in ((CI.live, false), (CI.live, true), (CI.sequence, false))
+            cam, order = FaultyCamera(), Pair{Symbol,Int}[]
+            quiet(() -> CI.create_display(cam, start; on_stop = () -> push!(order, :on_stop => cam.is_running),
+                on_close = () -> (push!(order, :on_close => cam.is_running); fails && error("a light refused"))))
+            quiet(() -> try GLMakie.closeall() catch end)
+            @test order[1:2] == [:on_close => 1, :on_stop => 0] && cam.is_running == 0
+        end
         # a button that the camera refuses because it is running leaves that run and its light alone
         for (button, refused) in (("Start Capture", :capture), ("Start Live", :live), ("Start Sequence", :sequence))
             cam, told = FaultyCamera(), Ref(0)

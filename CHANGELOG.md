@@ -542,7 +542,9 @@ source, not observed. The checks owed on a device are the steps of `test/hardwar
   the camera and told nobody, so a light that the instrument had switched on stayed on. `start_live` and `start_sequence`
   take `on_stop` too. The end of a sequence, and a single frame after it, are not seen on `ThorcamDCXCamera` and
   `ThorCamCSCCamera`, whose drivers do not mark the end. Without `on_stop` nothing changes, except that an abort that throws when a window is closed is logged and no
-  longer thrown, and that `start_live`'s `on_close` is then called too. The panel's window is wide enough for its two menus,
+  longer thrown, and that the `on_close` of `start_live` is called before the camera is asked to stop, and no longer after it:
+  a light that it switches off goes off also when the stop fails or does not return. An `on_close` that needs the camera
+  stopped belongs in `on_stop`. The panel's window is wide enough for its two menus,
   whose ends were cut off. Not run on a device.
 
 ### Fixed
