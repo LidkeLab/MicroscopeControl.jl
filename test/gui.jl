@@ -223,7 +223,7 @@ end
         @test timedwait(() -> cam.is_running == 0 && istaskdone(task), 10.0; pollint = 0.01) === :ok
     end
 
-    @testset "The camera panel tells the instrument that the camera has stopped" begin
+    @testset "The camera panel tells the instrument that a person stopped the camera or that it failed" begin
         CI = MicroscopeControl.HardwareInterfaces.CameraInterface
         SEQUENCE = MicroscopeControl.HardwareImplementations.SimulatedCamera.SEQUENCE
         quiet(f) = Base.CoreLogging.with_logger(f, Base.CoreLogging.NullLogger())
@@ -239,22 +239,64 @@ end
             warning = only(filter(b -> b isa Label && b.text[] == "", blocks))
             return click, screen, warning
         end
-        for (start, stops_alone) in (("Start Live", false), ("Start Sequence", true))
+        for start in ("Start Live", "Start Sequence")
             cam, told = FaultyCamera(), Ref(0)
-            stops_alone && (cam.capture_mode = SEQUENCE)
             click, _, warning = panel(cam; on_stop = () -> (told[] += 1))
             @test told[] == 0                             # opening the panel says nothing
             click(start)
-            if stops_alone                                # the last frame came, with the window still open
-                @test soon(() -> told[] == 1) && cam.is_running == 0
-            else
-                @test cam.is_running == 1 && told[] == 0  # not while the camera runs
-                click("Abort")
-                @test cam.is_running == 0 && told[] == 1  # at once
-            end
+            @test cam.is_running == 1 && told[] == 0      # not while the camera runs
+            click("Abort")
+            @test cam.is_running == 0 && told[] == 1      # at once
             GLMakie.closeall()
             @test warning.text[] == ""
         end
+        # ordinary use tells nothing, so no light goes off by itself: single frames, a sequence that ends, the window of a
+        # run that is over, and a run that other code stops to begin its own
+        cam, told = FaultyCamera(), Ref(0)
+        click, _, _ = panel(cam; on_stop = () -> (told[] += 1))
+        click("Start Capture"); click("Start Capture")
+        cam.capture_mode = SEQUENCE
+        click("Start Sequence")
+        @test soon(() -> cam.is_running == 0)             # the last frame came, with the window still open
+        cam.capture_mode, cam.reads = instances(typeof(SEQUENCE))[1], 0
+        sleep(0.1)
+        GLMakie.Makie.events(current_figure()).window_open[] = false
+        click("Start Live")
+        abort(cam)
+        sleep(0.2)
+        live(cam)
+        sleep(0.2)
+        @test told[] == 0 && cam.is_running == 1
+        # ... whose window is over too: closing it leaves the other run alone
+        GLMakie.Makie.events(current_figure()).window_open[] = false
+        @test told[] == 0 && cam.is_running == 1
+        quiet(GLMakie.closeall)
+        abort(cam)
+        # the window of an old run, closed while the camera is in a new one that another window shows; also when the old
+        # window's reader has not noticed, and reads on. Closing the new window stops the camera.
+        for restart in (true, false)
+            cam, told, closed = FaultyCamera(), Ref(0), Ref(0)
+            on_stop() = (told[] += 1)
+            quiet(() -> CI.start_live(cam; on_stop, on_close = () -> (closed[] += 1)))
+            old = GLMakie.Makie.events(current_figure()).window_open
+            restart || (abort(cam); sleep(0.2))
+            quiet(() -> CI.start_sequence(cam; on_stop))
+            new = GLMakie.Makie.events(current_figure()).window_open
+            old[] = false
+            sleep(0.1)
+            @test cam.is_running == 1 && told[] == closed[] == 0
+            new[] = false
+            @test cam.is_running == 0 && told[] == 1
+            quiet(GLMakie.closeall)
+        end
+        # the window of a start that the camera refused because of a run that goes on
+        cam, told = FaultyCamera(), Ref(0)
+        live(cam)
+        push!(cam.fails, :live)
+        @test_throws "live failed" quiet(() -> CI.start_live(cam; on_stop = () -> (told[] += 1)))
+        quiet(GLMakie.closeall)
+        @test cam.is_running == 1 && told[] == 0
+        abort(cam)
         # closing the live window, also when the abort throws; the camera is then still running, and the light goes off
         for fails in (Set{Symbol}(), Set([:abort]))
             cam, told, closed = FaultyCamera(; fails), Ref(0), Ref(0)
@@ -275,13 +317,13 @@ end
             click("Abort")
             quiet(GLMakie.closeall)
         end
-        # the camera stops while the window's reader still waits for a frame: the light does not wait for the reader
+        # Abort while the window's reader still waits for a frame: the light does not wait for the reader
         cam, told = FaultyCamera(; hold = Base.Event()), Ref(0)
         click, _, _ = panel(cam; on_stop = () -> (told[] += 1))
         click("Start Live")
         @test soon(() -> cam.reads == 1) && told[] == 0
-        cam.is_running = 0
-        @test soon(() -> told[] == 1) && cam.reads == 1
+        click("Abort")
+        @test told[] == 1 && cam.reads == 1
         # a new run, and then the old reader gets its frame: the light of the new run stays on
         click("Start Live")
         @test soon(() -> cam.reads == 2)
@@ -319,8 +361,13 @@ end
             @test told[] == 1
             quiet(GLMakie.closeall)
         end
-        # a camera that fails while it runs, a single frame, and commands that throw
-        for (button, fails) in (("Start Live", [:getlastframe]), ("Start Capture", Symbol[]), ("Start Capture", [:capture]),
+        # a start that fails without an error, as a driver that only logs it
+        cam, told = FaultyCamera(), Ref(0)
+        quiet(() -> CI.create_display(cam, _ -> nothing; on_stop = () -> (told[] += 1)))
+        @test told[] == 1
+        quiet(GLMakie.closeall)
+        # a camera that fails while it runs, and commands that throw
+        for (button, fails) in (("Start Live", [:getlastframe]), ("Start Capture", [:capture]),
                 ("Start Live", [:live]), ("Start Sequence", [:sequence]), ("Abort", [:abort]))
             cam, told = FaultyCamera(; fails = Set(fails)), Ref(0)
             click, _, _ = panel(cam; on_stop = () -> (told[] += 1))
