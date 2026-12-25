@@ -670,6 +670,28 @@ end
     FK.reset!()
 end
 
+@testset "Triggerscope backend on the firmware for Micro-Manager" begin
+    scope = fake_triggerscope()
+    scope.protocol = MM_PROTOCOL
+    FakeBoard.reset!()
+    g = Galvo(TriggerscopeBackend(scope; range=PLUSMINUS5, owns_device=false))
+    initialize(g)
+    @test FakeBoard.commands == ["SAR1-3", "SAR2-3", "SAO1-32768", "SAO2-32768"]
+    setvoltage(g, 1.0, -1.0)
+    @test FakeBoard.commands[end-1:end] == ["SAO1-39321", "SAO2-26214"]
+    @test getvoltage(g) == (1.0, -1.0)
+    # what the firmware answers to a command that it refuses, and to a word that it does not know
+    for reply in ("!ERROR_SAO: Format: SAOn-s n=1-16 (DAC1-16), s=value 0-65535", "ERROR_UNKNOWN_COMMAND")
+        FakeBoard.reply[] = reply
+        @test_throws "did not accept SAO1-45874" setvoltage(g, 2.0, 2.0)
+        @test all(isnan, getvoltage(g))
+    end
+    FakeBoard.reset!()
+    shutdown(g)
+    @test FakeBoard.commands == ["SAO1-32768", "SAO2-32768"]
+    FakeBoard.reset!()
+end
+
 @testset "Triggerscope backend: the Y axis is parked when the X park is refused" begin
     scope = fake_triggerscope()
     FakeBoard.reset!()

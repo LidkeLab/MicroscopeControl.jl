@@ -47,7 +47,14 @@ _flush_port!(sp) = (sp_flush(sp, SP_BUF_BOTH); nothing)
 _send!(sp, commandstring) = (write(sp, commandstring); nothing)
 _receive!(sp) = readline(sp)
 
+# The commands of this driver that the firmware for Micro-Manager has (from its source, v.613-MM). It answers any other
+# with ERROR_UNKNOWN_COMMAND, and the driver does not read replies, so the others are refused here, before the port.
+const MM_COMMANDS = ("*", "SAO", "SAR", "STAT?", "TEST?", "CLEAR_ALL")
+
 function writecommand(scope::Triggerscope4, commandstring::String)
+    scope.protocol == MM_PROTOCOL && !any(word -> startswith(commandstring, word), MM_COMMANDS) && error(
+        "Triggerscope $(scope.portname): $(strip(commandstring)) was not sent, the Triggerscope firmware for " *
+        "Micro-Manager (protocol = MM_PROTOCOL) has no such command")
     try
         _arm_timeouts!(scope.sp, scope.rwtimeout)   # the reply read that follows gets the full limit too
         _flush_port!(scope.sp)

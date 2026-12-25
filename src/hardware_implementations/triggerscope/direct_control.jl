@@ -16,10 +16,30 @@ function acknowledgetest(scope::Triggerscope4)
 end
 
 """
+    dac_command(scope::Triggerscope4, dacnum::Int, code::Int) -> String
+
+The command that puts the 16-bit `code` on DAC channel `dacnum`, in the words of the scope's firmware (see
+[`FirmwareProtocol`](@ref)) and without the newline: `DAC<n>,<code>`, or `SAO<n>-<code>` under `MM_PROTOCOL`. A board
+that takes the command answers `!` and the same words, with either firmware. Public, not exported.
+"""
+dac_command(scope::Triggerscope4, dacnum::Int, code::Int) =
+    scope.protocol == MM_PROTOCOL ? "SAO$dacnum-$code" : "DAC$dacnum,$code"
+
+"""
+    range_command(scope::Triggerscope4, dacchannel::Int, range::Range) -> String
+
+As [`dac_command`](@ref), for the command that sets the output range of `dacchannel`: `RANGE<n>,<range code>`, or
+`SAR<n>-<range code>` under `MM_PROTOCOL`. Public, not exported.
+"""
+range_command(scope::Triggerscope4, dacchannel::Int, range::Range) =
+    scope.protocol == MM_PROTOCOL ? "SAR$dacchannel-$(Int(range))" : "RANGE$dacchannel,$(Int(range))"
+
+"""
     setdac(scope::Triggerscope4, dacnum::Int, voltvalue::Float64) -> String
 
 Set DAC channel `dacnum` to `voltvalue` volts and return the response line. The voltage is converted to a
-16-bit code (0 to 65535) with the range held in `scope.dacranges[dacnum]` and sent as `DAC<n>,<code>`.
+16-bit code (0 to 65535) with the range held in `scope.dacranges[dacnum]` and sent as `DAC<n>,<code>`, or in the
+words of the firmware for Micro-Manager (see [`FirmwareProtocol`](@ref)).
 The conversion uses the range stored in the object, not one read from the device. A voltage that is not finite,
 or whose code falls outside 0 to 65535 on that range, throws an `ArgumentError` before anything is sent (see
 [`volttooutput`](@ref)); it is not clamped.
@@ -31,10 +51,8 @@ function setdac(scope::Triggerscope4, dacnum::Int, voltvalue::Float64)
         #convert the voltage value to a 16 bit integer value depending on range
         dacoutput = volttooutput(scope, dacnum, voltvalue)
 
-        # command format depends on which firmware this unit runs (see FirmwareProtocol in types.jl)
-        commandstring = scope.protocol == MM_PROTOCOL ?
-            "SAO" * string(dacnum) * "-" * string(dacoutput) * "\n" :
-            "DAC" * string(dacnum) * "," * string(dacoutput) * "\n"
+        #create the command string
+        commandstring = dac_command(scope, dacnum, dacoutput) * "\n"
 
         #write the command to the serial port
         writecommand(scope, commandstring)
@@ -78,18 +96,22 @@ end
     setrange(scope::Triggerscope4, dacchannel::Int, range::Range) -> String
 
 Set the output range of DAC channel `dacchannel` by sending `RANGE<channel>,<code>` (the integer value of
-`range`) and return the response line. `scope.dacranges[dacchannel]` is updated only after the write and its
+`range`), or the words of the firmware for Micro-Manager (see [`FirmwareProtocol`](@ref)), and return the response
+line. `scope.dacranges[dacchannel]` is updated only after the write and its
 reply succeed, so a failed command leaves the stored range, and the board, as they were. Later voltage
 conversions use the new range.
+
+`[limitation]` By the source of the firmware for Micro-Manager, a range command puts this channel at 0 V and drives
+EVERY other output of the board to the bottom of its range (0 V, or -10 V on `PLUSMINUS10`), where it stays until it
+is given a voltage again; nothing in the scope records it. With `MM_PROTOCOL`, set all ranges first, with the lights
+off and the beams blocked, and the voltages after them.
 """
 function setrange(scope::Triggerscope4, dacchannel::Int, range::Range)
     # the range-cache update, the write and its reply in one transaction, so no DAC code is encoded against a
     # range the board does not have
     return lock(scope.lock) do
-        # command format depends on which firmware this unit runs (see FirmwareProtocol in types.jl)
-        commandstring = scope.protocol == MM_PROTOCOL ?
-            "SAR" * string(dacchannel) * "-" * string(Int(range)) * "\n" :
-            "RANGE" * string(dacchannel) * "," * string(Int(range)) * "\n"
+        #create the command string
+        commandstring = range_command(scope, dacchannel, range) * "\n"
 
         #write the command to the serial port
         writecommand(scope, commandstring)
@@ -117,7 +139,8 @@ end
     runtest(scope::Triggerscope4) -> String
 
 Send `TEST?` and return the response line, unparsed. What the device does during the test is defined by
-the vendor, not by this code.
+the vendor, not by this code. By the source of the firmware for Micro-Manager, the board then waits for the next
+thing sent to it, and drives all analog outputs to +10 V, then to -10 V, and all TTL outputs high.
 """
 function runtest(scope::Triggerscope4)
     #create the command string

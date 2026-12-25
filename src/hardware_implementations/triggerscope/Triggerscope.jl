@@ -45,9 +45,9 @@ module Triggerscope
     export dac_range_volts
     export SignalArray, CommandType
     export gui
-    # The DAC code for a voltage in the range last set on a channel, which a beam-steering backend calls. Public, not
-    # exported.
-    public volttooutput
+    # The DAC code for a voltage in the range last set on a channel, and the words of the two commands a beam-steering
+    # backend looks for in the board's reply. Public, not exported.
+    public volttooutput, dac_command, range_command
 
     include("types.jl")
     include("interface_methods.jl")

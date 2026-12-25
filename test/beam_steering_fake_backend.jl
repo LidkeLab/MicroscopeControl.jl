@@ -108,11 +108,11 @@ end
 
 function BeamSteeringBackends.triggerscope_setrange(scope::Triggerscope4, channel::Int, range::Range)
     scope.dacranges[channel] = range
-    return FakeBoard.answer("RANGE$channel,$(Int(range))")
+    return FakeBoard.answer(TriggerscopeDriver.range_command(scope, channel, range))
 end
 BeamSteeringBackends.triggerscope_open(::Triggerscope4) = (push!(FakeBoard.port, :open); nothing)
 BeamSteeringBackends.triggerscope_close(::Triggerscope4) = (push!(FakeBoard.port, :close); nothing)
 function BeamSteeringBackends.triggerscope_setdac(scope::Triggerscope4, channel::Int, volts::Float64)
     code = TriggerscopeDriver.volttooutput(scope, channel, volts)
-    return FakeBoard.answer("DAC$channel,$code")
+    return FakeBoard.answer(TriggerscopeDriver.dac_command(scope, channel, code))
 end

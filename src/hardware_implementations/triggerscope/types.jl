@@ -45,10 +45,21 @@ Kind of one entry in a [`SignalArray`](@ref): `DAC` (value is a voltage, `Float6
     TTL = 2
 end
 
-# Different Triggerscope units run different firmware command sets over the same serial
-# framing. GENERIC_PROTOCOL is the original ARC scripting protocol (e.g. "DAC1,32767",
-# "RANGE1,4"). MM_PROTOCOL is the Micro-Manager/MetaMorph-specific firmware build (e.g.
-# "SAO1-32767", "SAR1-4"), identified by a "-MM" suffix in the device's version string.
+"""
+    FirmwareProtocol
+
+Which firmware a Triggerscope runs, and so which command words it takes: the `protocol` keyword and field of
+[`Triggerscope4`](@ref). `GENERIC_PROTOCOL`, the default, is the vendor's own firmware (`DAC1,32767`, `RANGE1,4`).
+`MM_PROTOCOL` is the firmware for Micro-Manager (`SAO1-32767`, `SAR1-4`), whose version string ends in `-MM`;
+[`initialize`](@ref) logs that string, and warns when it does not go with `protocol`.
+
+The Micro-Manager firmware has no words for the vendor's TTL, focus, reset, settings and sequence commands. Under
+`MM_PROTOCOL` the functions that send them (`setttl`, `focus`, `reset`, `savesettings`, `arm`, `cleartable`,
+`timecycles`, `trigmode` and those that begin with `prog`) throw before anything is sent. What is left is
+[`setdac`](@ref), [`setrange`](@ref), `acknowledgetest`, `getstatus`, `runtest` and `clearall`. The firmware's own
+commands for TTL outputs and triggered sequences are not in this driver. `[limitation]` The words are from the
+firmware's published source (v.613-MM); this driver has not been run on a board with it.
+"""
 @enum FirmwareProtocol begin
     GENERIC_PROTOCOL = 1
     MM_PROTOCOL = 2
@@ -67,7 +78,9 @@ sends the acknowledgement test, `shutdown` closes it.
 Every command function (`setdac`, `setttl`, `arm`, ...) writes one ASCII command line to the port, sleeps
 `compause`, reads one response line, and returns that line as a `String`. If the write or the read throws, the port is closed and reopened and an error is raised that
 names the port and the cause. Each command runs under `scope.lock`, with the serial timeouts re-armed first,
-so `rwtimeout` limits one command. The response text is never parsed or checked.
+so `rwtimeout` limits one command. The response text is never parsed or checked. A board that runs the firmware
+for Micro-Manager takes other command words: build its scope with `protocol = MM_PROTOCOL`
+(see [`FirmwareProtocol`](@ref)).
 
 Fields a caller reads or sets: `portname`, `baudrate`, `rwtimeout` (s, read and write timeout),
 `compause` (s, pause after each write and each read), `dacranges` (the range assumed per DAC channel
@@ -130,7 +143,7 @@ Triggerscope4(devicename, portname, baudrate, rwtimeout, compause, sp, dacresolu
 """
     Triggerscope4(; devicename="Triggerscope4", portname="COM3", baudrate=115200, rwtimeout=10.0,
                   compause=0.1, dacoutputs=16, ttloutputs=16, ttlinputs=4, dacranges=fill(PLUSMINUS10, 16),
-                  trigmode=RISING, ...) -> Triggerscope4
+                  trigmode=RISING, protocol=GENERIC_PROTOCOL, ...) -> Triggerscope4
 
 Keyword constructor of [`Triggerscope4`](@ref); every argument has a default, so `Triggerscope4(portname="COM5")`
 is a complete call. The remaining keywords (`dacresolution=16`, `dacvalues`, `ttlvalues`, `ttloutputranges`,

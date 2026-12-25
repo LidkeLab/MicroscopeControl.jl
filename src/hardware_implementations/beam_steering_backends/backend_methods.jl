@@ -15,7 +15,8 @@ triggerscope_open(scope::Triggerscope4) = initialize(scope)
 triggerscope_close(scope::Triggerscope4) = shutdown(scope)
 
 # A command the board accepted is answered with `!` and the command as it was received (Triggerscope interface
-# specification, "Direct Control Commands"). Anything else, an empty line included, means the board did not take it.
+# specification, "Direct Control Commands"; the source of the firmware for Micro-Manager does the same). Anything else,
+# an empty line included, means the board did not take it.
 function check_reply(reply, command::AbstractString)
     expected = "!" * command
     reply isa AbstractString && filter(!isspace, reply) == expected || throw(ErrorException(
@@ -26,7 +27,7 @@ end
 
 function set_range!(backend::TriggerscopeBackend, channel::Int)
     reply = triggerscope_setrange(backend.scope, channel, backend.range)
-    check_reply(reply, "RANGE$channel,$(Int(backend.range))")
+    check_reply(reply, Triggerscope.range_command(backend.scope, channel, backend.range))
     return nothing
 end
 
@@ -34,7 +35,7 @@ function set_dac!(backend::TriggerscopeBackend, channel::Int, volts::Float64)
     # The code the driver is about to send; the board echoes it back.
     code = Triggerscope.volttooutput(backend.scope, channel, volts)
     reply = triggerscope_setdac(backend.scope, channel, volts)
-    check_reply(reply, "DAC$channel,$code")
+    check_reply(reply, Triggerscope.dac_command(backend.scope, channel, code))
     return nothing
 end
 

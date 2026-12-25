@@ -16,6 +16,14 @@ function TrigInterface.initialize(scope::Triggerscope4)
     try
         response = acknowledgetest(scope)
         @info "Triggerscope version: $response"
+        # A board takes only its own firmware's words, and of the devices on it only a galvo or an EOD reads the replies.
+        if occursin("-MM", response) && scope.protocol != MM_PROTOCOL
+            @warn "This Triggerscope runs the firmware for Micro-Manager and will not take the voltages and ranges " *
+                "sent to it. Build its scope with protocol = MM_PROTOCOL."
+        elseif occursin("TRIGGERSCOPE", response) && !occursin("-MM", response) && scope.protocol == MM_PROTOCOL
+            @warn "This Triggerscope does not run the firmware for Micro-Manager and will not take the voltages and " *
+                "ranges sent to it. Build its scope without protocol = MM_PROTOCOL."
+        end
     catch e
         @warn "Could not get version information: $e"
     end

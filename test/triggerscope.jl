@@ -23,18 +23,20 @@ mutable struct PortState
     events::Vector{Tuple{Symbol,Any}}   # (:new_port | :arm | :flush | :send | :receive | :open | :close, detail)
     fail_send::Bool          # the next `_send!` throws
     send_delay_s::Float64    # a `_send!` yields this long, so another task could interleave
+    reply::String            # what every reply read returns
 end
 
-const STATE = PortState(0.0, 0.001, Tuple{Symbol,Any}[], false, 0.0)
+const STATE = PortState(0.0, 0.001, Tuple{Symbol,Any}[], false, 0.0, "OK")
 const STATE_LOCK = ReentrantLock()
 
-function reset!(; cost_s = 0.001, send_delay_s = 0.0)
+function reset!(; cost_s = 0.001, send_delay_s = 0.0, reply = "OK")
     lock(STATE_LOCK) do
         STATE.budget_s = 0.0
         STATE.cost_s = cost_s
         empty!(STATE.events)
         STATE.fail_send = false
         STATE.send_delay_s = send_delay_s
+        STATE.reply = reply
     end
     return nothing
 end
@@ -42,6 +44,7 @@ end
 record!(kind, detail = nothing) = lock(() -> push!(STATE.events, (kind, detail)), STATE_LOCK)
 events() = lock(() -> copy(STATE.events), STATE_LOCK)
 count_events(kind) = count(e -> e[1] === kind, events())
+sent() = [e[2][2] for e in events() if e[1] === :send]
 
 end # module
 
@@ -75,7 +78,7 @@ const TS_MODULE = MicroscopeControl.HardwareImplementations.Triggerscope
         end
         spent || error("fake LibSerialPort Timeout: the read budget is spent")
         Main.FakeTriggerscopePort.record!(:receive, current_task())
-        return "OK"
+        return S.reply
     end
     openport(scope::Triggerscope4) = (Main.FakeTriggerscopePort.record!(:open, scope.portname); nothing)
     closeport(scope::Triggerscope4) = (Main.FakeTriggerscopePort.record!(:close, scope.portname); nothing)
@@ -285,11 +288,72 @@ end
         @test scope.ttlvalues[4] == false
     end
 
-    @testset "positional construction without the lock still works" begin
+    @testset "positional construction without the last fields still works" begin
         s = newscope()
-        fields = [getfield(s, f) for f in fieldnames(TS.Triggerscope4)[1:end-1]]
-        s2 = TS.Triggerscope4(fields...)
+        fields = [getfield(s, f) for f in fieldnames(TS.Triggerscope4)]
+        @test fields[end-1:end] == [s.lock, TS.GENERIC_PROTOCOL]
+        s2 = TS.Triggerscope4(fields[1:end-2]...)           # before the lock was added
         @test s2.lock isa ReentrantLock && s2.lock !== s.lock
-        @test s2.portname == "COM_FAKE"
+        @test s2.portname == "COM_FAKE" && s2.protocol == TS.GENERIC_PROTOCOL
+        s3 = TS.Triggerscope4(fields[1:end-1]...)           # before the protocol was added
+        @test s3.lock === s.lock && s3.protocol == TS.GENERIC_PROTOCOL
+    end
+
+    # The words below are the ones that the source of the board's firmware for Micro-Manager (v.613-MM) looks for.
+    newmmscope() = TS.Triggerscope4(portname = "COM_FAKE", compause = 0.0, protocol = TS.MM_PROTOCOL)
+
+    @testset "the firmware for Micro-Manager gets its own words for a voltage and a range" begin
+        scope = newmmscope()
+        Fake.reset!()
+        TS.setrange(scope, 1, TS.PLUSMINUS10)
+        TS.setrange(scope, 16, TS.ZEROTOFIVE)
+        TS.setdac(scope, 1, -10.0)
+        TS.setdac(scope, 16, 5.0)
+        @test Fake.sent() == ["SAR1-4\n", "SAR16-1\n", "SAO1-0\n", "SAO16-65535\n"]
+        @test scope.dacranges[16] == TS.ZEROTOFIVE
+        Fake.reset!()                                        # and from the panel
+        TS.TrigInterface.setoutputrange(scope, scope.outputs[1], 2, Int(TS.ZEROTOTEN))
+        TS.TrigInterface.setoutputvalue(scope, scope.outputs[1], 2, 10.0)
+        @test Fake.sent() == ["SAR2-2\n", "SAO2-65535\n"]
+        Fake.reset!()                                        # these are the same with both firmwares
+        foreach(f -> f(scope), (TS.acknowledgetest, TS.getstatus, TS.runtest, TS.clearall))
+        @test Fake.sent() == ["*\n", "STAT?\n", "TEST?\n", "CLEAR_ALL\n"]
+    end
+
+    @testset "a command the firmware for Micro-Manager does not have throws and is not sent: $word" for (word, command) in (
+            "TTL3,1" => (s -> TS.setttl(s, 3, true)),
+            "FOCUS,5" => (s -> TS.focus(s, 5)),
+            "RESET" => TS.reset,
+            "SAVESETTINGS" => TS.savesettings,
+            "ARM" => TS.arm,
+            "CLEARTABLE" => TS.cleartable,
+            "TIMECYCLES,2" => (s -> TS.timecycles(s, 2)),
+            "TRIGMODE,4" => (s -> TS.trigmode(s, TS.CHANGE)),
+            "PROG_FOCUS,1,2,3,1,0" => (s -> TS.progfocus(s, 1, 2, 3, true, false)),
+            "PROG_TTL,1,3,1" => (s -> TS.progttl(s, 1, 3, true)),
+            "PROG_DAC,1,2,65535" => (s -> TS.progdac(s, 1, 2, 10.0)),
+            "PROG_DEL,1,20" => (s -> TS.progdelay(s, 1, 20)),
+            "PROG_WAVE,0,2,1,65535,50,0,1,0" => (s -> TS.progwave(s, false, 2, 1, 10.0, 50, 0, 1)))
+        scope = newmmscope()
+        Fake.reset!()
+        @test_throws "COM_FAKE: $word was not sent" command(scope)
+        @test isempty(Fake.events())                         # the port was not reset either
+        @test scope.trigmode == TS.RISING && !scope.ttlvalues[3] && scope.dacvalues[2] == 0
+        command(newscope())                                  # the vendor's firmware gets it
+        @test Fake.sent() == [word * "\n"]
+    end
+
+    @testset "initialize warns when the board's firmware is not the scope's" begin
+        general, micromanager = "ARC TRIGGERSCOPE 16 R3C BOARD 4v.610", "ARC TRIGGERSCOPE 16 R3C Board 4 v.613-MM"
+        connect, connected = (:info, r"Connecting"), (:info, r"connected")
+        for (scope, reply) in ((newscope(), general), (newmmscope(), micromanager), (newmmscope(), ""), (newscope(), ""))
+            Fake.reset!(; reply)
+            @test_logs connect connected (:info, "Triggerscope version: $reply") initialize(scope)
+        end
+        Fake.reset!(reply = micromanager)
+        @test_logs connect connected (:info, r"613-MM") (:warn, r"with protocol = MM_PROTOCOL") initialize(newscope())
+        Fake.reset!(reply = general)
+        @test_logs connect connected (:info, r"610") (:warn, r"without protocol = MM_PROTOCOL") initialize(newmmscope())
+        Fake.reset!()
     end
 end

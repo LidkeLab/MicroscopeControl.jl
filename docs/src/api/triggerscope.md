@@ -9,7 +9,8 @@ with a selectable voltage range, and TTL outputs (16 of each by default), set di
 programmed as a triggered sequence (the `prog*` functions, then `arm`). `[limitation]` Part of sequence
 programming does not work today: `progarray` cannot complete; its docstring says why. Its abstract type, `TRIG`, describes channel groups for
 the shared control panel and is not an `AbstractInstrument`. An `LCC1620` attenuator takes its drive voltage from
-one of its DAC channels.
+one of its DAC channels. A board that runs the firmware for Micro-Manager takes other command words, and only for the
+DAC outputs: its scope is built with `protocol = MM_PROTOCOL` (see [`FirmwareProtocol`](@ref)).
 
 ## Trigger controller interface
 
@@ -30,8 +31,8 @@ Filter = t -> Main.mc_public(t)
 ## Triggerscope internals
 
 The channel functions the control panel calls (public in `TrigInterface`, not exported: `setoutputvalue`,
-`setoutputrange`, `getoutputvalue`, `getinputvalue`), the serial helpers of the driver, `volttooutput` (public in
-`Triggerscope`, not exported), and `reset`, a user command that
+`setoutputrange`, `getoutputvalue`, `getinputvalue`), the serial helpers of the driver, `volttooutput`,
+`dac_command` and `range_command` (public in `Triggerscope`, not exported), and `reset`, a user command that
 lands here because it extends `Base.reset` rather than a MicroscopeControl name.
 
 ```@autodocs

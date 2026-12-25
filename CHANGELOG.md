@@ -91,6 +91,17 @@ source, not observed. The checks owed on a device are the steps of `test/hardwar
   recording fake of the library (`test/ids_peak_fake.jl`), which nothing replaces globally: the camera holds it as a
   value. Hardware verification is recorded by the downstream repo that pins the tag.
 
+- **`Triggerscope4(; protocol = MM_PROTOCOL)`: a Triggerscope that runs the firmware for Micro-Manager.** Such a board
+  (its version string ends in `-MM`) takes other command words than the vendor's firmware, so it refused every voltage
+  and range this package sent: a `Galvo` or `EOD` on it threw at `initialize`, and `setdac` or an `LCC1620` changed
+  nothing without saying so. With the keyword they send that firmware's words. The default, `GENERIC_PROTOCOL`, sends
+  what it always did. `setttl`, `focus`, `reset`, `savesettings` and the sequence functions have no counterpart in that
+  firmware and throw before anything is sent. `initialize` warns when the board's version string does not go with
+  `protocol`. By the firmware's source, each range command there drives every other output of the board to the bottom
+  of its range (-10 V on `PLUSMINUS10`), so set the ranges, and `initialize` the devices on the board, with the lights
+  off and the beams blocked. The words are from the firmware's published source; not yet run on a board through this
+  version.
+
 - **Hardware checks as scripts (`test/hardware/`).** The checks that merged changes to five drivers left owed on a
   device, until now lists in pull request descriptions, are scripts that a person runs at the instrument's computer
   from a checkout of `main`, one per driver: `dcam4.jl` (Hamamatsu cameras), `pi_stage.jl` (PI C-867), `mcl_stage.jl` (Mad
