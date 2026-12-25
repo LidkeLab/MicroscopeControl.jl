@@ -29,9 +29,8 @@ function LCC1620(;
     min_voltage::Float64=0.0,
     max_voltage::Float64=5.0
     )
-    if !(1 <= dac_channel <= scope.dacoutputs)
-        @error "dac_channel must be between 1 and $(scope.dacoutputs)"
-    end
+    1 <= dac_channel <= scope.dacoutputs ||
+        throw(ArgumentError("dac_channel must be between 1 and $(scope.dacoutputs), got $dac_channel"))
     properties = AttenuatorProperties(0.0, NaN, min_voltage, max_voltage, Float64[], Float64[])
     LCC1620(unique_id, properties, scope, dac_channel)
 end
