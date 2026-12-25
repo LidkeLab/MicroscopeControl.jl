@@ -78,9 +78,14 @@ only works for cameras whose `capture` returns the frame.
 **[guarantee, 0.3.0-DEV]** (suite: testing) `gui(cam; on_stop = f)` calls `f()` when the camera has stopped, so that an
 instrument can switch its lights off: after "Abort" and after a window the panel opened was closed (also when the abort
 throws), after a single frame, after a start that threw, and when a live view or a sequence ends with its window open.
+A button that the camera refuses because it is running does not call it.
 `f` must be quick and safe to call twice, for example `() -> lights_off(lights)`. An error in it is logged and shown in the
-panel. **[limitation]** Without `on_stop` the panel stops the camera and tells nobody, so a light the instrument switched
-on stays on; a stop made by code while no panel window is open is not reported either.
+panel. **[limitation, 0.3.0-DEV]** The panel reads the end of a run from `camera.is_running`, so it does not see the end of
+a sequence on `ThorcamDCXCamera` and `ThorCamCSCCamera`, nor a live view that stops delivering frames without an error on
+these two and `DCAM4Camera`: the light stays on until "Abort" or until the window is closed. Without `on_stop` the panel
+stops the camera and tells nobody; a stop made by code while no panel window is open is not reported either. Code that
+stops the panel's live view and then switches a light on for its own run closes the window first, since the call for the
+stopped view can come a moment later.
 
 ## `gui(::LightSource)` and `gui(::Attenuator)`
 

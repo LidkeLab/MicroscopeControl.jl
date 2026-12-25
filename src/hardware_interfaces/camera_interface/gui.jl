@@ -55,10 +55,8 @@ function run_live_loop(show_frame, camera; fps = 60, stop = Threads.Atomic{Bool}
                 sleep(1 / fps)
             end
         catch e
-            if !(e isa InvalidStateException)
-                failed = true
-                @error "Camera display: the frame reader stopped on an error" exception = (e, catch_backtrace())
-            end
+            failed = true
+            @error "Camera display: the frame reader stopped on an error" exception = (e, catch_backtrace())
         finally
             close(frames)
         end
@@ -74,8 +72,7 @@ function run_live_loop(show_frame, camera; fps = 60, stop = Threads.Atomic{Bool}
     return reader, display_task, stop
 end
 
-# Tell the instrument that the camera has stopped. The panel's own `on_stop` shows an error in its window and does not
-# throw; one given to `start_live` or `start_sequence` directly is logged, not thrown into the window's event loop.
+# Tell the instrument that the camera has stopped. An error is logged, not thrown into the window's event loop.
 function _tell_stopped(on_stop)
     on_stop === nothing && return nothing
     try
@@ -85,6 +82,10 @@ function _tell_stopped(on_stop)
     end
     return nothing
 end
+
+# After a single frame, or a start that threw. A camera that still runs has refused it because of a run that goes on,
+# whose light is not to go off.
+_tell_unless_running(camera, on_stop) = camera.is_running == 1 ? nothing : _tell_stopped(on_stop)
 
 function create_display(camera, display_function; on_close=nothing, on_stop=nothing)
     # Setup display
@@ -114,23 +115,30 @@ function create_display(camera, display_function; on_close=nothing, on_stop=noth
     scene = display(GLMakie.Screen(), imgplot)
 
     # Stop the frame reader, abort the camera when the display window is closed, and call on_stop and on_close, also
-    # when the abort throws: the light on the sample is not to stay on because the camera did not answer
+    # when the abort throws: the light on the sample is not to stay on because the camera did not answer. The error is
+    # logged, as the panel does with its buttons, and not thrown into the window's event loop.
     stop = Threads.Atomic{Bool}(false)
     on(events(imgplot).window_open) do open
         if !open
             stop[] = true  # the reader ends at its next frame; abort does not wait for it, and is safe during its wait
             try
                 abort(camera)
-            finally
-                _tell_stopped(on_stop)
-                on_close === nothing || on_close()
+            catch e
+                @error "Camera display: the abort failed when the window was closed; the camera may still be running" exception = (e, catch_backtrace())
             end
+            _tell_stopped(on_stop)
+            on_close === nothing || on_close()
         end
     end
 
     # Start live imaging or sequence based on display_function
     fps = 60
-    display_function(camera)
+    try
+        display_function(camera)
+    catch
+        _tell_unless_running(camera, on_stop)
+        rethrow()
+    end
 
     reader, display_task, _ = run_live_loop(camera, fps = fps, stop = stop) do framedata
         max_val = maximum(framedata)
@@ -139,11 +147,14 @@ function create_display(camera, display_function; on_close=nothing, on_stop=noth
         img[] = Gray{N0f8}.(permutedims(framedata) .* (1 / max(max_val, one(max_val))))
         text_data[] = "[$min_val $max_val]"
     end
-    # The reader ended with the window open: the sequence is over, the camera failed, or something else stopped it. A
-    # camera that runs again by then (a new start after an abort) is another run, whose light is not to go off.
+    # The camera stopped with the window open: the sequence is over, the camera failed, or something else stopped it. It
+    # looks at the camera and not only for the reader's end, since a reader can wait seconds for a frame that will not
+    # come. A camera that runs again when the reader has ended without an error is in another run, whose light is not to go off.
     on_stop === nothing || @async begin
-        wait(display_task)
-        stop[] || !(fetch(reader) || camera.is_running != 1) || _tell_stopped(on_stop)
+        while camera.is_running == 1 && !stop[] && !istaskdone(reader)
+            sleep(0.05)
+        end
+        stop[] || !(camera.is_running != 1 || fetch(reader)) || _tell_stopped(on_stop)
     end
     return display_task
 end
@@ -160,12 +171,21 @@ Open the camera's control panel and return its `GLMakie.Screen`. The window titl
 
 `on_stop` is a function without arguments that the instrument gives to be told that the camera has stopped, for example
 `() -> lights_off(my_lights)`: the panel knows no light. It is called right after "Abort", after a window that the panel
-opened was closed, after a single frame, after a start that failed, and when a live view or a sequence ends with its
-window open (at its last frame, on an error, or stopped by other code; the panel sees that at the reader's next frame or
-timeout). It is called also when the abort itself throws. It can be called twice for one stop, so it must be safe to
-repeat, and it runs in the window's event loop, so it must be quick. An error in it is logged and shown in the panel, in
-red, until a later call succeeds: what it switches off may still be on. Closing the control panel itself does not stop the
-camera and does not call it.
+opened was closed, after a single frame, after a start or a single frame that threw, and when a live view or a sequence
+ends with its window open: at its last frame, on an error, or stopped by other code. It is called also when the abort
+itself throws, so a call does not say that the camera has stopped. A button that the camera refuses because it is running
+does not call it. It can be called twice for one stop, so it must be safe to repeat, and it runs in the window's event
+loop, so it must be quick. An error in it is logged and shown in the panel, in red, until a later call succeeds: what it
+switches off may still be on. Closing the control panel itself does not stop the camera and does not call it; an error in
+a call after that is only logged.
+
+A call can come a moment after other code stopped the camera. Code that stops the panel's live view and then switches a
+light on for a run of its own closes the window first, or makes `on_stop` do nothing until its run has started.
+
+`[limitation]` The end of a run is read from `camera.is_running`, so it is not seen where the driver leaves that set:
+at the end of a sequence on `ThorcamDCXCamera` and `ThorCamCSCCamera`, after a start that failed with only a logged error
+on `ThorCamCSCCamera`, and on these two and `DCAM4Camera` when a live view stops delivering frames without an error. The
+light then stays on until "Abort" or until the window is closed.
 """
 function gui(camera::Camera; on_stop=nothing)
     println(typeof(camera))
@@ -196,32 +216,26 @@ function gui(camera::Camera; on_stop=nothing)
 
     # beside the buttons, where the panel is empty, so that its layout does not change
     warning = Label(control_fig[6:9, 2], "", color = :firebrick, tellwidth = false, tellheight = false, word_wrap = true)
-    function stopped()
-        on_stop === nothing && return nothing
+    function told()   # on_stop, with its error shown here; `_tell_stopped` logs it
         try
             on_stop()
             warning.text[] = ""
         catch e
-            @error "Camera panel: on_stop failed; what it switches off may still be on" exception = (e, catch_backtrace())
-            warning.text[] = "The camera has stopped, but the instrument's on_stop failed. A light may still be on: " * sprint(showerror, e)
+            warning.text[] = "The instrument's on_stop failed. A light may still be on: " * first(sprint(showerror, e), 300)
+            rethrow()
         end
-        return nothing
     end
 
-    # Buttons and actions. A start that throws has left no camera running, so it tells the instrument too.
-    start(f) = cam -> try
-        f(cam; on_stop = on_stop === nothing ? nothing : stopped)
-    catch
-        stopped()
-        rethrow()
-    end
-    then_stopped(f) = cam -> try
-        f(cam)
+    # Buttons and actions. Without on_stop they are called as they always were, which a camera's own method may rely on.
+    keyword = on_stop === nothing ? (;) : (; on_stop = told)
+    start(f) = cam -> f(cam; keyword...)
+    abort_and_tell(cam) = try
+        abort(cam)
     finally
-        stopped()
+        on_stop === nothing || _tell_stopped(told)
     end
     labels = ["Start Live", "Start Capture", "Start Sequence", "Abort"]
-    actions = [start(start_live), then_stopped(start_capture), start(start_sequence), then_stopped(abort)]
+    actions = [start(start_live), start(start_capture), start(start_sequence), abort_and_tell]
     for (index, (label, action)) in enumerate(zip(labels, actions))
         create_button(control_fig, index + 5, 1, label, action, camera)
     end
@@ -242,18 +256,22 @@ end
 Open a GLMakie window that shows the camera's live view. Calls `live(camera)`, then reads frames with
 `getlastframe` while `camera.is_running == 1` and shows each one scaled to its maximum, with `[min max]` in the
 corner (a `nothing` frame is skipped). Closing the window stops the reader, calls `abort(camera)` and then, also when
-the abort throws, `on_stop()` and `on_close()` if they are given. `on_stop()` is also called when the live view ends with
-the window open; its rules are in [`gui`](@ref gui(::Camera)). Returns the task that updates the display. Needs a display
-(under `xvfb-run` on a headless machine).
+the abort throws (which is logged), `on_stop()` and `on_close()` if they are given. `on_stop()` is also called when
+`live` throws and when the live view ends with the window open; its rules are in [`gui`](@ref gui(::Camera)), and an error
+in it is logged. Returns the task that updates the display. Needs a display (under `xvfb-run` on a headless machine).
 """
 function start_live(camera::Camera; on_close=nothing, on_stop=nothing)
     create_display(camera, live; on_close=on_close, on_stop=on_stop)
 end
 
-function start_capture(camera::Camera)
+function start_capture(camera::Camera; on_stop=nothing)
     # Start a capture
     println(typeof(camera))
-    framedata = capture(camera)  # Returns (H, W)
+    framedata = try
+        capture(camera)  # Returns (H, W)
+    finally   # before the image is drawn, so the light does not wait for the window
+        _tell_unless_running(camera, on_stop)
+    end
 
     max_val = maximum(framedata)
     min_val = minimum(framedata)
@@ -293,8 +311,8 @@ nothing from `getdata`, so the stack may be read while the window is open; the r
 frame, where the driver stops the acquisition, unless another acquisition starts on the camera while the reader waits
 between frames, which it then reads. The cost: the frames the reader reads and `getdata` has not delivered
 are kept until the window closes (its `abort` drops them), the same memory as the stack `getdata` returns.
-`on_stop()`, if given, is called when the sequence has ended or its window was closed; its rules are in
-[`gui`](@ref gui(::Camera)).
+`on_stop()`, if given, is called when the sequence has ended, when `sequence` throws and when the window was closed; its
+rules, and the cameras whose sequence end is not seen, are in [`gui`](@ref gui(::Camera)).
 """
 function start_sequence(camera::Camera; on_stop=nothing)
     create_display(camera, sequence; on_stop=on_stop)
