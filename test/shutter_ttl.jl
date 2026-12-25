@@ -65,6 +65,10 @@ written_words() = [c.args[4] for c in FK.calls_to(:DAQmxWriteDigitalScalarU32)]
         @test sh.is_open_requested === nothing && !haskey(export_state(sh)[1], "is_open_requested")
         close_shutter(sh)
         @test sh.is_open_requested === false                # known again after the next command
+        during = Any[]                                      # a command that has not returned: the line may be high already
+        FK.before[:DAQmxClearTask] = () -> push!(during, sh.is_open_requested, haskey(export_state(sh)[1], "is_open_requested"))
+        open_shutter(sh)
+        @test during == [nothing, false] && sh.is_open_requested === true
     end
 
     @testset "a failed write clears the task, is the error thrown, and leaves the state not known" begin
@@ -112,10 +116,10 @@ written_words() = [c.args[4] for c in FK.calls_to(:DAQmxWriteDigitalScalarU32)]
         @test written_words() == [UInt32(0x08)] && status() == "requested: open"
         buttons["Close"].clicks[] += 1
         @test written_words() == [UInt32(0x08), UInt32(0)] && status() == "requested: closed"
-        # a refused command is shown, not thrown into the event loop, and the state text follows the driver
+        # a command that fails is shown, not thrown into the event loop, and the state text follows the driver
         FK.fail_once[:DAQmxWriteDigitalScalarU32] = Int32(-200077)
         buttons["Open"].clicks[] += 1
-        @test startswith(message(), "refused: ") && status() == "requested: not known" && sh.is_open_requested === nothing
+        @test startswith(message(), "failed: ") && status() == "requested: not known" && sh.is_open_requested === nothing
         # a command from a program shows within the panel's 0.5 s
         open_shutter(sh)
         @test timedwait(() -> status() == "requested: open", 10.0; pollint = 0.05) === :ok

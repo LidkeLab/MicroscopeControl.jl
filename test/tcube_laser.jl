@@ -1226,6 +1226,83 @@
         wait(off[])
         @test !FK.enabled() && !l.properties.is_on
         FK.reset!()
+
+        # an enable that does not return: light_off waits a limited time, sends its disable and says that the light may be on, so
+        # `lights_off` reaches the next light. The enable that goes through after all does not leave the laser on.
+        limit = TCube.ENABLE_WAIT_S[]
+        TCube.ENABLE_WAIT_S[] = 0.05
+        try
+            for make in (cc, cp), how in (:lights_off, :shutdown)
+                l = ready(make)
+                lamp = SimLight()
+                light_on(lamp)
+                go = Base.Event()
+                during(() -> wait(go), "LD_EnableOutput")
+                on = @async try light_on(l) catch e; e end
+                @test timedwait(() -> l.properties.is_on, 5.0; pollint = 0.001) === :ok      # the enable is sent
+                n = count(==("LD_DisableOutput"), FK.calls)
+                off = @async try how === :shutdown ? shutdown(l) : lights_off(l, lamp) catch e; e end
+                in_time = timedwait(() -> istaskdone(off), 5.0; pollint = 0.001)
+                @test in_time === :ok
+                in_time === :ok || notify(go)
+                @test occursin("has not returned", sprint(showerror, fetch(off)))
+                @test count(==("LD_DisableOutput"), FK.calls) == n + 1 && l.properties.is_on   # sent; possibly on
+                how === :lights_off && @test !lamp.properties.is_on
+                notify(go)
+                @test occursin("superseded", sprint(showerror, fetch(on)))
+                how === :shutdown && continue          # the connection is closed: no command reaches the controller any more
+                @test !FK.enabled() && !l.properties.is_on && !l.disable_pending
+                light_on(l)                            # and the next light_on works
+                @test FK.enabled() && l.properties.is_on
+            end
+        finally
+            TCube.ENABLE_WAIT_S[] = limit
+        end
+
+        # a light_off whose first command is still on its way when the re-check notices it: the controller is left in open loop,
+        # and the next light_on, or power setting, puts closed loop back
+        for op in ("LD_SetOpenLoopMode", "LD_GetLaserSetPoint", "LD_RequestReadings"), next in (light_on, l -> setoutputpower!(l, 20.0))
+            l = ready(cpr)
+            go = Base.Event()
+            off = Ref{Task}()
+            during(op) do
+                FK.hook!("LD_SetLaserSetPoint", get(FK.op_counts, "LD_SetLaserSetPoint", 0) + 1, () -> wait(go))
+                off[] = @async light_off(l)
+                yield()                                # it is in its setpoint 0
+            end
+            @test_throws r"superseded" light_on(l)
+            notify(go)
+            wait(off[])
+            @test !FK.enabled() && !l.properties.is_on && !l.pd.scale_refused
+            next(l)
+            @test FK.bits[] & FK.CLOSED != 0 && !l.pd.left_in_open_loop
+            light_on(l)
+            @test FK.enabled() && l.properties.is_on && l.pd.scale_checked
+        end
+        # open loop that this driver did not leave is refused, as before
+        l = ready(cp)
+        FK.setbits!(FK.CLOSED; on = false)
+        @test_throws r"not in closed loop" light_on(l)
+
+        # shutdown is final: a light_on that comes while it closes the connection is refused, until the next initialize
+        for make in (cc, cp), op in ("LD_StopPolling", "LD_Close")
+            l = ready(make)
+            seen = Ref{Any}(nothing)
+            during(() -> (seen[] = try light_on(l) catch e; e end), op)
+            shutdown(l)
+            @test occursin("a shutdown has begun", sprint(showerror, seen[]))
+            @test !FK.enabled() && !l.properties.is_on
+            initialize(l)
+            light_on(l)
+            @test FK.enabled() && l.properties.is_on
+        end
+        # a shutdown that comes before an initialize has opened the controller does not hold back what that initialize opens
+        l = ready(cc)
+        during(() -> shutdown(l), "TLI_BuildDeviceList")
+        initialize(l)
+        light_on(l)
+        @test FK.enabled() && l.properties.is_on
+        FK.reset!()
     end
 
     @testset "open loop never newly fails and never raises the pot (fake SDK)" begin

@@ -93,8 +93,13 @@ all of them defaulted.
 
 `[guarantee]` Without a modulator: `light_on` checks `generation` and enables under `usb_lock`, and `light_off`,
 `initialize` and `shutdown` change `generation` and then disable under `usb_lock`. So a `light_on` that another task's
-`light_off` overtook, while it waited for fresh readings, enables nothing, sends no further setpoint and throws. Nothing
+`light_off` overtook, while it waited for fresh readings, enables nothing, sends no further setpoint and throws.
+`shutdown` also sets `closing`: a `light_on` called after it throws until the next `initialize`. Nothing
 else is locked: setpoints sent from two tasks at once are not ordered.
+
+A disable waits for an enable under way, at most `ENABLE_WAIT_S` (0.5 s): an enable that takes longer has hung. The
+disable is then sent all the same and `light_off` throws, with `is_on` still `true`; `lights_off` goes on to the next
+light. If the enable returns after all, the output is disabled again and recorded off.
 
 `[guarantee]` With a modulator, two locks. `lock` serializes the writes and state changes of `initialize`, a second `light_on`, the level
 setters and the MOD IN writes. `usb_lock` serializes only the Kinesis enable and disable commands, each a single call.

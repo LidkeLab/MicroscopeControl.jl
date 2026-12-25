@@ -193,8 +193,10 @@ delivered power drifts while photocurrent is held steady. That is why
 - `zero_failed::Bool`: state, `true` once a setpoint zero failed, until a zero lands (one that
   succeeds while the output is recorded on; the controller ignores a zero sent with the output off)
   or `initialize`. The next power-mode `light_on` warns that the controller's stored setpoint may be stale.
+- `left_in_open_loop::Bool`: state, `true` once a `light_off` ended the reference re-check, perhaps in open loop. The next
+  `light_on` or `setoutputpower!` puts closed loop back if the controller is not in it.
 
-Construct it with the keyword form, which fills the last thirteen fields.
+Construct it with the keyword form, which fills the last fourteen fields.
 """
 mutable struct PhotodiodeLoop
     wa_calibration::Float64
@@ -213,6 +215,7 @@ mutable struct PhotodiodeLoop
     scale_checked::Bool
     scale_refused::Bool
     zero_failed::Bool
+    left_in_open_loop::Bool
 end
 
 """
@@ -251,6 +254,6 @@ function PhotodiodeLoop(; wa_calibration::Real, tia_range::Real, tec_stabilised:
                           Float64(ramp_step_mW), Float64(ramp_step_s), Float64(lock_check_s), Float64(lock_ratio),
                           ref_current_mA === nothing ? NaN : Float64(ref_current_mA),
                           ref_photocurrent_A === nothing ? NaN : Float64(ref_photocurrent_A),
-                          Float64(ref_ratio), false, false, false)
+                          Float64(ref_ratio), false, false, false, false)
 end
 

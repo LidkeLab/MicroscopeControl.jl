@@ -1,8 +1,8 @@
-# The panel's text for a requested state; `nothing` is before the first command and after one that threw.
+# The panel's text for a requested state; `nothing` is before the first command, during one and after one that threw.
 _requested_text(sh::ShutterTTL) = (requested = sh.is_open_requested; requested === nothing ? "requested: not known" :
                                   requested ? "requested: open" : "requested: closed")
 
-# Build without displaying so a test can reach the figure and its controls. A refused command is shown in the
+# Build without displaying so a test can reach the figure and its controls. A command that fails is shown in the
 # panel, not thrown into the event loop; the state text always follows the driver's field, not the click, and is read
 # again every 0.5 s until the window closes, since a program can command the same shutter.
 function _shutter_panel(sh::ShutterTTL)
@@ -19,7 +19,7 @@ function _shutter_panel(sh::ShutterTTL)
                 command(sh)
                 message.text = ""
             catch e
-                message.text = "refused: " * sprint(showerror, e)
+                message.text = "failed: " * sprint(showerror, e)
             end
             status[] = _requested_text(sh)
         end
@@ -42,7 +42,7 @@ Open a panel with an Open and a Close button and the requested state, and
 return its `GLMakie.Screen`. Opening the panel issues no command. The state it
 shows is what the last command asked for, from the panel or from a program (read every 0.5 s), or "not known" after one
 that failed. It is not the shutter's position, which the driver
-cannot read. A refused command is shown in the panel. Needs a display (GLMakie).
+cannot read. A command that fails is shown in the panel. Needs a display (GLMakie).
 """
 function gui(sh::ShutterTTL)
     fig = _shutter_panel(sh)

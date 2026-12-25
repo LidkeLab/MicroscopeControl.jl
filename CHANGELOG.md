@@ -156,8 +156,8 @@ source, not observed. The checks owed on a device are the steps of `test/hardwar
   or a list is an `ArgumentError`) and writes nothing; `initialize` closes it, and `open_shutter`, `close_shutter` and
   `shutdown` command the line. The shutter has no readback: `is_open_requested` is what the last command asked for, set
   once the write returned and its task cleared, under a lock so two tasks cannot record out of order. It is `nothing`, not
-  known, before the first command and after one that threw, since the line may have taken its level. `unique_id` defaults to a name that includes the
-  channel. `gui(shutter)` opens a panel with Open and Close buttons and the requested state, whether the panel or a
+  known, before the first command, during one and after one that threw, since the line may have taken its level.
+  `unique_id` defaults to a name that includes the channel. `gui(shutter)` opens a panel with Open and Close buttons and the requested state, whether the panel or a
   program made the request. It belongs to no
   interface yet, so `test/contract.jl` checks it from a short explicit list of such devices.
 - **`ProScanStage` and `NanoScanZStage`**: two `Stage` drivers on the `PriorScientific` link, for Prior Scientific's
@@ -545,6 +545,15 @@ source, not observed. The checks owed on a device are the steps of `test/hardwar
 - `TCubeLaser`: an `initialize` that fails before it has switched the output off (polling that does not start) switches it
   off before it closes the connection, so a controller that another program left on does not stay on with `is_on` false.
   `is_on` is `true` if that fails too.
+- `TCubeLaser`: when the enable command of a `light_on` does not return, `light_off` and `shutdown` from another thread
+  send their disable after 0.5 s (`ENABLE_WAIT_S`) and throw, with `is_on` still `true`, and `lights_off` goes on to the
+  next light. An enable that returns later is followed by another disable. (With a modulator they waited for it without
+  a limit.)
+- `TCubeLaser`: `shutdown` is final without a modulator too. A `light_on` that came while it closed the connection could
+  turn the laser on; it now throws until the next `initialize`.
+- `TCubeLaser` power mode: a `light_off` during the calibration-reference re-check of the first `light_on` does not leave
+  the controller in open loop, where every later `light_on` was refused until `initialize`. The next `light_on` or
+  `setoutputpower!` puts closed loop back.
 - `TrigInterface.setoutputrange` on a `Triggerscope4` accepts a `Range` (`ZEROTOFIVE`, say); it threw a `MethodError`.
   The integer code the shared panel passes still works.
 - `MCLStage` keeps one table of the stages that hold a Madlib handle, because the library's handles belong to the

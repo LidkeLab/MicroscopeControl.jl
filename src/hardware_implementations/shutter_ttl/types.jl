@@ -17,15 +17,15 @@ already in use does not move that shutter. [`initialize`](@ref) closes the
 shutter.
 
 A TTL shutter has no readback. `is_open_requested` is what the last command asked for, once it completed (its write and
-the clearing of its task both returned). It is `nothing`, not known, before the first command and after one that threw, whose
-level may be on the line. It is not evidence of the shutter's position.
+the clearing of its task both returned). It is `nothing`, not known, before the first command, during one and after one that
+threw, whose level may be on the line. It is not evidence of the shutter's position.
 A lock serializes the write and the record, so two tasks cannot record out of order.
 
 # Fields
 - `unique_id`: identifier for state export.
 - `daq`: the DAQ card that owns the line.
 - `channel`: the digital output line, e.g. "Dev1/port0/line3".
-- `is_open_requested`: what the last command asked for; `nothing` before the first and after one that threw.
+- `is_open_requested`: what the last command asked for; `nothing` before the first, during one and after one that threw.
 - `lock`: held around each command's write and record.
 """
 mutable struct ShutterTTL <: AbstractInstrument

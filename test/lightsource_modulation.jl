@@ -980,10 +980,12 @@ end
         @testset "light_off and shutdown disable promptly, whatever the activation is waiting on" begin
             LAT = 0.1   # seconds from the call to the output being disabled
             function latency(trigger)    # `trigger()` starts the off call in a task; returns seconds until the output is off
+                GC.enable(false)             # one full collection takes longer than LAT
                 t0 = time()
                 task = trigger()
                 ok = timedwait(() -> !FK.enabled(), 5.0; pollint=0.001)
                 lat = time() - t0
+                GC.enable(true)
                 @test ok === :ok
                 push!(LATENCIES, lat)
                 return lat, task
@@ -1106,6 +1108,33 @@ end
             @test FK.source[] == 5 && l.source_before === nothing && !FK.opened[]
             @test FK.calls[1] == "LD_Open" && FK.calls[end] == "LD_Close" && "LD_SetControlSource" in FK.calls
             @test isempty(LSI.MODULATOR_OUTPUTS)
+        end
+
+        @testset "an enable that does not return holds up neither light_off nor shutdown" begin
+            limit = TCmod.ENABLE_WAIT_S[]
+            TCmod.ENABLE_WAIT_S[] = 0.05
+            try
+                for off in (light_off, shutdown)
+                    l = ready(kind)
+                    quiet(() -> setlvl!(l, kind, lv))
+                    go = Base.Event()
+                    FK.hook!("LD_EnableOutput", get(FK.op_counts, "LD_EnableOutput", 0) + 1, () -> wait(go))
+                    act = @async try quiet(() -> light_on(l)) catch e; e end
+                    @test timedwait(() -> l.properties.is_on, 5.0; pollint=0.001) === :ok
+                    sw = @async try quiet(() -> off(l)) catch e; e end
+                    @test timedwait(() -> istaskdone(sw), 5.0; pollint=0.001) === :ok
+                    notify(go)
+                    @test timedwait(() -> istaskdone(sw) && istaskdone(act), 20.0) === :ok
+                    @test occursin("has not returned", sprint(showerror, fetch(sw)))
+                    @test occursin("superseded", sprint(showerror, fetch(act)))
+                    @test !FK.enabled() && !l.properties.is_on && !l.disable_pending     # disabled again when it returned
+                    @test FK.ext_words[] == 0 && isempty(FK.violations)
+                    quiet(() -> shutdown(l))                                             # and a shutdown closes everything
+                    @test !FK.opened[] && isempty(LSI.MODULATOR_OUTPUTS)
+                end
+            finally
+                TCmod.ENABLE_WAIT_S[] = limit
+            end
         end
 
         @testset "a light_off called after a light_on that still waits for the lock wins" begin

@@ -107,35 +107,60 @@ superseded_error(light::TCubeLaser) = ErrorException("TCubeLaser $(light.serialN
 
 `LD_EnableOutput`, under `usb_lock` after checking that the `light_on` that calls it, begun at `gen`, is still current
 ([`superseded`](@ref)), so no enable follows a `light_off`, `shutdown` or `initialize` that came while that `light_on` was in
-its checks, which wait for fresh readings.
+its checks, which wait for fresh readings. When one of them came during the enable and did not wait for its end
+([`ENABLE_WAIT_S`](@ref)), the output is disabled again here, since the enable may have taken after their disable.
 """
 function enable_output!(light::TCubeLaser, gen::Int)
     serialNo = light.serialNo
     usb_locked(light) do
         superseded(light, gen) && throw(superseded_error(light))
         light.properties.is_on = true   # on (or unknown) from the moment the enable is sent, never after a supersession
-        check_err(LD_EnableOutput(serialNo), "LD_EnableOutput", serialNo)
+        status = LD_EnableOutput(serialNo)
+        superseded(light, gen) && light.disable_pending && disable_now!(light)
+        check_err(status, "LD_EnableOutput", serialNo)
     end
     return nothing
 end
 
 """
+    ENABLE_WAIT_S
+
+Seconds that a disable waits for an enable under way in another task before it is sent all the same
+([`disable_now!`](@ref)). An enable is one call that takes milliseconds; one that takes longer than this has hung. A `Ref`,
+so tests can shorten it.
+"""
+const ENABLE_WAIT_S = Ref(0.5)
+
+"""
     disable_now!(light::TCubeLaser)
 
 `LD_DisableOutput` under `usb_lock`, at once: it needs neither `lock` nor a MOD IN write. The output is recorded off
-only after it succeeds; a failure leaves `disable_pending` set and throws.
+only after it succeeds; a failure leaves `disable_pending` set and throws. When `usb_lock` is still held after
+[`ENABLE_WAIT_S`](@ref), by an enable that has not returned, the disable is sent without it and this throws: the output may
+come on when that enable goes through, and `is_on` stays `true` until [`enable_output!`](@ref) has disabled it again.
 """
 function disable_now!(light::TCubeLaser)
     serialNo = light.serialNo
-    usb_locked(light) do
+    t0 = time()
+    held = trylock(light.usb_lock)
+    while !held && time() - t0 < ENABLE_WAIT_S[]
+        sleep(0.001)
+        held = trylock(light.usb_lock)
+    end
+    try
+        held || (light.disable_pending = true)     # before the disable: an enable that returns from here on disables again
         try
             check_err(LD_DisableOutput(serialNo), "LD_DisableOutput", serialNo)
         catch
             light.disable_pending = true
             rethrow()
         end
+        held || error("TCubeLaser $serialNo: the output was disabled, but an enable sent before it has not returned after " *
+                      "$(ENABLE_WAIT_S[]) s: the output may still be on, or come on")
         light.disable_pending = false
         light.properties.is_on = false
+    finally
+        held && unlock(light.usb_lock)
     end
     return nothing
 end
@@ -478,7 +503,8 @@ end
 can follow), disable at once under `usb_lock` ([`disable_now!`](@ref)) without waiting for `light.lock` or a MOD IN write,
 then take `lock` to clear `arming` and write level 0. No USB zero is sent: the controller ignores one with the output off,
 and the next `light_on` writes USB 0 at 0 V after its enable. A failed disable throws after the level-0 write, and stays
-pending; an interrupted 0 V write passes on after the disable.
+pending; an interrupted 0 V write passes on after the disable. While an enable hangs, the `light_on` that sent it holds `lock`:
+this then throws after the disable, without the level-0 write (`light_on` wrote level 0 before its enable).
 """
 function light_off_modulated(light::TCubeLaser)
     bump_generation!(light)
@@ -486,6 +512,7 @@ function light_off_modulated(light::TCubeLaser)
         disable_now!(light)
         nothing
     catch e
+        islocked(light.usb_lock) && islocked(light.lock) && rethrow()   # a hung enable: its `light_on` holds `lock`
         e
     end
     zerr = lock(light.lock) do
@@ -504,6 +531,7 @@ end
 the disable succeeded, restore the control source and release the modulator; stop polling and close the handle either way.
 A disable that failed stays pending with the claim and the source kept, and the next `shutdown` reopens the handle to
 retry it. With the handle already closed it retries only what is pending ([`shutdown_disconnected`](@ref)).
+While an enable hangs this throws after the disable, as `light_off` does, with the connection open: call it again.
 """
 function shutdown_modulated(light::TCubeLaser)
     serialNo = light.serialNo
@@ -519,6 +547,7 @@ function shutdown_modulated(light::TCubeLaser)
         disable_now!(light)
         nothing
     catch e
+        islocked(light.usb_lock) && islocked(light.lock) && rethrow()   # as in `light_off_modulated`
         e
     end
     zerr = nothing
