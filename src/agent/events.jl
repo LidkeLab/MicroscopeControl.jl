@@ -9,6 +9,10 @@ const Event = NamedTuple{(:timestamp, :kind, :message),Tuple{DateTime,Symbol,Str
 An instrument's event log: `events`, a vector of `(timestamp, kind, message)` named tuples appended by
 [`log_event!`](@ref), and `tee`, a `Ref` to an open `IOStream` (or `nothing`) that receives each event as one
 [`write_event_line`](@ref) line, flushed at once. The log is not thread-safe: only the body thread appends to it.
+
+`[limitation]` The body thread waits for that write. A write that fails is reported and stops nothing, but one that does not
+return (a file on a network folder that has stopped answering) holds up everything on that thread, an abort included:
+`:abort` logs its arrival before it calls `on_abort`. Give the tee a file on a local disk, and copy it from there.
 """
 struct EventLog
     events::Vector{Event}

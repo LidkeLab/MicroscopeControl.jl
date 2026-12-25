@@ -963,7 +963,7 @@ end
             kind === :cp && (FK.limit_follows_pot[] = true)
             l = tcube(kind; modulator=modin(kind))
             @test_throws ErrorException quiet(() -> initialize(l))
-            @test FK.enabled() && l.disable_pending && !FK.opened[]
+            @test FK.enabled() && l.disable_pending && !FK.opened[] && l.properties.is_on   # it may be on, and says so
             delete!(FK.status, "LD_DisableOutput")
             quiet(() -> shutdown(l))
             @test !FK.enabled() && !l.disable_pending && !FK.opened[]
@@ -1106,6 +1106,23 @@ end
             @test FK.source[] == 5 && l.source_before === nothing && !FK.opened[]
             @test FK.calls[1] == "LD_Open" && FK.calls[end] == "LD_Close" && "LD_SetControlSource" in FK.calls
             @test isempty(LSI.MODULATOR_OUTPUTS)
+        end
+
+        @testset "a light_off called after a light_on that still waits for the lock wins" begin
+            l = ready(kind)
+            quiet(() -> setlvl!(l, kind, lv))
+            lock(l.lock)                                   # a level write holds it, say
+            act = @async try quiet(() -> light_on(l)) catch e; e end
+            sleep(0.05)                                    # the activation is queued on the lock
+            off = @async quiet(() -> light_off(l))
+            sleep(0.05)                                    # light_off has disabled, and waits for the same lock
+            unlock(l.lock)
+            @test timedwait(() -> istaskdone(act) && istaskdone(off), 20.0) === :ok
+            @test occursin("superseded", sprint(showerror, fetch(act)))
+            @test !FK.enabled() && !l.properties.is_on && FK.ext_words[] == 0
+            quiet(() -> light_on(l))                       # one called after it works
+            @test FK.enabled() && l.properties.is_on
+            quiet(() -> shutdown(l))
         end
 
         @testset "shutdown is final: an activation queued ahead of it is refused" begin

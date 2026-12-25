@@ -86,25 +86,34 @@ modulated_request(light::TCubeLaser{ConstantPhotocurrent}) =
 """
     usb_locked(f, light::TCubeLaser)
 
-Run `f()` (one Kinesis enable or disable call) holding `light.usb_lock` when the light has a modulator; without one `f()`
-runs as it always did. Nothing else is called under it, and it is never held while `light.lock` is taken.
+Run `f()` (one Kinesis enable or disable call) holding `light.usb_lock`. Nothing else is called under it, and it is never
+held while `light.lock` is taken.
 """
-usb_locked(f, light::TCubeLaser) = light.modulator === nothing ? f() : lock(f, light.usb_lock)
+usb_locked(f, light::TCubeLaser) = lock(f, light.usb_lock)
 
 """
-    enable_output!(light::TCubeLaser)
+    superseded(light::TCubeLaser, gen)
 
-`LD_EnableOutput`. With a modulator it runs under `usb_lock` after checking that the activation that calls it is still
-current (`arm_gen == generation`), so no enable follows a `light_off`, `shutdown`, `initialize` or newer `light_on`.
+Whether a `light_off`, `initialize` or `shutdown` (with a modulator also a newer `light_on`) came after `gen`, the value that
+`light.generation` had when the `light_on` that asks began. `false` for `gen === nothing`, a call that no `light_on` made.
 """
-function enable_output!(light::TCubeLaser)
+superseded(light::TCubeLaser, gen::Union{Nothing,Int}) = gen !== nothing && (light.closing || light.generation[] != gen)
+
+superseded_error(light::TCubeLaser) = ErrorException("TCubeLaser $(light.serialNo): light_on was superseded by a light_off, " *
+    "initialize, shutdown or another light_on, and stopped there")
+
+"""
+    enable_output!(light::TCubeLaser, gen)
+
+`LD_EnableOutput`, under `usb_lock` after checking that the `light_on` that calls it, begun at `gen`, is still current
+([`superseded`](@ref)), so no enable follows a `light_off`, `shutdown` or `initialize` that came while that `light_on` was in
+its checks, which wait for fresh readings.
+"""
+function enable_output!(light::TCubeLaser, gen::Int)
     serialNo = light.serialNo
     usb_locked(light) do
-        light.modulator === nothing || light.closing && error(
-            "TCubeLaser $serialNo: enable refused: a shutdown has begun")
-        light.modulator === nothing || light.arm_gen[] == light.generation[] || error(
-            "TCubeLaser $serialNo: enable refused: superseded by a light_off, initialize, shutdown or another light_on")
-        light.modulator === nothing || (light.properties.is_on = true)   # on (or unknown) from the moment the enable is sent, never after a supersession
+        superseded(light, gen) && throw(superseded_error(light))
+        light.properties.is_on = true   # on (or unknown) from the moment the enable is sent, never after a supersession
         check_err(LD_EnableOutput(serialNo), "LD_EnableOutput", serialNo)
     end
     return nothing
@@ -277,7 +286,8 @@ end
 
 [`light_on`](@ref) for a light with a modulator, in three stages around two waits (see "Locking" on [`TCubeLaser`](@ref)):
 
-1. **Arm**, under `light.lock`: bump `generation` and record it (`arm_gen`); write level 0 to the modulator and require that
+1. **Arm**, under `light.lock`, unless a `light_off` or another call moved `generation` while this one waited for the lock:
+   bump `generation`; write level 0 to the modulator and require that
    write to succeed; `require_clamp` and `check_scale!` (now at 0 V, so their USB setpoints act as plain USB); the enable
    under `usb_lock` after a generation check ([`enable_output!`](@ref)); USB setpoint 0 and its read-back (a setpoint sent
    while off is ignored, so the base is known only after a write made while on); set `arming`.
@@ -295,10 +305,8 @@ same way. `light_off` waits for neither lock before it disables.
 function light_on_modulated(light::TCubeLaser)
     serialNo = light.serialNo
     gen = 0
-    current() = light.generation[] == gen && !light.closing
-    superseded_error() = ErrorException(
-        "TCubeLaser $serialNo: light_on was superseded by a light_off, initialize, shutdown or another light_on; it wrote nothing more")
-    check_current_activation() = current() || throw(superseded_error())
+    current() = !superseded(light, gen)
+    check_current_activation() = current() || throw(superseded_error(light))
     # Cleanup that runs only while this activation is still the current one: after a supersession the superseder owns the
     # hardware, and a stale activation touching it would undo the superseder.
     function end_dark(what)
@@ -309,11 +317,13 @@ function light_on_modulated(light::TCubeLaser)
             end
         end
     end
+    begun = light.generation[]
     lock(light.lock) do
         # A shutdown that began while this call waited for the lock is final: nothing may arm or enable after it.
         light.closing && error("TCubeLaser $serialNo: light_on refused: a shutdown has begun (initialize clears it)")
+        # A light_off that came while this call waited for the lock came after it, and wins.
+        superseded(light, begun) && throw(superseded_error(light))
         gen = bump_generation!(light)   # supersedes any activation in flight and any earlier arming
-        light.arm_gen[] = gen
         light.arming = false
         # 0 V first, and it must succeed: every USB setpoint below then acts as plain USB.
         try
@@ -324,7 +334,7 @@ function light_on_modulated(light::TCubeLaser)
         end
         require_clamp(regulation_mode(light), light, "light_on")
         try
-            check_scale!(light)
+            check_scale!(light, gen)
         catch
             output_may_be_on(light) && disable_after_failure(light, "light_on (the calibration-reference check refused while the output may be on)")
             rethrow()
@@ -333,14 +343,14 @@ function light_on_modulated(light::TCubeLaser)
         has_request(light) || @warn "TCubeLaser $(serialNo): light_on before any setpoint was requested; sending setpoint 0, since the controller's stored setpoint cannot be trusted"
         intended_code(light)   # the current request against the ceiling, before anything is enabled
         try
-            enable_output!(light)                       # gated: no enable after a light_off
+            enable_output!(light, gen)                  # gated: no enable after a light_off
             check_current_activation()
             send_setpoint(light, UInt16(0))
             light.pd isa PhotodiodeLoop && (light.pd.zero_failed = false)   # a zero landed with the output on
             light.arming = true
         catch
             current() && (light.arming = false; disable_after_failure(light, "enable or setpoint 0 after enable"))
-            current() || throw(superseded_error())
+            current() || throw(superseded_error(light))
             rethrow()
         end
     end
@@ -370,7 +380,7 @@ function light_on_modulated(light::TCubeLaser)
         check_lock(light, code)                         # reads only, with sleeps: unlocked
         check_current_activation()
     catch e
-        current() || throw(superseded_error())
+        current() || throw(superseded_error(light))
         end_dark("the confirm or lock check of light_on")
         rethrow()
     end
@@ -452,6 +462,7 @@ function disable_after_failure_modulated(light::TCubeLaser, what::AbstractString
     end
     zerr = modulator_open(light) ? zero_modulator!(light) : nothing
     zeronote = zerr === nothing ? "" : "; writing level 0 to the modulator failed ($zerr)"
+    disabled || (light.properties.is_on = true)    # possibly on; `disable_now!` records off
     if disabled
         @error "TCubeLaser $serialNo: $what failed; output disabled$zeronote"
     else

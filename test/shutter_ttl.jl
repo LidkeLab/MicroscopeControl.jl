@@ -54,33 +54,35 @@ written_words() = [c.args[4] for c in FK.calls_to(:DAQmxWriteDigitalScalarU32)]
         @test isempty(FK.live)
     end
 
-    @testset "a failed clear reaches the caller, and the command is not recorded" begin
+    @testset "a failed clear reaches the caller, and what the shutter was told is then not known" begin
         FK.reset!()
         sh = ShutterTTL("Dev1/port0/line3")
         close_shutter(sh)
         FK.fail_once[:DAQmxClearTask] = Int32(-200088)
         err = try open_shutter(sh); nothing catch e e end
         @test err isa N.DAQmxError && err.code == -200088
-        @test written_words()[end] == UInt32(0x08)
-        @test sh.is_open_requested === false
+        @test written_words()[end] == UInt32(0x08)          # the line is high: "closed" would be wrong
+        @test sh.is_open_requested === nothing && !haskey(export_state(sh)[1], "is_open_requested")
+        close_shutter(sh)
+        @test sh.is_open_requested === false                # known again after the next command
     end
 
-    @testset "a failed write leaves the state, clears the task and is the error thrown" begin
+    @testset "a failed write clears the task, is the error thrown, and leaves the state not known" begin
         FK.reset!()
         sh = ShutterTTL("Dev1/port0/line3")
         open_shutter(sh)
         FK.fail_once[:DAQmxWriteDigitalScalarU32] = Int32(-200077)
         err = try close_shutter(sh); nothing catch e e end
         @test err isa N.DAQmxError && err.code == -200077
-        @test sh.is_open_requested === true
+        @test sh.is_open_requested === nothing
         @test FK.calls_to(:DAQmxClearTask) |> length == 2 && isempty(FK.live)
         # the write and the clear both fail: the write's error is the one the caller gets
         FK.fail_once[:DAQmxWriteDigitalScalarU32] = Int32(-200077)
         FK.fail_once[:DAQmxClearTask] = Int32(-200088)
         err = try close_shutter(sh); nothing catch e e end
         @test err isa N.DAQmxError && err.code == -200077
-        @test sh.is_open_requested === true
-        # the first command of a new object fails: nothing was commanded, so nothing is recorded
+        @test sh.is_open_requested === nothing
+        # the first command of a new object fails
         fresh = ShutterTTL("Dev1/port0/line4")
         FK.fail_once[:DAQmxWriteDigitalScalarU32] = Int32(-200077)
         @test_throws N.DAQmxError open_shutter(fresh)
@@ -104,7 +106,7 @@ written_words() = [c.args[4] for c in FK.calls_to(:DAQmxWriteDigitalScalarU32)]
         status() = only(l for l in labels if startswith(l.text[], "requested")).text[]
         message() = last(labels).text[]
         @test sort(collect(keys(buttons))) == ["Close", "Open"]
-        @test status() == "requested: nothing yet"
+        @test status() == "requested: not known"
         @test isempty(FK.calls)                       # building the panel commands nothing
         buttons["Open"].clicks[] += 1
         @test written_words() == [UInt32(0x08)] && status() == "requested: open"
@@ -113,7 +115,17 @@ written_words() = [c.args[4] for c in FK.calls_to(:DAQmxWriteDigitalScalarU32)]
         # a refused command is shown, not thrown into the event loop, and the state text follows the driver
         FK.fail_once[:DAQmxWriteDigitalScalarU32] = Int32(-200077)
         buttons["Open"].clicks[] += 1
-        @test startswith(message(), "refused: ") && status() == "requested: closed" && sh.is_open_requested === false
+        @test startswith(message(), "refused: ") && status() == "requested: not known" && sh.is_open_requested === nothing
+        # a command from a program shows within the panel's 0.5 s
+        open_shutter(sh)
+        @test timedwait(() -> status() == "requested: open", 10.0; pollint = 0.05) === :ok
+        n = length(FK.calls)
+        sleep(0.7)
+        @test length(FK.calls) == n                   # reading the record commands nothing
+        fig.scene.events.window_open[] = false        # ends the reading
+        close_shutter(sh)
+        sleep(0.7)
+        @test status() == "requested: open"
         # a window opens on gui and issues no command
         FK.reset!()
         @test gui(sh) isa GLMakie.Screen
