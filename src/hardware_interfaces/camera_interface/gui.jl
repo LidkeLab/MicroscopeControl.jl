@@ -85,9 +85,23 @@ end
 
 # After a single frame, or a start that threw. A camera that still runs has refused it because of a run that goes on,
 # whose light is not to go off.
-_tell_unless_running(camera, on_stop) = camera.is_running == 1 ? nothing : _tell_stopped(on_stop)
+_tell_unless_running(camera, on_stop) =
+    on_stop === nothing || camera.is_running == 1 ? nothing : _tell_stopped(on_stop)
+
+# Starts that are under way. A driver may stop the old run, and clear `is_running`, on its way to the new one (DCAM4 does),
+# and other tasks run in between: that is not a stop.
+const _STARTS = Threads.Atomic{Int}(0)
 
 function create_display(camera, display_function; on_close=nothing, on_stop=nothing)
+    try
+        return _create_display(camera, display_function; on_close, on_stop)
+    catch   # also when the window could not be made
+        _tell_unless_running(camera, on_stop)
+        rethrow()
+    end
+end
+
+function _create_display(camera, display_function; on_close, on_stop)
     # Setup display
     # Camera data is (H, W) where data[row, col] = data[y, x]
     # Makie image() maps first dim → x, second dim → y
@@ -133,11 +147,11 @@ function create_display(camera, display_function; on_close=nothing, on_stop=noth
 
     # Start live imaging or sequence based on display_function
     fps = 60
+    Threads.atomic_add!(_STARTS, 1)
     try
         display_function(camera)
-    catch
-        _tell_unless_running(camera, on_stop)
-        rethrow()
+    finally
+        Threads.atomic_sub!(_STARTS, 1)
     end
 
     reader, display_task, _ = run_live_loop(camera, fps = fps, stop = stop) do framedata
@@ -151,7 +165,7 @@ function create_display(camera, display_function; on_close=nothing, on_stop=noth
     # looks at the camera and not only for the reader's end, since a reader can wait seconds for a frame that will not
     # come. A camera that runs again when the reader has ended without an error is in another run, whose light is not to go off.
     on_stop === nothing || @async begin
-        while camera.is_running == 1 && !stop[] && !istaskdone(reader)
+        while _STARTS[] > 0 || (camera.is_running == 1 && !stop[] && !istaskdone(reader))
             sleep(0.05)
         end
         stop[] || !(camera.is_running != 1 || fetch(reader)) || _tell_stopped(on_stop)
@@ -170,22 +184,24 @@ Open the camera's control panel and return its `GLMakie.Screen`. The window titl
 `camera.unique_id`, which is a `String` or the SDK's NUL-terminated bytes (shown as text up to the first NUL).
 
 `on_stop` is a function without arguments that the instrument gives to be told that the camera has stopped, for example
-`() -> lights_off(my_lights)`: the panel knows no light. It is called right after "Abort", after a window that the panel
-opened was closed, after a single frame, after a start or a single frame that threw, and when a live view or a sequence
+`() -> lights_off(my_lights)`: the panel knows no light. It is called after "Abort" and after a window that the panel
+opened was closed, once the camera's abort has returned or thrown, after a single frame, after a start or a single frame that threw, and when a live view or a sequence
 ends with its window open: at its last frame, on an error, or stopped by other code. It is called also when the abort
 itself throws, so a call does not say that the camera has stopped. A button that the camera refuses because it is running
-does not call it. It can be called twice for one stop, so it must be safe to repeat, and it runs in the window's event
-loop, so it must be quick. An error in it is logged and shown in the panel, in red, until a later call succeeds: what it
+does not call it, nor does a start that ends one run to begin another. It can be called twice for one stop, also at the
+same time, so it must be safe to repeat, and it runs in the window's event loop, so it must be quick. An error in it is logged and shown in the panel, in red, until a later call succeeds: what it
 switches off may still be on. Closing the control panel itself does not stop the camera and does not call it; an error in
 a call after that is only logged.
 
 A call can come a moment after other code stopped the camera. Code that stops the panel's live view and then switches a
-light on for a run of its own closes the window first, or makes `on_stop` do nothing until its run has started.
+light on for a run of its own closes the window first, or makes `on_stop` do nothing until its run has started. While the
+old window stays open, the end of such a run may not be reported.
 
 `[limitation]` The end of a run is read from `camera.is_running`, so it is not seen where the driver leaves that set:
-at the end of a sequence on `ThorcamDCXCamera` and `ThorCamCSCCamera`, after a start that failed with only a logged error
-on `ThorCamCSCCamera`, and on these two and `DCAM4Camera` when a live view stops delivering frames without an error. The
-light then stays on until "Abort" or until the window is closed.
+at the end of a sequence on `ThorcamDCXCamera` and `ThorCamCSCCamera`, and after the single frames taken on them while it
+is still set; after a start that failed with only a logged error on `ThorCamCSCCamera`; and on these two and `DCAM4Camera`
+when a live view stops delivering frames without an error. The light then stays on until "Abort" or until the window is
+closed.
 """
 function gui(camera::Camera; on_stop=nothing)
     println(typeof(camera))

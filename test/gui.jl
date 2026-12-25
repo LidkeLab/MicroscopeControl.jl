@@ -65,11 +65,17 @@ Base.@kwdef mutable struct FaultyCamera <: MicroscopeControl.Camera
     fails::Set{Symbol} = Set{Symbol}()
     reads::Int = 0
     hold::Union{Nothing,Base.Event} = nothing   # a frame read waits for it
+    restart_s::Float64 = 0.0                    # a start during a run stops it first and lets other tasks run, as DCAM4's can
+end
+function _restart(camera::FaultyCamera)
+    camera.restart_s > 0 && camera.is_running == 1 || return
+    camera.is_running = 0
+    sleep(camera.restart_s)
 end
 _command(camera::FaultyCamera, name, running) =
     (camera.is_running = name in camera.fails ? camera.is_running : running; name in camera.fails && error("$name failed"); nothing)
-MicroscopeControl.live(camera::FaultyCamera) = _command(camera, :live, 1)
-MicroscopeControl.sequence(camera::FaultyCamera) = _command(camera, :sequence, 1)
+MicroscopeControl.live(camera::FaultyCamera) = (_restart(camera); _command(camera, :live, 1))
+MicroscopeControl.sequence(camera::FaultyCamera) = (_restart(camera); _command(camera, :sequence, 1))
 MicroscopeControl.abort(camera::FaultyCamera) = _command(camera, :abort, 0)
 MicroscopeControl.capture(camera::FaultyCamera) = (_command(camera, :capture, 0); ones(UInt16, 4, 8))
 function MicroscopeControl.getlastframe(camera::FaultyCamera)
@@ -79,6 +85,12 @@ function MicroscopeControl.getlastframe(camera::FaultyCamera)
     camera.capture_mode === MicroscopeControl.HardwareImplementations.SimulatedCamera.SEQUENCE && camera.reads >= camera.sequence_length && (camera.is_running = 0)
     return ones(UInt16, 4, 8)
 end
+
+# A camera type without `is_running`, which a single frame does not need.
+struct FlaglessCamera <: MicroscopeControl.Camera
+    roi::CameraROI
+end
+MicroscopeControl.capture(::FlaglessCamera) = ones(UInt16, 4, 8)
 
 # End a child process in bounded time: SIGTERM, a grace period, then SIGKILL, then a bounded wait. A child stuck in exit
 # cleanup can survive SIGTERM, and an unbounded `wait` would then hang the suite. Returns whether the process is gone.
@@ -277,6 +289,28 @@ end
         @test soon(() -> cam.reads > 4)
         @test told[] == 1 && cam.is_running == 1
         click("Abort")
+        quiet(GLMakie.closeall)
+        # a start during a run that stops it first, with other tasks running in between: the new run keeps its light
+        for button in ("Start Live", "Start Sequence")
+            cam, told = FaultyCamera(; restart_s = 0.3), Ref(0)
+            click, _, _ = panel(cam; on_stop = () -> (told[] += 1))
+            click("Start Live")
+            sleep(0.1)
+            click(button)
+            sleep(0.2)
+            @test told[] == 0 && cam.is_running == 1
+            click("Abort")
+            @test told[] >= 1
+            quiet(GLMakie.closeall)
+        end
+        # a start that throws before the camera is asked, since the window cannot be made
+        cam, told = FaultyCamera(; roi = CameraROI(0, 0, -8, 4)), Ref(0)
+        click, _, _ = panel(cam; on_stop = () -> (told[] += 1))
+        click("Start Live")
+        @test told[] == 1
+        quiet(GLMakie.closeall)
+        # without on_stop a single frame does not ask for a running flag
+        @test quiet(() -> CI.start_capture(FlaglessCamera(CameraROI(0, 0, 8, 4)))) isa GLMakie.Screen
         quiet(GLMakie.closeall)
         # the functions called without the panel tell it too when the start throws, and still throw
         for (f, fails) in ((CI.start_live, :live), (CI.start_sequence, :sequence), (CI.start_capture, :capture))

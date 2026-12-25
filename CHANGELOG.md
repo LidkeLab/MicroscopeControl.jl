@@ -537,10 +537,11 @@ source, not observed. The checks owed on a device are the steps of `test/hardwar
 - The camera panel tells the instrument that the camera has stopped: `gui(camera; on_stop = f)` calls `f()`, for example
   `() -> lights_off(lights)`, after "Abort", after its live or sequence window was closed (also when the abort throws),
   after a single frame, after a start that threw, and when a live view or a sequence ends with its window open. A button
-  that the camera refuses because it is running does not call it. An error in `f` is shown in the panel. The panel stopped
+  that the camera refuses because it is running does not call it, nor does a start that ends one run to begin another. An
+  error in `f` is shown in the panel. The panel stopped
   the camera and told nobody, so a light that the instrument had switched on stayed on. `start_live` and `start_sequence`
-  take `on_stop` too. The end of a sequence is not seen on `ThorcamDCXCamera` and `ThorCamCSCCamera`, whose drivers do not
-  mark it. Without `on_stop` nothing changes, except that an abort that throws when a window is closed is logged and no
+  take `on_stop` too. The end of a sequence, and a single frame after it, are not seen on `ThorcamDCXCamera` and
+  `ThorCamCSCCamera`, whose drivers do not mark the end. Without `on_stop` nothing changes, except that an abort that throws when a window is closed is logged and no
   longer thrown, and that `start_live`'s `on_close` is then called too. The panel's window is wide enough for its two menus,
   whose ends were cut off. Not run on a device.
 
