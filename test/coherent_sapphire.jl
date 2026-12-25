@@ -201,6 +201,20 @@ end # module FakeSapphire
         @test !l.connectionstatus
     end
 
+    @testset "an initialize that reads the laser on and then fails keeps that it is on" begin
+        p = Port(:ok; L = 1)
+        l = laser(p)
+        t = @async begin
+            while !("?L" in p.log)
+                sleep(0.001)
+            end
+            p.mode = :silent
+        end
+        @test_throws r"\?SP" quiet(() -> initialize(l))
+        wait(t)
+        @test l.properties.is_on == true && !l.connectionstatus
+    end
+
     @testset "query throws on silence and on an incomplete reply, naming the command" begin
         l = laser(Port(:silent))
         err = try CS.query(l, "?P"); nothing catch e e end
@@ -303,9 +317,14 @@ end # module FakeSapphire
         light_off(l)
         @test l.properties.is_on == false
         # only the first answer is lost: the switch-off after it is confirmed
-        p = Port(:ok; delay = 0.4)
+        p = Port(:ok; delay = 0.4)                     # longer than the 0.3 s that `laser` waits
         l = laser(p)
-        t = @async (sleep(0.45); p.delay = 0.0)
+        t = @async begin
+            while !("?L" in p.log)
+                sleep(0.001)
+            end
+            p.delay = 0.0
+        end
         @test_throws ErrorException light_on(l)
         wait(t)
         @test p.L == 0 && l.properties.is_on == false

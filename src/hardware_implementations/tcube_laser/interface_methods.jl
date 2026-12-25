@@ -1104,8 +1104,8 @@ a second `light_on` while on reruns all of it, dark meanwhile. See [`light_on_mo
 function LightSourceInterface.light_on(light::TCubeLaser)
     light.modulator === nothing || return light_on_modulated(light)
     serialNo = light.serialNo
-    # A light_off, initialize or shutdown from here on changes `generation`. It has switched the output off, and what the
-    # controller does afterwards is not this call's: this call then sends nothing more, cleans nothing up and throws.
+    # A light_off, initialize or shutdown from here on changes `generation`. It has switched the output off, or thrown to its
+    # own caller, and what the controller does afterwards is not this call's: this call then sends nothing more, cleans nothing up and throws.
     gen = light.generation[]
     try
         _require_clamp(regulation_mode(light), light, "light_on")

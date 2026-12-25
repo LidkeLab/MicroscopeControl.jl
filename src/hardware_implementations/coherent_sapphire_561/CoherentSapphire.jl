@@ -237,7 +237,7 @@ _set_emission!(light::CoherentSapphire, on::Bool) = _set!(light, on ? "L=1" : "L
 Open the serial port, turn off the command prompt and echo, and read the laser's status, emission state and
 power setpoint. Does not change emission. Throws if the laser does not answer, or answers `?STA`, `?L` or `?SP`
 with something that is not a number (`?L` must be 0 or 1); a port it opened is then closed, so `initialize` can be
-called again.
+called again. `is_on` keeps what `?L` answered, if it did.
 """
 function initialize(light::CoherentSapphire)
     lock(light.lock) do
@@ -250,9 +250,8 @@ function initialize(light::CoherentSapphire)
             _exchange(light, ">=0", SETTLE)
             _exchange(light, "E=0", SETTLE)
             sta = status(light)
-            emission = _query_emission(light)
+            light.properties.is_on = _query_emission(light) == 1    # kept also when the next query fails
             setpoint = _query_value(light, "?SP", Float64)
-            light.properties.is_on = emission == 1
             light.properties.power = setpoint
             light.connectionstatus = true
             @info "$(light.unique_id) connected" port = light.portname status = sta

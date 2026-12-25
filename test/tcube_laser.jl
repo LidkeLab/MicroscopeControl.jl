@@ -1187,6 +1187,11 @@
             light_on(l)
             @test FK.enabled() && l.properties.is_on && l.pd.scale_checked
         end
+        # a shutdown there: the check ends without a command that fails on the closed handle and is reported as "may be on"
+        l = ready(cpr)
+        during(() -> shutdown(l), "LD_GetLaserSetPoint")
+        @test_logs min_level = Base.CoreLogging.Error (@test_throws r"superseded" light_on(l))
+        @test !FK.enabled() && !l.properties.is_on && !l.pd.scale_refused
         # a ramp stops: no step after the switch-off
         l = ready(() -> cp(; ramp_step_mW = 3.0))
         FK.hook!("LD_SetLaserSetPoint", FK.op_counts["LD_SetLaserSetPoint"] + 2, () -> light_off(l))
