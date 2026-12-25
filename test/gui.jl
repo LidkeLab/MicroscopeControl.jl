@@ -62,6 +62,26 @@ function terminate_process!(proc; grace = 5.0, final = 10.0)
     return timedwait(() -> !process_running(proc), final; pollint = 0.05) === :ok
 end
 
+# A stage of N axes that arrives nowhere by itself: Stop leaves it halfway to its target. `log` holds the moves commanded.
+mutable struct SlowStage{N} <: MicroscopeControl.Stage
+    stagelabel::String
+    dimensions::Int
+    connectionstatus::Bool
+    at::Vector{Float64}                          # where it stands
+    log::Vector{Vector{Float64}}
+    real_x::Float64; real_y::Float64; real_z::Float64
+    targ_x::Float64; targ_y::Float64; targ_z::Float64
+    range_x::Tuple{Float64,Float64}; range_y::Tuple{Float64,Float64}; range_z::Tuple{Float64,Float64}
+end
+SlowStage(n) = SlowStage{n}("slow", n, true, zeros(n), Vector{Float64}[], zeros(6)..., (-100.0, 100.0), (-100.0, 100.0), (-100.0, 100.0))
+MicroscopeControl.move(s::SlowStage{1}, x::Float64) = (push!(s.log, [x]); s.targ_x = x; nothing)
+MicroscopeControl.move(s::SlowStage{2}, x::Float64, y::Float64) = (push!(s.log, [x, y]); (s.targ_x, s.targ_y) = (x, y); nothing)
+MicroscopeControl.move(s::SlowStage{3}, x::Float64, y::Float64, z::Float64) =
+    (push!(s.log, [x, y, z]); (s.targ_x, s.targ_y, s.targ_z) = (x, y, z); nothing)
+MicroscopeControl.stopmotion(s::SlowStage) = (s.at .= s.log[end] ./ 2; nothing)
+MicroscopeControl.getposition(s::SlowStage{N}) where {N} = ((s.real_x, s.real_y, s.real_z) = (s.at..., zeros(3 - N)...); nothing)
+MicroscopeControl.home(s::SlowStage{N}) where {N} = move(s, zeros(N)...)
+
 @testset "GUI panels" begin
     @testset "Simulated Camera" begin
         cam = SimCamera()
@@ -236,6 +256,38 @@ end
                 GLMakie.closeall()
             end
             @test screen.config.title == "Custom label"
+        end
+    end
+
+    @testset "After Stop an arrow steps from where the stage stands, not on toward the old target" begin
+        for n in 1:3
+            stage = SlowStage(n)
+            gui(stage)
+            blocks = current_figure().content
+            button(label) = only(filter(b -> b isa Button && b.label[] == label, blocks))
+            click(label) = (b = button(label); b.clicks[] = b.clicks[] + 1; nothing)
+            entry = first(filter(b -> b isa Textbox, blocks))
+            right = n == 1 ? "---->" : ">"
+            step = MicroscopeControl.HardwareInterfaces.StageInterface.panel_step(stage)
+            entry.stored_string[] = join(fill("80", n), ",")
+            @test stage.log == [fill(80.0, n)]
+            click(right)                                  # during a move, steps add to its target
+            @test stage.log[end] == [80.0 + step; fill(80.0, n - 1)]
+            click("Stop Motion")                          # the stage now stands at half of that
+            click(right)
+            @test stage.log[end] == [(80.0 + step) / 2 + step; fill(40.0, n - 1)]
+            click(right)                                  # and from there on steps add up again
+            @test stage.log[end] == [(80.0 + step) / 2 + 2step; fill(40.0, n - 1)]
+            # a target that is typed in after Stop is the target, and the next arrow steps from it
+            click("Stop Motion")
+            entry.stored_string[] = join(fill("10", n), ",")
+            click(right)
+            @test stage.log[end] == [10.0 + step; fill(10.0, n - 1)]
+            click("Stop Motion")                          # so is Home
+            click("Home")
+            click(right)
+            @test stage.log[end] == [step; zeros(n - 1)]
+            GLMakie.closeall()
         end
     end
 

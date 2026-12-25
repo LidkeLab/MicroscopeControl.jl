@@ -797,6 +797,9 @@ Answers to the camera and laser items in 0.2.6's "Known issues" are marked "Answ
   `is_running` of the later acquisition, for calls made from one thread (`SimCamera` takes no lock). `SimCamera` has
   a new field, `capture_generation` (the name `DCAM4Camera` uses for the same count), set by the constructor; the
   12-argument positional constructor still works.
+- The stage panels: after "Stop Motion" an arrow steps from where the stage stands. It stepped from the target that the stop
+  had kept the stage from reaching, on every axis, so one small step in x sent the stage on to the old target, z included.
+  Arrows pressed during a move add up as before. The Home button of the one-axis panel no longer throws after homing.
 
 ### Changed
 
@@ -953,8 +956,6 @@ Answers to the camera and laser items in 0.2.6's "Known issues" are marked "Answ
   - `ThorcamDCXCamera`'s `getdata` does not wait for a sequence and does not check its buffer copies, so a stack
     read too early has frames that were never exposed.
   - Triggerscope sequence programming: `progarray` cannot complete.
-  - The one-axis stage panel's Home button homes the stage and then throws: its callback reads a y target that a
-    one-axis stage does not have. `SimStage1d` reaches it, now that its panel opens.
 
 ## [0.2.6] - 2026-10-01
 

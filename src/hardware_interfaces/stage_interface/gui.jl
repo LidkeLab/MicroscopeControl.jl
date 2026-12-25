@@ -57,12 +57,28 @@ end
 _move_panel_target!(stage, xtarget, ytarget, x, y) =
     _move_panel_target!(() -> move(stage, x, y), stage, xtarget, ytarget)
 
+# An arrow steps from the target, so that clicks made during a move add up. After Stop that target is a place the person kept
+# the stage from reaching, and the drivers keep it, so the next arrow takes the place where the stage stands for the target
+# on every axis. It is read at the arrow and not at Stop, when the stage may still be slowing down. `targets` are
+# `axis => the observable that shows its target`.
+function _step_from_here!(stage, stopped, targets::Pair{Symbol}...)
+    stopped[] || return nothing
+    getposition(stage)
+    for (axis, shown) in targets
+        shown[] = getproperty(stage, Symbol(:real_, axis))
+        setproperty!(stage, Symbol(:targ_, axis), shown[])
+    end
+    stopped[] = false
+    return nothing
+end
+
 function gui1d(stage::Stage)
     #First we will create a figure to hold the GUI elements
     stage_gui_fig = Figure(size=(600, 400))  #This is the Stage GUI Figure
 
     #Set up variables for motion that will be changed
     xstepsize = Observable(panel_step(stage))
+    stopped = Ref(false)     # Stop was pressed, and no move commanded since
 
     xposition = Observable(0.0)
 
@@ -100,6 +116,7 @@ function gui1d(stage::Stage)
         stage.targ_x = x
         xtarget[] = x
 
+        stopped[] = false
         move(stage, stage.targ_x)
     end
 
@@ -126,6 +143,7 @@ function gui1d(stage::Stage)
             @error "Stage not connected"
             return
         end
+        _step_from_here!(stage, stopped, :x => xtarget)
 
         if stage.targ_x - xstepsize[] < stage.range_x[1]
             @error "Target position out of range"
@@ -142,8 +160,9 @@ function gui1d(stage::Stage)
             return
         end
 
+        stopped[] = false
         home(stage)
-        xtarget[], ytarget[] = stage.targ_x, stage.targ_y
+        xtarget[] = stage.targ_x
     end
 
 
@@ -152,6 +171,7 @@ function gui1d(stage::Stage)
             @error "Stage not connected"
             return
         end
+        _step_from_here!(stage, stopped, :x => xtarget)
 
         if stage.targ_x + xstepsize[] > stage.range_x[2]
             @error "Target position out of range"
@@ -186,6 +206,7 @@ function gui1d(stage::Stage)
         end
 
         stopmotion(stage)
+        stopped[] = true
     end
     on(control_buttons[3].clicks) do initialize_click
         MicroscopeControl.gui_initialize(stage, "stage") || return
@@ -296,6 +317,7 @@ function gui2d(stage::Stage)
 
     #Set up variables for motion that will be changed
     xstepsize = Observable(panel_step(stage))
+    stopped = Ref(false)     # Stop was pressed, and no move commanded since
     ystepsize = Observable(panel_step(stage))
 
     xposition = Observable(0.0)
@@ -338,6 +360,7 @@ function gui2d(stage::Stage)
             return
         end
 
+        stopped[] = false
         _move_panel_target!(stage, xtarget, ytarget, x, y)
     end
 
@@ -379,6 +402,7 @@ function gui2d(stage::Stage)
             @error "Stage not connected"
             return
         end
+        _step_from_here!(stage, stopped, :x => xtarget, :y => ytarget)
 
         if stage.targ_x - xstepsize[] < stage.range_x[1]
             @error "Target position out of range"
@@ -392,6 +416,7 @@ function gui2d(stage::Stage)
             @error "Stage not connected"
             return
         end
+        _step_from_here!(stage, stopped, :x => xtarget, :y => ytarget)
 
         if stage.targ_x + xstepsize[] > stage.range_x[2]
             @error "Target position out of range"
@@ -406,6 +431,7 @@ function gui2d(stage::Stage)
             @error "Stage not connected"
             return
         end
+        _step_from_here!(stage, stopped, :x => xtarget, :y => ytarget)
 
         if stage.targ_y - ystepsize[] < stage.range_y[1]
             @error "Target position out of range"
@@ -420,6 +446,7 @@ function gui2d(stage::Stage)
             @error "Stage not connected"
             return
         end
+        _step_from_here!(stage, stopped, :x => xtarget, :y => ytarget)
 
         if stage.targ_y + ystepsize[] > stage.range_y[2]
             @error "Target position out of range"
@@ -435,6 +462,7 @@ function gui2d(stage::Stage)
             return
         end
 
+        stopped[] = false
         _move_panel_target!(stage, xtarget, ytarget) do
             home(stage)
         end
@@ -464,6 +492,7 @@ function gui2d(stage::Stage)
         end
 
         stopmotion(stage)
+        stopped[] = true
     end
     on(control_buttons[3].clicks) do initialize_click
         MicroscopeControl.gui_initialize(stage, "stage") || return
@@ -569,6 +598,7 @@ function gui3d(stage::Stage)
 
     #Set up variables for motion that will be changed
     xstepsize = Observable(panel_step(stage))
+    stopped = Ref(false)     # Stop was pressed, and no move commanded since
     ystepsize = Observable(panel_step(stage))
     zstepsize = Observable(panel_step(stage))
 
@@ -620,6 +650,7 @@ function gui3d(stage::Stage)
         stage.targ_x, stage.targ_y, stage.targ_z = x, y, z
         xtarget[], ytarget[], ztarget[] = x, y, z
 
+        stopped[] = false
         move(stage, stage.targ_x, stage.targ_y, stage.targ_z)
     end
 
@@ -667,6 +698,7 @@ function gui3d(stage::Stage)
             @error "Stage not connected"
             return
         end
+        _step_from_here!(stage, stopped, :x => xtarget, :y => ytarget, :z => ztarget)
 
         if stage.targ_x - xstepsize[] < stage.range_x[1]
             @error "Target position out of range"
@@ -682,6 +714,7 @@ function gui3d(stage::Stage)
             @error "Stage not connected"
             return
         end
+        _step_from_here!(stage, stopped, :x => xtarget, :y => ytarget, :z => ztarget)
 
         if stage.targ_x + xstepsize[] > stage.range_x[2]
             @error "Target position out of range"
@@ -698,6 +731,7 @@ function gui3d(stage::Stage)
             @error "Stage not connected"
             return
         end
+        _step_from_here!(stage, stopped, :x => xtarget, :y => ytarget, :z => ztarget)
 
         if stage.targ_y - ystepsize[] < stage.range_y[1]
             @error "Target position out of range"
@@ -714,6 +748,7 @@ function gui3d(stage::Stage)
             @error "Stage not connected"
             return
         end
+        _step_from_here!(stage, stopped, :x => xtarget, :y => ytarget, :z => ztarget)
 
         if stage.targ_y + ystepsize[] > stage.range_y[2]
             @error "Target position out of range"
@@ -731,6 +766,7 @@ function gui3d(stage::Stage)
             return
         end
 
+        stopped[] = false
         home(stage)
         xtarget[], ytarget[], ztarget[] = stage.targ_x, stage.targ_y, stage.targ_z
     end
@@ -751,6 +787,7 @@ function gui3d(stage::Stage)
             @error "Stage not connected"
             return
         end
+        _step_from_here!(stage, stopped, :x => xtarget, :y => ytarget, :z => ztarget)
 
         if stage.targ_z - zstepsize[] < stage.range_z[1]
             @error "Target position out of range"
@@ -767,6 +804,7 @@ function gui3d(stage::Stage)
             @error "Stage not connected"
             return
         end
+        _step_from_here!(stage, stopped, :x => xtarget, :y => ytarget, :z => ztarget)
 
         if stage.targ_z + zstepsize[] > stage.range_z[2]
             @error "Target position out of range"
@@ -805,6 +843,7 @@ function gui3d(stage::Stage)
         end
 
         stopmotion(stage)
+        stopped[] = true
     end
     on(control_buttons[3].clicks) do initialize_click
         MicroscopeControl.gui_initialize(stage, "stage") || return
