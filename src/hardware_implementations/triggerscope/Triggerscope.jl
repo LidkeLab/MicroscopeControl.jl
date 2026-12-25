@@ -40,6 +40,7 @@ module Triggerscope
     export arm, clearall, progfocus, progttl, progdac, progarray, cleartable, progdelay, progwave, timecycles, trigmode
     export TriggerMode, RISING, FALLING, CHANGE
     export Range, ZEROTOFIVE, ZEROTOTEN, PLUSMINUS5, PLUSMINUS10, PLUSMINUS2_5
+    export FirmwareProtocol, GENERIC_PROTOCOL, MM_PROTOCOL
     export openport, closeport
     export dac_range_volts
     export SignalArray, CommandType

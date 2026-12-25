@@ -31,8 +31,10 @@ function setdac(scope::Triggerscope4, dacnum::Int, voltvalue::Float64)
         #convert the voltage value to a 16 bit integer value depending on range
         dacoutput = volttooutput(scope, dacnum, voltvalue)
 
-        #create the command string
-        commandstring = "DAC" * string(dacnum) * "," * string(dacoutput) * "\n"
+        # command format depends on which firmware this unit runs (see FirmwareProtocol in types.jl)
+        commandstring = scope.protocol == MM_PROTOCOL ?
+            "SAO" * string(dacnum) * "-" * string(dacoutput) * "\n" :
+            "DAC" * string(dacnum) * "," * string(dacoutput) * "\n"
 
         #write the command to the serial port
         writecommand(scope, commandstring)
@@ -84,8 +86,10 @@ function setrange(scope::Triggerscope4, dacchannel::Int, range::Range)
     # the range-cache update, the write and its reply in one transaction, so no DAC code is encoded against a
     # range the board does not have
     return lock(scope.lock) do
-        #create the command string
-        commandstring = "RANGE" * string(dacchannel) * "," * string(Int(range)) * "\n"
+        # command format depends on which firmware this unit runs (see FirmwareProtocol in types.jl)
+        commandstring = scope.protocol == MM_PROTOCOL ?
+            "SAR" * string(dacchannel) * "-" * string(Int(range)) * "\n" :
+            "RANGE" * string(dacchannel) * "," * string(Int(range)) * "\n"
 
         #write the command to the serial port
         writecommand(scope, commandstring)

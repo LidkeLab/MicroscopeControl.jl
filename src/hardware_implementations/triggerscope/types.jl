@@ -45,6 +45,15 @@ Kind of one entry in a [`SignalArray`](@ref): `DAC` (value is a voltage, `Float6
     TTL = 2
 end
 
+# Different Triggerscope units run different firmware command sets over the same serial
+# framing. GENERIC_PROTOCOL is the original ARC scripting protocol (e.g. "DAC1,32767",
+# "RANGE1,4"). MM_PROTOCOL is the Micro-Manager/MetaMorph-specific firmware build (e.g.
+# "SAO1-32767", "SAR1-4"), identified by a "-MM" suffix in the device's version string.
+@enum FirmwareProtocol begin
+    GENERIC_PROTOCOL = 1
+    MM_PROTOCOL = 2
+end
+
 """
     Triggerscope4(; devicename, portname, baudrate, rwtimeout, compause, ...) -> Triggerscope4
 
@@ -104,14 +113,17 @@ mutable struct Triggerscope4 <: TRIG #This is a "Data Aquistion Device
     # One command and its reply at a time: several devices (attenuators on different DACs, say) and tasks can share
     # one scope. Every command function holds it across its write and its reply read.
     lock::ReentrantLock
+
+    protocol::FirmwareProtocol  # which command set this unit's firmware speaks
 end
 
-# The positional form without the lock (the field list before the lock was added) still works.
+# The positional forms without the last fields (the field list before the lock, then the protocol, was added) still work.
 Triggerscope4(devicename, portname, baudrate, rwtimeout, compause, sp, dacresolution, dacoutputs, dacvalues, dacranges,
-    ttloutputs, ttlvalues, ttloutputranges, ttlinputs, ttlreadings, ttlinputranges, trigmode, outputs, inputs) =
+    ttloutputs, ttlvalues, ttloutputranges, ttlinputs, ttlreadings, ttlinputranges, trigmode, outputs, inputs,
+    lock = ReentrantLock()) =
     Triggerscope4(devicename, portname, baudrate, rwtimeout, compause, sp, dacresolution, dacoutputs, dacvalues, dacranges,
         ttloutputs, ttlvalues, ttloutputranges, ttlinputs, ttlreadings, ttlinputranges, trigmode, outputs, inputs,
-        ReentrantLock())
+        lock, GENERIC_PROTOCOL)
 
 #constructor for the Triggerscope4 object
 
@@ -135,6 +147,7 @@ function Triggerscope4(;
     baudrate::Int = 115200,
     rwtimeout::Float64 = 10.0,
     compause::Float64 = .1,
+    protocol::FirmwareProtocol = GENERIC_PROTOCOL,
 
     dacresolution::Int = 16,
     dacoutputs::Int = 16,
@@ -163,7 +176,7 @@ function Triggerscope4(;
     inputs = Vector{Input}(undef, 1) #TTL inputs
     inputs[1] = Input("TTL", Bool, ttlinputs, [false, true], ttlreadings, false)
 
-    return Triggerscope4(devicename, portname, baudrate, rwtimeout, compause, sp, dacresolution, dacoutputs, dacvalues, dacranges, ttloutputs, ttlvalues, ttloutputranges, ttlinputs, ttlreadings, ttlinputranges, trigmode, outputs, inputs, ReentrantLock())
+    return Triggerscope4(devicename, portname, baudrate, rwtimeout, compause, sp, dacresolution, dacoutputs, dacvalues, dacranges, ttloutputs, ttlvalues, ttloutputranges, ttlinputs, ttlreadings, ttlinputranges, trigmode, outputs, inputs, ReentrantLock(), protocol)
 end
 
 mutable struct CommandSignal
