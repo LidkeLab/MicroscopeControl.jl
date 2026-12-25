@@ -203,9 +203,27 @@ the control source (once per open/close cycle, so a second `initialize` keeps th
 """
 function begin_modulation!(light::TCubeLaser)
     light.modulator === nothing && return nothing
+    take_over!(light)
     open_modulator!(light)
     light.source_before === nothing && (light.source_before = control_source(light))
     set_control_source!(light, MODULATED_SOURCE)
+    return nothing
+end
+
+"""
+    take_over!(light::TCubeLaser)
+
+Take the modulator's output from an older object of the same laser that is closed and still holds it
+([`take_output_over!`](@ref)): its `shutdown` could not switch the laser off, because it was unplugged, say, or could not close
+the modulator. `light` has switched the output off by now, so nothing waits for that any more. The control source that the
+older object recorded is the one to put back later.
+"""
+function take_over!(light::TCubeLaser)
+    old = take_output_over!(o -> o isa TCubeLaser && o.serialNo == light.serialNo && !o.connected, light)
+    old === nothing && return nothing
+    light.source_before, old.source_before = old.source_before, nothing
+    old.disable_pending = false
+    old.properties.is_on = false
     return nothing
 end
 

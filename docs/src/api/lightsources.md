@@ -74,8 +74,8 @@ Filter = t -> Main.mc_public(t)
 Helpers the interface and the drivers define but do not export. Those that a driver takes from the interface are
 public in `LightSourceInterface` and marked "Public, not exported." in their docstrings: the diode-laser checks and
 status word (`check_diode_config`, `diode_loop_from_keywords`, `STATUS_BITS`, `status_snapshot` and the rest), the
-modulator claim and switch-off helpers (`holds_output`, `holds_resources`, `zero_modulator!`, `apply_level!`,
-`propagate_interrupt`), the modulator lifecycle (`open_modulator!`, `close_modulator!`, `output_id`,
+modulator claim and switch-off helpers (`holds_output`, `take_output_over!`, `holds_resources`, `zero_modulator!`,
+`apply_level!`, `propagate_interrupt`), the modulator lifecycle (`open_modulator!`, `close_modulator!`, `output_id`,
 `RecordingModulator`, `modulation_violations`, which are public in `MicroscopeControl` too and listed in the interface
 section above), and `power_settings`. The section also holds the Kinesis SDK bindings of the TCube driver and the
 Coherent Sapphire driver's `query`, `status` and `getpower`, which are called qualified. The write-and-record helpers

@@ -51,13 +51,13 @@ source, not observed. The checks owed on a device are the steps of `test/hardwar
 
 ### Added
 
-- **The helpers one module takes from another are declared `public`, in the module that owns them (50 names).**
+- **The helpers one module takes from another are declared `public`, in the module that owns them (51 names).**
   A driver author may rely on them; none is exported. Each has a docstring that says what it promises. Call them
   qualified, as `HardwareInterfaces.LightSourceInterface.status_snapshot` or `MicroscopeControl.gui_initialize`.
-  - `LightSourceInterface` (18): `effective_max_current`, `STATUS_BITS`, `TIA_RANGE_BITS`, `tia_range_from_word`,
+  - `LightSourceInterface` (19): `effective_max_current`, `STATUS_BITS`, `TIA_RANGE_BITS`, `tia_range_from_word`,
     `status_snapshot`, `diode_loop_from_keywords`, `check_diode_config` (the diode-laser constructors' shared rules and
-    status word); `holds_output`, `holds_resources`, `zero_modulator!`, `propagate_interrupt`, `apply_level!` (the
-    modulator claim and switch-off helpers); `open_modulator!`, `close_modulator!`, `output_id`, `RecordingModulator`,
+    status word); `holds_output`, `take_output_over!`, `holds_resources`, `zero_modulator!`, `propagate_interrupt`,
+    `apply_level!` (the modulator claim and switch-off helpers); `open_modulator!`, `close_modulator!`, `output_id`, `RecordingModulator`,
     `modulation_violations` (the modulator lifecycle, public in `MicroscopeControl` already); `power_settings` (what
     the shared light panel shows).
   - `BeamSteeringInterface` (12): `voltage_to_angle`, `angle_to_voltage`, `angle_setpoint_voltage`, `checklimits`,
@@ -554,7 +554,9 @@ source, not observed. The checks owed on a device are the steps of `test/hardwar
 - `TCubeLaser`: `shutdown` is final without a modulator too. A `light_on` that came while it, or an `initialize` that had
   failed, closed the connection could turn the laser on; it now throws until the next `initialize`.
 - `TCubeLaser` with a modulator: a `light_off` from another thread at the moment in which a `light_on` begins could be
-  taken for one that came before it, and the laser came on.
+  taken for one that came before it, and the laser would then come on. Found by reading, not seen.
+- `TCubeLaser` with a modulator: a laser whose `shutdown` could not switch it off, because it was unplugged, say, can be
+  started again by a new object. That was refused, because the old object still held the modulator's output.
 - `TCubeLaser` power mode: a `light_off` during the calibration-reference re-check of the first `light_on` does not leave
   the controller in open loop, where every later `light_on` was refused until `initialize`. The next `light_on` (or,
   without a modulator, `setoutputpower!`) puts closed loop back.

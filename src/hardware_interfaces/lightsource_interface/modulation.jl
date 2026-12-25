@@ -168,6 +168,27 @@ function close_modulator!(light)
 end
 
 """
+    take_output_over!(is_gone, light) -> the older light object, or nothing
+
+Take the output of `light.modulator` from the light object that holds it, when `is_gone(holder)` is `true`: its modulator is
+shut down (0 V; a failure is logged and does not stop this) and the claim released, so that [`open_modulator!`](@ref) can
+claim it for `light`. A driver calls it for an older object of the same device that is closed, with the device's output off.
+Public, not exported.
+"""
+function take_output_over!(is_gone, light)
+    id = output_id(light.modulator)
+    old = lock(() -> get(MODULATOR_OUTPUTS, id, nothing), MODULATOR_OUTPUTS_LOCK)
+    (old === nothing || old === light || !is_gone(old)) && return nothing
+    try
+        shutdown(old.modulator)
+    catch e
+        @error "$(light.unique_id): the modulator that an earlier object of this light opened could not be closed" exception = e
+    end
+    release_output!(old, id)
+    return old
+end
+
+"""
     zero_modulator!(light) -> Nothing or the exception
 
 Write level 0 to `light.modulator`, never throwing: a failure is logged (`@error`) and returned. The

@@ -36,7 +36,7 @@ public output_id, open_modulator!, close_modulator!, RecordingModulator, modulat
 # interface name that is neither exported nor public.
 public effective_max_current, STATUS_BITS, TIA_RANGE_BITS, tia_range_from_word, status_snapshot,
     diode_loop_from_keywords, check_diode_config,
-    holds_output, holds_resources, zero_modulator!, propagate_interrupt, apply_level!, power_settings
+    holds_output, take_output_over!, holds_resources, zero_modulator!, propagate_interrupt, apply_level!, power_settings
 
 include("interface_types.jl")
 include("interface_functions.jl")

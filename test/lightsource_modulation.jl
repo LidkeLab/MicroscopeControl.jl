@@ -813,6 +813,7 @@ end
         @testset "the claim: a second light is refused; a failed shutdown(mc) keeps it" begin
             l1 = ready(kind; strict=false)                               # one fake handle serves both serials
             l2 = tcube(kind; modulator=modin(kind))                      # same output id
+            l2.serialNo = "99999999"                                     # another laser
             @test_throws r"already driving" quiet(() -> initialize(l2))
             @test "LD_Close" in FK.calls && FK.source[] == 3              # l2's handle closed; l1's source untouched
             m1 = l1.modulator
@@ -939,6 +940,31 @@ end
             @test kcalls[1] == "LD_Open" && "LD_DisableOutput" in kcalls && kcalls[end] == "LD_Close"
             @test !l.disable_pending && !l.properties.is_on && !FK.enabled() && !FK.opened[] && isempty(LSI.MODULATOR_OUTPUTS)
             @test FK.source[] == 5 && l.modulator.closed == 1                     # restored and released only now
+        end
+
+        @testset "a laser that was unplugged can be started again by a new object" begin
+            old = ready(kind)
+            quiet(() -> (setlvl!(old, kind, lv); light_on(old)))
+            FK.fail!("LD_DisableOutput")                                        # its shutdown cannot switch it off
+            @test_throws "LD_DisableOutput" quiet(() -> shutdown(old))
+            other = TCubeLaser("99999999"; mode = ConstantCurrent(), modulator = modin(:cc))
+            delete!(FK.status, "LD_DisableOutput")
+            @test_throws r"already driving" quiet(() -> initialize(other))       # another laser does not get the output
+            l = tcube(kind; modulator = modin(kind))
+            quiet(() -> initialize(l))
+            @test LSI.MODULATOR_OUTPUTS["mod1"] === l && old.modulator.closed == 1 && !old.properties.is_on && !FK.enabled()
+            quiet(() -> (setlvl!(l, kind, lv); light_on(l)))
+            @test l.properties.is_on && FK.enabled() && isempty(FK.violations)
+            n = length(FK.calls)
+            quiet(() -> shutdown(old))                                           # the old object touches nothing any more
+            @test length(FK.calls) == n && l.properties.is_on && FK.enabled()
+            l.modulator.shutdown_failure = ErrorException("DAQ gone")            # nor does a modulator that cannot be closed
+            @test_throws "DAQ gone" quiet(() -> shutdown(l))
+            again = tcube(kind; modulator = modin(kind))
+            quiet(() -> initialize(again))
+            @test LSI.MODULATOR_OUTPUTS["mod1"] === again
+            quiet(() -> shutdown(again))
+            @test FK.source[] == 5 && isempty(LSI.MODULATOR_OUTPUTS) && !FK.opened[]     # the source from before the first object
         end
 
         @testset "an early initialize failure still disables the output" begin
