@@ -127,9 +127,9 @@ source, not observed. The checks owed on a device are the steps of `test/hardwar
   (`initialize` opens it, 19200 baud). It does not trust an acknowledgement: `light_on`/`light_off` read `?L` back
   before recording `is_on`, `setpower` reads `?SP` back, and a query's reply must be one complete line that parses
   as a number, so a silent or refusing laser throws, naming the command. `initialize` reads `?STA`, `?L` and `?SP`,
-  throws if any is missing, and closes a port it opened. A `light_on` whose read-back fails switches the laser off again
-  and throws, and `is_on` is then `false` only if the laser reported off. A laser that never stops sending holds up a
-  command for a limited time only, so `lights_off` reaches the next light. Each command and its reply hold a lock. `query`, `status`
+  throws if any is missing, and closes a port it opened. A `light_on` whose read-back fails tries to switch the laser off
+  again and throws, and `is_on` is then `false` only if the laser reported off after that. A command to a laser that never
+  stops sending throws after about `timeout`, so `lights_off` reaches the next light. Each command and its reply hold a lock. `query`, `status`
   and `getpower` are not exported; call them through `CoherentSapphireControl` (in `HardwareImplementations`).
   `min_power` and `max_power` default to `nothing`: `setpower` checks no bound the caller did not pass, and a
   setpoint the laser refuses throws when `?SP` does not read it back.
@@ -480,7 +480,7 @@ source, not observed. The checks owed on a device are the steps of `test/hardwar
 
 - **Light-source modulators**: a light can put its level on an analogue input through an `AbstractModulationControl`,
   which holds the scale. `TCubeLaser`, `SimDiodeLaser` and `SimLight` take `modulator::Union{Nothing,AbstractModulationControl}`
-  (keyword `modulator = nothing`; with `nothing` every method runs the code it always did). A modulator defines
+  (keyword `modulator = nothing`; with `nothing` the light sets its level itself, as before). A modulator defines
   `setpower(mc, p)` (`p` in the light's unit, 0 is 0 V; `ArgumentError` before any write when out of reach),
   `initialize(mc)`, `shutdown(mc)` and `output_id(mc)`. New exported types: `AbstractModulationControl`,
   `NIDAQModulator(; channel, v_range, per_volt, daq)` (one analogue-output task for life, created with the range, so
@@ -541,11 +541,10 @@ source, not observed. The checks owed on a device are the steps of `test/hardwar
 - `TCubeLaser`: a `light_off`, `initialize` or `shutdown` is not undone by a `light_on` that another task had begun before
   it. `light_on` waits for fresh readings before it enables the output (about 0.2 s in constant current, 0.4 s in constant
   power, longer with a calibration reference); a switch-off in that time returned, and the laser then came on. That
-  `light_on` now enables nothing and throws "superseded". A laser with a modulator already did this; one without takes the
-  same check, and the same lock around the enable and the disable commands.
+  `light_on` now enables nothing, sends no further setpoint and throws "superseded".
 - `TCubeLaser`: an `initialize` that fails before it has switched the output off (polling that does not start) switches it
   off before it closes the connection, so a controller that another program left on does not stay on with `is_on` false.
-  With a modulator it already did.
+  `is_on` is `true` if that fails too.
 - `TrigInterface.setoutputrange` on a `Triggerscope4` accepts a `Range` (`ZEROTOFIVE`, say); it threw a `MethodError`.
   The integer code the shared panel passes still works.
 - `MCLStage` keeps one table of the stages that hold a Madlib handle, because the library's handles belong to the

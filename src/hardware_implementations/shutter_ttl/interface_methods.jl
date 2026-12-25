@@ -65,6 +65,7 @@ function export_state(sh::ShutterTTL)
         "unique_id" => sh.unique_id,
         "channel"   => sh.channel,
     )
-    sh.is_open_requested === nothing || (attributes["is_open_requested"] = sh.is_open_requested)
+    requested = sh.is_open_requested           # read once: another task may be commanding the shutter
+    requested === nothing || (attributes["is_open_requested"] = requested)
     return attributes, nothing, Dict{String,Any}()
 end

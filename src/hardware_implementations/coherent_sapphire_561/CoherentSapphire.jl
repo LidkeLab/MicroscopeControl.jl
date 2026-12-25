@@ -140,8 +140,8 @@ end
 # line, and its deadline ends the wait at once, as a query's timeout does. A set's acknowledgement is not relied on:
 # it is complete at any line end, an empty line included, and past the deadline the wait goes on while bytes arrived
 # within the last `quiet` seconds, so an acknowledgement that is still coming is read whole, not left to be taken as
-# the next reply; but for no more than a further `light.timeout`: a line that never falls silent is no acknowledgement,
-# and `lights_off` has other lights waiting. The caller holds the lock.
+# the next reply. A line that has not fallen silent a further `light.timeout` later throws: what it sends could be taken
+# for the answer to the next query, and `lights_off` has other lights waiting. The caller holds the lock.
 function _exchange(light::CoherentSapphire, cmd::AbstractString, deadline::Real; quiet::Real = QUIET,
     hard::Bool = false)
     io = _port(light)
@@ -149,7 +149,8 @@ function _exchange(light::CoherentSapphire, cmd::AbstractString, deadline::Real;
     write(io, cmd * TERM)
     buf = UInt8[]
     t0 = tlast = time()
-    while time() - t0 < deadline || (!hard && time() - tlast <= quiet && time() - t0 < deadline + light.timeout)
+    limit = deadline + light.timeout
+    while time() - t0 < deadline || (!hard && time() - tlast <= quiet && time() - t0 < limit)
         n = bytesavailable(io)
         if n > 0
             append!(buf, read(io, n))
@@ -160,6 +161,8 @@ function _exchange(light::CoherentSapphire, cmd::AbstractString, deadline::Real;
             sleep(0.005)
         end
     end
+    !hard && time() - t0 >= limit && time() - tlast <= quiet &&
+        error("$(light.unique_id): still sending $(round(limit; digits = 2)) s after $cmd on $(light.portname)")
     return buf
 end
 
@@ -338,6 +341,7 @@ function LightSourceInterface.light_on(light::CoherentSapphire)
         try
             _set_emission!(light, true)
         catch
+            light.properties.is_on = true   # also after a `?L` that read 0 before the laser had followed `L=1`
             try
                 _set_emission!(light, false)
             catch e

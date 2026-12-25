@@ -119,7 +119,13 @@ written_words() = [c.args[4] for c in FK.calls_to(:DAQmxWriteDigitalScalarU32)]
         # a command from a program shows within the panel's 0.5 s
         open_shutter(sh)
         @test timedwait(() -> status() == "requested: open", 10.0; pollint = 0.05) === :ok
+        n = length(FK.calls)
+        sleep(0.7)
+        @test length(FK.calls) == n                   # reading the record commands nothing
         fig.scene.events.window_open[] = false        # ends the reading
+        close_shutter(sh)
+        sleep(0.7)
+        @test status() == "requested: open"
         # a window opens on gui and issues no command
         FK.reset!()
         @test gui(sh) isa GLMakie.Screen

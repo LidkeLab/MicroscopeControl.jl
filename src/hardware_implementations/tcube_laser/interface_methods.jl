@@ -536,11 +536,12 @@ const SETPOINT_CONFIRM_TIMEOUT_S = Ref(1.0)
 const SETPOINT_READBACK_TOLERANCE = 2
 
 """
-    send_setpoint(light::TCubeLaser, code::UInt16)
+    send_setpoint(light::TCubeLaser, code::UInt16, gen=nothing)
 
 Send a setpoint **with the output on** and wait for the controller to report it
 back within `SETPOINT_READBACK_TOLERANCE` codes, throwing if it does not.
 Only call it with the output enabled. Nothing is recorded by this function.
+A `light_on` passes the `gen` it began at, and nothing is sent once it is [`superseded`](@ref).
 
 # The setpoint only takes while the output is ON
 
@@ -568,14 +569,16 @@ a `light_off` from this driver that is 0; on a controller last left by other
 software it may be anything up to full scale, bounded only by the current limit
 (the max-current clamp in power mode).
 """
-function send_setpoint(light::TCubeLaser, code::UInt16)
+function send_setpoint(light::TCubeLaser, code::UInt16, gen::Union{Nothing,Int}=nothing)
     serialNo = light.serialNo
+    superseded(light, gen) && throw(superseded_error(light))
     check_err(LD_SetLaserSetPoint(serialNo, code), "LD_SetLaserSetPoint", serialNo)
     close_enough(r) = abs(Int(r) - Int(code)) <= SETPOINT_READBACK_TOLERANCE
     deadline = time() + SETPOINT_CONFIRM_TIMEOUT_S[]
     readback = LD_GetLaserSetPoint(serialNo)
     while !close_enough(readback) && time() < deadline
         sleep(0.02)
+        superseded(light, gen) && throw(superseded_error(light))
         readback = LD_GetLaserSetPoint(serialNo)
     end
     close_enough(readback) || error(
@@ -584,7 +587,7 @@ function send_setpoint(light::TCubeLaser, code::UInt16)
 end
 
 """
-    send_setpoint_ramped(light::TCubeLaser, code::UInt16, from::Integer)
+    send_setpoint_ramped(light::TCubeLaser, code::UInt16, from::Integer, gen=nothing)
 
 Send a setpoint with the output on. In `ConstantPhotocurrent` mode, if
 `pd.ramp_step_mW` is finite (see [`PhotodiodeLoop`](@ref), which also records
@@ -594,20 +597,23 @@ why the ramp exists) an upward step of more than that many mW is walked up from
 (`light_on` passes 0; `setoutputpower!` passes the code of its previous request),
 never `LD_GetLaserSetPoint`, which returns a stale word right after an
 enable. Downward steps, `ramp_step_mW = Inf` and open loop are one
-write, and open loop ignores `from`.
+write, and open loop ignores `from`. `gen` is [`send_setpoint`](@ref)'s, and stops the ramp too.
 """
-send_setpoint_ramped(light::TCubeLaser{ConstantCurrent}, code::UInt16, from::Integer) = send_setpoint(light, code)
-function send_setpoint_ramped(light::TCubeLaser{ConstantPhotocurrent}, code::UInt16, from::Integer)
+send_setpoint_ramped(light::TCubeLaser{ConstantCurrent}, code::UInt16, from::Integer, gen::Union{Nothing,Int}=nothing) =
+    send_setpoint(light, code, gen)
+function send_setpoint_ramped(light::TCubeLaser{ConstantPhotocurrent}, code::UInt16, from::Integer,
+    gen::Union{Nothing,Int}=nothing)
     serialNo, pd = light.serialNo, light.pd
-    isfinite(pd.ramp_step_mW) || return send_setpoint(light, code)   # ramp off: one write
+    isfinite(pd.ramp_step_mW) || return send_setpoint(light, code, gen)   # ramp off: one write
     step = max(1, round(Int, pd.ramp_step_mW / 1000 / pd.wa_calibration / pd.tia_range * light.max_setpoint))
     if 0 <= from && Int(code) - from > step
         for c in (from + step):step:(Int(code) - 1)
+            superseded(light, gen) && throw(superseded_error(light))
             check_err(LD_SetLaserSetPoint(serialNo, UInt16(c)), "LD_SetLaserSetPoint", serialNo)
             sleep(pd.ramp_step_s)
         end
     end
-    send_setpoint(light, code)
+    send_setpoint(light, code, gen)
 end
 
 """
@@ -681,7 +687,7 @@ Fixed and short, so the reference emission does not grow with `lock_check_s`. Th
 const REFERENCE_DWELL_S = 0.1
 
 """
-    check_scale!(light::TCubeLaser{ConstantPhotocurrent})
+    check_scale!(light::TCubeLaser{ConstantPhotocurrent}, gen)
 
 The calibration-reference re-check: runs at most once per `initialize`
 (`pd.scale_checked` and `pd.scale_refused`, both cleared by every `initialize`, successful
@@ -703,8 +709,8 @@ with its own enable.
 Any failure inside the re-check (a `set_open_loop!` refusal, a command error, or a mismatch)
 latches the refusal until the next `initialize`: `scale_refused` is set before the check
 starts and cleared only on a pass, so every later `light_on` refuses at once, without
-lighting the diode again. A `light_off` during the re-check ends it as a failure does: it can leave the controller in
-open loop, which `initialize` sets right. A command failure is also cleaned up
+lighting the diode again. A `light_off` during the re-check ([`superseded`](@ref)) ends it without a verdict: nothing is
+latched, closed loop is restored, and the next `light_on` makes the re-check. A command failure is also cleaned up
 ([`disable_after_failure`](@ref)) and rethrown; a mismatch leaves the output off and
 closed loop restored. Whatever it throws (that latched refusal, a reference above the
 ceiling, a failure or a mismatch), `light_on` first switches the output off
@@ -721,8 +727,8 @@ correct range change, where the words do follow, passes.
 
 `[limitation]` unvalidated on hardware.
 """
-check_scale!(light::TCubeLaser{ConstantCurrent}) = nothing
-function check_scale!(light::TCubeLaser{ConstantPhotocurrent})
+check_scale!(light::TCubeLaser{ConstantCurrent}, gen::Int) = nothing
+function check_scale!(light::TCubeLaser{ConstantPhotocurrent}, gen::Int)
     pd, serialNo = light.pd, light.serialNo
     pd.scale_refused && error(
         "TCubeLaser $serialNo: light_on refused: the calibration-reference re-check failed since the last initialize (a mismatch, or a command or mode failure during it), " *
@@ -734,20 +740,31 @@ function check_scale!(light::TCubeLaser{ConstantPhotocurrent})
         pd.scale_checked = true
         return nothing
     end
+    superseded(light, gen) && throw(superseded_error(light))
     pd.scale_refused = true                      # any failure from here to the pass latches until initialize
     check_current(light, pd.ref_current_mA)      # within the programmed clamp; nothing is sent if not
     word = try
         zero_then_disable(light)                  # the mode command is never sent while the diode is lit
         set_open_loop!(light)                     # LD_SetOpenLoopMode, output off, open loop confirmed before the enable
-        enable_output!(light)
-        send_setpoint(light, setpoint_code(light, pd.ref_current_mA))   # after the enable: a setpoint sent with the output off is ignored
+        enable_output!(light, gen)
+        send_setpoint(light, setpoint_code(light, pd.ref_current_mA), gen)   # after the enable: a setpoint sent with the output off is ignored
         sleep(REFERENCE_DWELL_S)
         w = read_photocurrent_word(light)
+        superseded(light, gen) && throw(superseded_error(light))   # the output went off under the reading
         zero_then_disable(light)                  # off, and stored setpoint 0, before the mode command
         set_closed_loop!(light)
         w
     catch
-        superseded(light) || disable_after_failure(light, "the calibration-reference re-check")
+        if superseded(light, gen)
+            pd.scale_refused = false              # no verdict
+            try                                   # for the next light_on; after a shutdown the controller does not take it
+                light.properties.is_on || set_closed_loop!(light)
+            catch err
+                err isa InterruptException && rethrow()
+            end
+            throw(superseded_error(light))
+        end
+        disable_after_failure(light, "the calibration-reference re-check")
         rethrow()
     end
     measured = photocurrent_from_raw(light, word, pd.tia_range)
@@ -846,8 +863,8 @@ If any step after `LD_Open` fails, the handle is closed before the error
 propagates -- a half-open controller refuses the next `LD_Open` and so blocks
 the retry -- and the original error is the one raised. A failure before the initial
 disable (polling that does not start) disables first, so a controller found
-emitting is not left so. If the disable itself fails it is tried once more, and
-`properties.is_on` is `true` when that fails too, since the diode may still be lit. A power-mode failure
+emitting is not left so. If the cleanup's disable fails,
+`properties.is_on` is `true`, since the diode may still be lit. A power-mode failure
 leaves the output off. It sets `pd.max_current_clamp` to `NaN` first, so a failed
 re-initialize cannot leave a stale clamp.
 
@@ -1088,18 +1105,17 @@ function LightSourceInterface.light_on(light::TCubeLaser)
     light.modulator === nothing || return light_on_modulated(light)
     serialNo = light.serialNo
     # A light_off, initialize or shutdown from here on changes `generation`. It has switched the output off, and what the
-    # controller does afterwards is not this call's: this call then enables nothing, cleans nothing up and throws.
-    gen = light.arm_gen[] = light.generation[]
-    current() = light.generation[] == gen
-    overtaken() = error("TCubeLaser $serialNo: light_on was superseded by a light_off, initialize or shutdown")
+    # controller does afterwards is not this call's: this call then sends nothing more, cleans nothing up and throws.
+    gen = light.generation[]
     try
         _require_clamp(regulation_mode(light), light, "light_on")
-        check_scale!(light)
+        check_scale!(light, gen)
     catch
-        current() || overtaken()
         # A refusal while the output may be on (an earlier switch-off failed, or the reference is above the clamp)
-        # zeroes and disables it first.
-        output_may_be_on(light) && disable_after_failure(light, "light_on (a safety check refused while the output may be on)")
+        # zeroes and disables it first. Finding out waits for a reading, and a shutdown can come in meanwhile.
+        may_be_on = !superseded(light, gen) && output_may_be_on(light)
+        superseded(light, gen) && throw(superseded_error(light))
+        may_be_on && disable_after_failure(light, "light_on (a safety check refused while the output may be on)")
         rethrow()
     end
     light.pd isa PhotodiodeLoop && light.pd.zero_failed && @warn "TCubeLaser $serialNo: the last setpoint zero failed, so the controller's stored setpoint may be stale (after a failed re-check, the calibration-reference word read as a power target); the first moments after this enable may run toward it, bounded by the programmed clamp"
@@ -1109,15 +1125,15 @@ function LightSourceInterface.light_on(light::TCubeLaser)
     # enable is sent (Codex C3); a failed enable is rolled back like a failed
     # setpoint, since the SDK may report a failure for an enable that took (C2).
     try
-        enable_output!(light)
-        send_setpoint_ramped(light, code, 0)   # the ramp starts from 0: every disable in this driver zeroes first
+        enable_output!(light, gen)
+        send_setpoint_ramped(light, code, 0, gen)   # the ramp starts from 0: every disable in this driver zeroes first
         check_lock(light, code)
     catch
-        current() || overtaken()
+        superseded(light, gen) && throw(superseded_error(light))
         disable_after_failure(light, "enable or setpoint after enable")
         rethrow()
     end
-    current() || overtaken()
+    superseded(light, gen) && throw(superseded_error(light))
     println("$(light.laser_color)" * "_laser is on")
     return nothing
 end
@@ -1411,7 +1427,7 @@ function disable_after_failure(light::TCubeLaser, what::AbstractString)
     catch err
         offerr = err
     end
-    light.properties.is_on = !disabled
+    disabled || (light.properties.is_on = true)    # possibly on; `disable_now!` records off
     zeronote = isnothing(zeroed) ? "" : "; zeroing the setpoint failed ($zeroed)"
     if disabled
         @error "TCubeLaser $serialNo: $what failed; output disabled$zeronote"

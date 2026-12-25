@@ -74,8 +74,8 @@ so that an 80 mA call can never become an 80 mW one.
 - `connected::Bool`: State. Whether `initialize` has opened the Kinesis handle and `shutdown` has not closed it.
   With a modulator, a `shutdown` retried after the handle closed touches no closed-handle call.
 - `generation::Threads.Atomic{Int}`: State. Counts what ends a `light_on` in progress: `light_off`, `initialize`,
-  `shutdown` (with a modulator also another `light_on`); `arm_gen::Threads.Atomic{Int}`: its value when the running
-  `light_on` began; `usb_lock::ReentrantLock`: held for one enable or disable command. See "Locking" below.
+  `shutdown` (with a modulator also another `light_on`). `usb_lock::ReentrantLock`: held for one enable or disable
+  command. See "Locking" below.
 - `lock::ReentrantLock`, `arming::Bool`: State of a light with a modulator, see
   "Locking" below; `closing::Bool`: a `shutdown` has begun (no activation may arm or enable) until the next `initialize`.
 - `disable_pending::Bool`: State. The output is not known to be off: `initialize` has begun and has not disabled it yet, or
@@ -91,8 +91,8 @@ all of them defaulted.
 
 `[guarantee]` Without a modulator: `light_on` checks `generation` and enables under `usb_lock`, and `light_off`,
 `initialize` and `shutdown` change `generation` and then disable under `usb_lock`. So a `light_on` that another task's
-`light_off` overtook, while it waited for fresh readings, enables nothing and throws. Nothing else is locked:
-setpoints sent from two tasks at once are not ordered.
+`light_off` overtook, while it waited for fresh readings, enables nothing, sends no further setpoint and throws. Nothing
+else is locked: setpoints sent from two tasks at once are not ordered.
 
 `[guarantee]` With a modulator, two locks. `lock` serializes the writes and state changes of `initialize`, a second `light_on`, the level
 setters and the MOD IN writes. `usb_lock` serializes only the Kinesis enable and disable commands, each a single call.
@@ -104,8 +104,8 @@ that is blocked on its transport; the MOD IN zero follows. No enable can follow 
 that finds `generation` moved throws "superseded" and writes nothing more. `[guarantee]` `shutdown` is final: it sets
 `closing` before it disables, an activation that reaches the lock or the enable gate afterwards is refused, and `shutdown`
 disables again as its last hardware step before it closes; `initialize` clears `closing`. `light_off` is not final: a
-`light_on` that is linearized after it (it takes the lock later) may legitimately turn the light on again, and `light_off`'s
-own disable is prompt either way.
+`light_on` that is called after it turns the light on again. One that was called before it, and was still waiting for `lock`,
+throws "superseded".
 `[limitation]` With ONE Julia thread, a vendor call that blocks (a DAQmx scalar write stalled on its transport) blocks the
 thread that would run `light_off` too, up to the write's timeout ([`NIDAQModulator`](@ref): 0.5 s by default). Issue
 `light_off` from another thread (`julia -t 2`, `Threads.@spawn`) to be independent of it. While arming, level setters record only
@@ -192,7 +192,6 @@ mutable struct TCubeLaser{M<:RegulationMode} <: DiodeLaser
     disable_pending::Bool
     const usb_lock::ReentrantLock
     closing::Bool
-    const arm_gen::Threads.Atomic{Int}
 
     function TCubeLaser{M}(unique_id, properties, laser_color, min_current, max_current,
         max_setcurrent, max_setpoint, serialNo, task_mod, daq,
@@ -217,7 +216,7 @@ mutable struct TCubeLaser{M<:RegulationMode} <: DiodeLaser
         new{M}(unique_id, properties, laser_color, min_current, max_current,
             max_setcurrent, max_setpoint, serialNo, task_mod, daq,
             controller_max_current, daq_device, ao_channel, drive_current,
-            threshold_current, pd, modulator, nothing, false, Threads.Atomic{Int}(0), ReentrantLock(), false, false, ReentrantLock(), false, Threads.Atomic{Int}(0))
+            threshold_current, pd, modulator, nothing, false, Threads.Atomic{Int}(0), ReentrantLock(), false, false, ReentrantLock(), false)
     end
 end
 

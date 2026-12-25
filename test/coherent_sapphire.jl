@@ -309,6 +309,18 @@ end # module FakeSapphire
         @test_throws ErrorException light_on(l)
         wait(t)
         @test p.L == 0 && l.properties.is_on == false
+        # the first ?L still reads the state before L=1, and then the answers stop: that 0 is no switch-off
+        p = Port(:ok; lag = 1)
+        l = laser(p)
+        t = @async begin
+            while !("?L" in p.log)
+                sleep(0.001)
+            end
+            p.mode = :silent
+        end
+        @test_throws ErrorException quiet(() -> light_on(l))
+        wait(t)
+        @test l.properties.is_on == true
         # a laser that answers nothing may be on
         l = laser(Port(:silent))
         @test_throws ErrorException quiet(() -> light_on(l))
@@ -331,6 +343,7 @@ end # module FakeSapphire
         t = @elapsed err = try lights_off(l, lamp); nothing catch e e end
         @test t < 2.0
         @test err isa MicroscopeControl.LightsOffError && length(err.failures) == 1 && !lamp.properties.is_on
+        @test occursin("still sending", sprint(showerror, err)) && !("?L" in p.log)   # no answer is looked for in the stream
         @test p.L == 0 && l.properties.is_on == true   # it obeyed, and nothing it sent says so
     end
 
