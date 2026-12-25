@@ -62,25 +62,32 @@ function terminate_process!(proc; grace = 5.0, final = 10.0)
     return timedwait(() -> !process_running(proc), final; pollint = 0.05) === :ok
 end
 
-# A stage of N axes that arrives nowhere by itself: Stop leaves it halfway to its target. `log` holds the moves commanded.
+# A stage of N axes that arrives nowhere by itself: `at` is where it stands. `log` holds the moves commanded, and a command
+# named in `fails` throws.
 mutable struct SlowStage{N} <: MicroscopeControl.Stage
     stagelabel::String
     dimensions::Int
     connectionstatus::Bool
-    at::Vector{Float64}                          # where it stands
+    at::Vector{Float64}
     log::Vector{Vector{Float64}}
+    fails::Set{Symbol}
     real_x::Float64; real_y::Float64; real_z::Float64
     targ_x::Float64; targ_y::Float64; targ_z::Float64
     range_x::Tuple{Float64,Float64}; range_y::Tuple{Float64,Float64}; range_z::Tuple{Float64,Float64}
 end
-SlowStage(n) = SlowStage{n}("slow", n, true, zeros(n), Vector{Float64}[], zeros(6)..., (-100.0, 100.0), (-100.0, 100.0), (-100.0, 100.0))
-MicroscopeControl.move(s::SlowStage{1}, x::Float64) = (push!(s.log, [x]); s.targ_x = x; nothing)
-MicroscopeControl.move(s::SlowStage{2}, x::Float64, y::Float64) = (push!(s.log, [x, y]); (s.targ_x, s.targ_y) = (x, y); nothing)
-MicroscopeControl.move(s::SlowStage{3}, x::Float64, y::Float64, z::Float64) =
-    (push!(s.log, [x, y, z]); (s.targ_x, s.targ_y, s.targ_z) = (x, y, z); nothing)
-MicroscopeControl.stopmotion(s::SlowStage) = (s.at .= s.log[end] ./ 2; nothing)
-MicroscopeControl.getposition(s::SlowStage{N}) where {N} = ((s.real_x, s.real_y, s.real_z) = (s.at..., zeros(3 - N)...); nothing)
-MicroscopeControl.home(s::SlowStage{N}) where {N} = move(s, zeros(N)...)
+SlowStage(n) = SlowStage{n}("slow", n, true, zeros(n), Vector{Float64}[], Set{Symbol}(), zeros(6)..., (-100.0, 100.0),
+    (-100.0, 100.0), (-100.0, 100.0))
+_or_fail(s::SlowStage, name) = name in s.fails && error("$name failed")
+function MicroscopeControl.move(s::SlowStage{N}, to::Vararg{Float64,N}) where {N}
+    _or_fail(s, :move)
+    push!(s.log, collect(to))
+    (s.targ_x, s.targ_y, s.targ_z) = (to..., zeros(3 - N)...)
+    return nothing
+end
+MicroscopeControl.stopmotion(s::SlowStage) = (_or_fail(s, :stopmotion); nothing)
+MicroscopeControl.getposition(s::SlowStage{N}) where {N} =
+    (_or_fail(s, :getposition); (s.real_x, s.real_y, s.real_z) = (s.at..., zeros(3 - N)...); nothing)
+MicroscopeControl.home(s::SlowStage{N}) where {N} = (_or_fail(s, :home); move(s, zeros(N)...))
 
 @testset "GUI panels" begin
     @testset "Simulated Camera" begin
@@ -260,33 +267,96 @@ MicroscopeControl.home(s::SlowStage{N}) where {N} = move(s, zeros(N)...)
     end
 
     @testset "After Stop an arrow steps from where the stage stands, not on toward the old target" begin
-        for n in 1:3
-            stage = SlowStage(n)
-            gui(stage)
+        quiet(f) = Base.CoreLogging.with_logger(f, Base.CoreLogging.NullLogger())
+        step = 0.5
+        goal, here = [80.0, 60.0, 40.0], [30.0, 20.0, 10.0]
+        # The panel of `stage`: functions that click a button (the k-th with that label) and type a target.
+        function panel(stage)
+            quiet(() -> gui(stage))
             blocks = current_figure().content
-            button(label) = only(filter(b -> b isa Button && b.label[] == label, blocks))
-            click(label) = (b = button(label); b.clicks[] = b.clicks[] + 1; nothing)
-            entry = first(filter(b -> b isa Textbox, blocks))
-            right = n == 1 ? "---->" : ">"
-            step = MicroscopeControl.HardwareInterfaces.StageInterface.panel_step(stage)
-            entry.stored_string[] = join(fill("80", n), ",")
-            @test stage.log == [fill(80.0, n)]
-            click(right)                                  # during a move, steps add to its target
-            @test stage.log[end] == [80.0 + step; fill(80.0, n - 1)]
-            click("Stop Motion")                          # the stage now stands at half of that
-            click(right)
-            @test stage.log[end] == [(80.0 + step) / 2 + step; fill(40.0, n - 1)]
-            click(right)                                  # and from there on steps add up again
-            @test stage.log[end] == [(80.0 + step) / 2 + 2step; fill(40.0, n - 1)]
-            # a target that is typed in after Stop is the target, and the next arrow steps from it
-            click("Stop Motion")
-            entry.stored_string[] = join(fill("10", n), ",")
-            click(right)
-            @test stage.log[end] == [10.0 + step; fill(10.0, n - 1)]
-            click("Stop Motion")                          # so is Home
+            click(label, k = 1) = quiet() do
+                button = filter(b -> b isa Button && b.label[] == label, blocks)[k]
+                button.clicks[] = button.clicks[] + 1
+            end
+            boxes = filter(b -> b isa Textbox, blocks)
+            foreach(b -> b.stored_string[] = string(step), boxes[2:end])     # the step of each axis
+            type(target) = quiet(() -> (boxes[1].stored_string[] = join(target, ",")))
+            return click, type
+        end
+        attempt(f) = try f() catch end                    # as the window's event loop goes on after an error
+        # (label, which of the buttons with it, axis, direction)
+        arrows(n) = n == 1 ? [("<----", 1, 1, -1), ("---->", 1, 1, 1)] :
+            [("<", 1, 1, -1), (">", 1, 1, 1), ("v", 1, 2, -1), ("^", 1, 2, 1), ("v", 2, 3, -1), ("^", 2, 3, 1)][1:2n]
+        stepped(from, axis, direction) = (to = copy(from); to[axis] += direction * step; to)
+        for n in 1:3
+            # stopped on the way to `goal`; it coasts, and then stands at `here`
+            function stopped(; fails = ())
+                stage = SlowStage(n)
+                click, type = panel(stage)
+                type(goal[1:n])
+                stage.at .= here[1:n] .- 3
+                union!(stage.fails, fails)
+                attempt(() -> click("Stop Motion"))
+                empty!(stage.fails)
+                stage.at .= here[1:n]
+                empty!(stage.log)
+                return stage, click, type
+            end
+            for (label, k, axis, direction) in arrows(n)
+                stage, click, _ = stopped()
+                click(label, k)
+                first_step = stepped(here[1:n], axis, direction)
+                @test stage.log == [first_step]
+                click(label, k)                           # the steps of a new move add up again
+                @test stage.log[2:end] == [stepped(first_step, axis, direction)]
+                GLMakie.closeall()
+            end
+            right, k, _, _ = arrows(n)[2]
+            from_here, from_goal = stepped(here[1:n], 1, 1), stepped(goal[1:n], 1, 1)
+            # without a Stop, steps add to the target
+            stage = SlowStage(n)
+            click, type = panel(stage)
+            type(goal[1:n])
+            click(right, k)
+            @test stage.log == [goal[1:n], from_goal]
+            GLMakie.closeall()
+            # Stop's answer is lost, but the stage has stopped
+            stage, click, _ = stopped(; fails = (:stopmotion,))
+            click(right, k)
+            @test stage.log == [from_here]
+            GLMakie.closeall()
+            # a Home, a typed target and an arrow that are refused, and a step out of range, change nothing
+            stage, click, type = stopped()
+            push!(stage.fails, :home, :move)
             click("Home")
-            click(right)
-            @test stage.log[end] == [step; zeros(n - 1)]
+            type(goal[1:n] .+ 1)
+            click(right, k)
+            empty!(stage.fails)
+            stage.range_x = (-100.0, here[1])
+            click(right, k)
+            stage.range_x = (-100.0, 100.0)
+            @test isempty(stage.log)
+            # nor does a position that cannot be read
+            push!(stage.fails, :getposition)
+            attempt(() -> click(right, k))
+            empty!(stage.fails)
+            @test isempty(stage.log)
+            # a panel opened later knows of the Stop
+            GLMakie.closeall()
+            click, type = panel(stage)
+            @test isempty(stage.log)
+            click(right, k)
+            @test stage.log == [from_here]
+            GLMakie.closeall()
+            # a target typed in after Stop is the target, also when it is the old one, and so is Home
+            stage, click, type = stopped()
+            type(goal[1:n])
+            click(right, k)
+            @test stage.log == [goal[1:n], from_goal]
+            click("Stop Motion")
+            click("Home")
+            click(right, k)
+            @test stage.log[3:end] == [zeros(n), stepped(zeros(n), 1, 1)]
             GLMakie.closeall()
         end
     end
