@@ -130,22 +130,23 @@ function _create_display(camera, display_function; on_close, on_stop)
 
     # When the display window is closed, stop the frame reader, call on_close, abort the camera and call on_stop. on_close
     # comes before the abort, which can throw and can also not return: the light on the sample is not to stay on because
-    # the camera did not answer. The abort comes also when on_close throws. An error of the abort is logged, as the panel
-    # does with its buttons, and not thrown into the window's event loop.
+    # the camera did not answer. An error of either is logged at once, as the panel does with its buttons, and not thrown
+    # into the window's event loop: a person hears of a light that did not go off also when the camera then hangs.
     stop = Threads.Atomic{Bool}(false)
     on(events(imgplot).window_open) do open
-        if !open
-            stop[] = true  # the reader ends at its next frame; abort does not wait for it, and is safe during its wait
+        # once: a click on the window's close button reports the close twice
+        if !open && !Threads.atomic_xchg!(stop, true)   # the reader ends at its next frame; abort does not wait for it, and is safe during its wait
             try
                 on_close === nothing || on_close()
-            finally
-                try
-                    abort(camera)
-                catch e
-                    @error "Camera display: the abort failed when the window was closed; the camera may still be running" exception = (e, catch_backtrace())
-                end
-                _tell_stopped(on_stop)
+            catch e
+                @error "Camera display: on_close failed; what it switches off may still be on" exception = (e, catch_backtrace())
             end
+            try
+                abort(camera)
+            catch e
+                @error "Camera display: the abort failed when the window was closed; the camera may still be running" exception = (e, catch_backtrace())
+            end
+            _tell_stopped(on_stop)
         end
     end
 
@@ -276,11 +277,13 @@ end
 Open a GLMakie window that shows the camera's live view. Calls `live(camera)`, then reads frames with
 `getlastframe` while `camera.is_running == 1` and shows each one scaled to its maximum, with `[min max]` in the
 corner (a `nothing` frame is skipped). Closing the window stops the reader and calls `on_close()`, then
-`abort(camera)`, then `on_stop()`, the two functions if they are given. `on_close` is the place to switch a light off: it
-runs before the camera is asked to stop, so also when that fails or does not return. The camera is then still running,
-and is stopped once `on_close` has returned or thrown, so it must be quick. A failed abort is logged. `on_stop()` is also called when
+`abort(camera)`, then `on_stop()`, the two functions if they are given; an error in one of the three is logged and the next
+still runs. `on_close` is the place to switch a light off: it runs before the camera is asked to stop, so also when that
+fails or does not return. The camera waits for it, so it must be quick. `on_stop` runs after the abort, also after one that
+failed, so neither may count on a camera that stands. `on_stop()` is also called when
 `live` throws and when the live view ends with the window open; its rules are in [`gui`](@ref gui(::Camera)), and an error
-in it is logged. Returns the task that updates the display. Needs a display (under `xvfb-run` on a headless machine).
+in it is logged. Returns the task that updates the display; it can end before the camera has been asked to stop, so waiting
+for it does not make the camera free for another acquisition. Needs a display (under `xvfb-run` on a headless machine).
 """
 function start_live(camera::Camera; on_close=nothing, on_stop=nothing)
     create_display(camera, live; on_close=on_close, on_stop=on_stop)

@@ -263,15 +263,28 @@ end
             @test told[] >= 1 && closed[] == 1
             cam.is_running = 0
         end
-        # on_close runs before the camera is stopped, which may fail or not return, and an error in it does not keep the
-        # camera from being stopped
-        for (start, fails) in ((CI.live, false), (CI.live, true), (CI.sequence, false))
-            cam, order = FaultyCamera(), Pair{Symbol,Int}[]
-            quiet(() -> CI.create_display(cam, start; on_stop = () -> push!(order, :on_stop => cam.is_running),
+        # on_close runs before the camera is stopped, which may fail or not return. An error in it is logged before the
+        # camera is asked to stop, and does not keep it from being stopped. Each runs once, also for a close reported twice,
+        # as a click on the window's close button is.
+        for fails in (false, true)
+            cam, order = FaultyCamera(), Any[]
+            close_it() = (window = GLMakie.Makie.events(current_figure()).window_open; window[] = false; notify(window))
+            quiet(() -> CI.create_display(cam, CI.live; on_stop = () -> push!(order, :on_stop => cam.is_running),
                 on_close = () -> (push!(order, :on_close => cam.is_running); fails && error("a light refused"))))
-            quiet(() -> try GLMakie.closeall() catch end)
-            @test order[1:2] == [:on_close => 1, :on_stop => 0] && cam.is_running == 0
+            logs, _ = Test.collect_test_logs(close_it)
+            @test order == [:on_close => 1, :on_stop => 0] && cam.is_running == 0
+            @test count(l -> occursin("on_close failed", string(l.message)), logs) == fails
+            quiet(GLMakie.closeall)
         end
+        # while on_close waits, the frames end and the camera is not yet asked to stop
+        cam, go = FaultyCamera(), Base.Event()
+        shown = quiet(() -> CI.create_display(cam, CI.sequence; on_close = () -> wait(go)))
+        window = GLMakie.Makie.events(current_figure()).window_open
+        closing = @async (window[] = false)
+        @test soon(() -> istaskdone(shown)) && cam.is_running == 1
+        notify(go)
+        @test soon(() -> istaskdone(closing)) && cam.is_running == 0
+        quiet(GLMakie.closeall)
         # a button that the camera refuses because it is running leaves that run and its light alone
         for (button, refused) in (("Start Capture", :capture), ("Start Live", :live), ("Start Sequence", :sequence))
             cam, told = FaultyCamera(), Ref(0)
