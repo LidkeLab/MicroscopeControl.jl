@@ -803,8 +803,9 @@ Answers to the camera and laser items in 0.2.6's "Known issues" are marked "Answ
   `max_setpoint`, which scales currents. With the default nothing changes.
 - `MCS2Stage`: `move(stage, x, y)` on a three-axis stage sends nothing to z. It sent z back to where it had been read last,
   which undid a z move that was still under way.
-- `ThorcamDCXCamera`: `getdata` throws, naming the frame, when the SDK does not copy one. It returned the stack with that
-  frame black. The buffers are freed either way, as before.
+- `ThorcamDCXCamera`: `getdata` names the frames that the SDK did not copy, in an error line of the log and in the new field
+  `missing_frames`. They are black in the stack, as before, where nothing said so. When no frame was copied it throws. The
+  buffers are freed either way.
 
 ### Changed
 

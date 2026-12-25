@@ -21,6 +21,9 @@ logs an error and returns without throwing. `shutdown` closes the camera.
   `setroi!(camera)` writes it. `capture` writes both before it acquires.
 - `sequence_length`: frames per `sequence`.
 
+# Field a caller reads
+- `missing_frames::Vector{Int}`: the frames of the last `getdata` that the SDK did not copy. They are black in the stack.
+
 Frames are `UInt8`, `(roi.height, roi.width)` indexed `[y, x]`.
 
 `[limitation]` `getdata` does not wait for a sequence: it copies every sequence buffer at once, without checking
@@ -49,6 +52,7 @@ mutable struct ThorcamDCXCamera <: Camera
     data::Array{UInt8}
     pImage_Mem::Vector
     pImage_Id::Vector
+    missing_frames::Vector{Int}
 end
 
 function ThorcamDCXCamera(
@@ -70,5 +74,5 @@ function ThorcamDCXCamera(
     pImage_Mem = Vector{Any}(undef, 1)
     pImage_Id = Vector{Any}(undef, 1)
 
-    ThorcamDCXCamera(unique_id, camera_format, camera_handle, exposure_time, frame_rate,roi,capture_mode,trigger_mode, sequence_length, is_running, camerastate,bits_pixel,bytes_pixel,data, pImage_Mem, pImage_Id)
+    ThorcamDCXCamera(unique_id, camera_format, camera_handle, exposure_time, frame_rate,roi,capture_mode,trigger_mode, sequence_length, is_running, camerastate,bits_pixel,bytes_pixel,data, pImage_Mem, pImage_Id, Int[])
 end
