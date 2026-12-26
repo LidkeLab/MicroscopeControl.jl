@@ -85,7 +85,7 @@ BS.write_voltages!(::GateBackend, vx::Float64, vy::Float64) = waits((vx, vy))
 BS.openbackend!(::GateBackend) = nothing
 BS.closebackend!(::GateBackend) = nothing
 
-# --- the mouse, on a panel that is open: the display's own mouse is taken off it
+# --- the mouse, on a panel that is open: the display's own mouse is taken off it, for Makie and for `gui_act_at_press`
 function opened(panel)
     before = GLMakie.Makie.current_figure()
     shown = redirect_stdout(panel, devnull)
@@ -93,6 +93,9 @@ function opened(panel)
     @assert fig !== before
     screen = GLMakie.Makie.getscreen(fig.scene)
     GLMakie.Makie.disconnect!(screen, GLMakie.Makie.mouse_position)
+    calm(fig)
+    GLMakie.GLFW.SetCursorPosCallback(GLMakie.to_native(screen), nothing)
+    move_to(fig, (1.0, 1.0))
     return fig
 end
 the(fig, T, label = nothing) = only(filter(b -> b isa T && (label === nothing || b.label[] == label), fig.content))
@@ -103,7 +106,11 @@ end
 # Each event comes in a task of its own, as from the loop of another window. A panel that waits inside the handling of one
 # does not hold up the test, which goes on after half a second.
 event(f) = (task = @async f(); timedwait(() -> istaskdone(task), 0.5; pollint = 0.005); nothing)
-move_to(fig, p) = event(() -> events(fig).mouseposition[] = Float64.(p))
+# `seen`: also by Makie, which does not read the mouse while another window has the keyboard
+move_to(fig, p; seen = true) = event() do
+    haskey(MC._MOUSE, fig.scene) && (MC._MOUSE[fig.scene][] = Float64.(p))
+    seen && (events(fig).mouseposition[] = Float64.(p))
+end
 press(fig) = event(() -> events(fig).mousebutton[] = MouseButtonEvent(Mouse.left, Mouse.press))
 release(fig) = event(() -> events(fig).mousebutton[] = MouseButtonEvent(Mouse.left, Mouse.release))
 # To Makie a second click within 0.2 s of the window's own time is a double click, and no click.
@@ -178,8 +185,43 @@ end
         GLMakie.closeall()
     end
     fig = opened(() -> gui(GateLight()))
-    foreach(pixels -> (@test by_a_moving_hand(fig, the(fig, Toggle), pixels) == (0, 1)), (0, 3, 10, 3))
+    for pixels in (0, 3, 10)      # on when it is let go, and off at the press; it stays off
+        @test by_a_moving_hand(fig, the(fig, Toggle), pixels) == (0, 1) && STARTED == [:on]
+        @test by_a_moving_hand(fig, the(fig, Toggle), pixels) == (1, 1) && STARTED == [:off]
+    end
     @test by_a_moving_hand(fig, the(fig, Toggle), 3; off = true) == (0, 0)
+    GLMakie.closeall()
+end
+
+@testset "a stop acts from another window, and only when it is clicked" begin
+    GATE[] = Base.Event(); notify(GATE[])
+    # Makie saw the mouse at `seen` last; then it goes to `at`, with another window in front, and clicks. The commands begun.
+    function from_another_window(fig, seen, at)
+        calm(fig)
+        move_to(fig, seen); sleep(0.02)
+        empty!(STARTED)
+        move_to(fig, at; seen = false); press(fig)
+        move_to(fig, at); release(fig)                           # the window is in front now
+        sleep(0.05)
+        return copy(STARTED)
+    end
+    beside = (1.0, 1.0)
+    for (panel, stop, started, other) in ((GateCamera(), "Abort", :abort, "Start Live"), (GateStage(1), "Stop Motion", :stop, "Home"),
+                                          (GateStage(2), "Stop Motion", :stop, "Home"), (GateStage(3), "Stop Motion", :stop, "Home"))
+        fig = opened(() -> gui(panel))
+        control, ordinary = place(the(fig, Button, stop)), place(the(fig, Button, other))
+        @test from_another_window(fig, beside, control) == [started]
+        @test from_another_window(fig, control, beside) == []            # the mouse was last seen on it, and is elsewhere
+        @test from_another_window(fig, control, ordinary) == []          # the other buttons need the window in front, as in Makie
+        GLMakie.closeall()
+    end
+    light = GateLight()
+    fig = opened(() -> gui(light))
+    switch = place(the(fig, Toggle))
+    @test from_another_window(fig, beside, switch) == [] && !light.properties.is_on
+    @test by_a_moving_hand(fig, the(fig, Toggle), 0) == (0, 1) && light.properties.is_on
+    @test from_another_window(fig, switch, beside) == [] && light.properties.is_on
+    @test from_another_window(fig, beside, switch) == [:off] && !light.properties.is_on
     GLMakie.closeall()
 end
 

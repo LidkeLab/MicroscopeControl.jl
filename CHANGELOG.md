@@ -554,7 +554,7 @@ source, not observed. The checks owed on a device are the steps of `test/hardwar
   "Abort", "Stop Motion" and a light's switch-off too. In the same way a slider that was clicked while its command waited
   stayed held and followed the mouse, with a command for each step, so a light's power changed with no button pressed. What a
   click starts now runs in a task of its own, right after the event (`MicroscopeControl.gui_on`, with `at_press = true` for a
-  button that stops something, `gui_count_moved_clicks`, `gui_action` and `GuiQueue`, public and not exported, are there for a
+  button that stops something, `gui_act_at_press`, `gui_count_moved_clicks`, `gui_action` and `GuiQueue`, public and not exported, are there for a
   panel outside this package). With it:
   - "Stop Motion" acts during a move that waits for its end (`ProScanStage`), also when the panel is the only window open.
     An arrow clicked meanwhile sends the next move. The move that was replaced or stopped is logged as information and is no
@@ -565,9 +565,13 @@ source, not observed. The checks owed on a device are the steps of `test/hardwar
   - A light's switch stays as it was clicked until the command has ended. It went back by itself during a switch-on that took
     longer than half a second, so a click to switch off was a second switch-on. After a switch-off that failed at once it
     stayed drawn as off.
-  - "Abort", "Stop Motion" and "Stop Device" act when the mouse button goes down. Every other button, and a
-    light's switch, counts a click also when the hand moves while it holds the mouse button down, if it lets go on the
-    control. Makie takes a movement of 2 pixels for a drag, and no click was counted, on any of them.
+  - What stops something acts when the mouse button goes down on it: "Abort", "Stop Motion", "Stop Device", a shutter's
+    "Close", and a light's switch when the click switches it off. It does so also when the click comes from another window
+    and brings the panel to the front. The first such click did nothing, because Makie does not read the mouse while another
+    window has the keyboard.
+  - Every other button, and a light's switch when it is switched on, counts a click also when the hand moves while it holds
+    the mouse button down, if it lets go on the control. Makie takes a movement of 2 pixels for a drag, and no click was
+    counted, on any button or switch. As before, the first click from another window only brings the panel to the front.
   - An error that a button's command throws is logged with the button's name.
   A program that sets `button.clicks[]` or `toggle.active[]` of a panel itself gets the result when the task has run, and no
   longer before the next line. Tested with real mouse events on simulated devices; not run on a device.

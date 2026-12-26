@@ -8,9 +8,11 @@
 # hands its work to a task returns at once, and none of this happens.
 #
 # A drag also comes of a hand that moves by 2 pixels or more while it holds the mouse button down, and Makie's button or toggle
-# then counts no click. So a button that stops something acts at the press, and for the others such a click is counted here.
-using GLMakie: Button, Consume, Toggle, events, on
-using GLMakie.Makie: Mouse, addmouseevents!, mouseposition_px, onmouseleftdragstop
+# then counts no click. And the first click that comes from another window does nothing, because Makie has not read the mouse
+# meanwhile. So a control that stops something acts at the press and from anywhere. For the others a click by a moving hand is
+# counted here, and the first click from another window only brings the panel to the front, as in any Makie window.
+using GLMakie: GLMakie, Button, Consume, Toggle, events, on
+using GLMakie.Makie: Mouse, addmouseevents!, getscreen, onmouseleftdragstop
 
 """
     gui_action(f, what::AbstractString) -> Task
@@ -60,26 +62,61 @@ function _count_moved_clicks(click, control)
     return nothing
 end
 
+# Where the mouse is, for each window, as GLFW tells it: in the order of the events, so at a press it is the place of that
+# press. Makie's own position is read once a frame, and not at all while another window has the keyboard. A press that comes
+# from another window would be taken for one at the place where the mouse was last seen.
+const _MOUSE = WeakKeyDict{Any,Base.RefValue{Any}}()
+
+_mouse(scene) = get!(_MOUSE, GLMakie.Makie.root(scene)) do
+    place, watched, window_events = Ref{Any}(nothing), Ref{Any}(nothing), events(scene)
+    on(window_events.tick) do _      # the window opens after the panel is built
+        screen = getscreen(scene, GLMakie)
+        screen isa GLMakie.Screen && screen !== watched[] || return
+        watched[] = screen
+        window = GLMakie.to_native(screen)
+        note(x, y) = (place[] = GLMakie.correct_mouse(screen, x, y); nothing)
+        note(GLMakie.GLFW.GetCursorPos(window)...)
+        GLMakie.GLFW.SetCursorPosCallback(window, (_, x, y) -> note(x, y))
+    end
+    place
+end
+
 const _ACT_AT_PRESS = WeakKeyDict{Any,Nothing}()
 
-# The click is counted at the press, and the button does not see that press: it would count another at the release. While the
-# mouse button is held the button has the color of a pressed one.
-function _act_at_press(button)
-    haskey(_ACT_AT_PRESS, button) && return nothing
-    _ACT_AT_PRESS[button] = nothing
-    scene, hover, held = button.blockscene, button.buttoncolor_hover[], Ref(false)
-    on(scene, events(scene).mousebutton; priority = 3) do event
+"""
+    gui_act_at_press(control::Union{Button,Toggle})
+
+Let a control that stops something act when the mouse button goes down on it, also when that click comes from another window
+and brings this one to the front. For a button this is each click (`gui_on(f, button; at_press = true)` does it). For a
+toggle it is the click that switches it off; one that switches it on counts when it is let go, in a window that is in front.
+A second call for the same control does nothing. Public, not exported.
+"""
+function gui_act_at_press(button::Button)
+    hover = button.buttoncolor_hover[]
+    pressed() = (hover = button.buttoncolor_hover[]; button.buttoncolor_hover[] = button.buttoncolor_active[]; button.clicks[] += 1)
+    _act_at_press(pressed, button, () -> true, () -> button.buttoncolor_hover[] = hover)     # shows its color while it is held
+end
+gui_act_at_press(toggle::Toggle) = _act_at_press(() -> toggle.active[] = false, toggle, () -> toggle.active[], () -> nothing)
+
+# `act()` at a press on `control` while `when()`, and `let_go()` at the release. The control itself sees neither of the two: it
+# would act again at the release.
+function _act_at_press(act, control, when, let_go)
+    haskey(_ACT_AT_PRESS, control) && return nothing
+    _ACT_AT_PRESS[control] = nothing
+    scene, held = control.blockscene, Ref(false)
+    mouse, noted = _mouse(scene), events(scene).mouseposition
+    on(events(scene).mousebutton; priority = 3) do event
         event.button == Mouse.left || return Consume(false)
-        if event.action == Mouse.press && mouseposition_px(scene) in button.layoutobservables.computedbbox[]
-            held[], hover = true, button.buttoncolor_hover[]
-            button.buttoncolor_hover[] = button.buttoncolor_active[]
-            button.clicks[] += 1
-            return Consume(true)
-        elseif event.action == Mouse.release && held[]
+        if event.action == Mouse.release
+            held[] || return Consume(false)
             held[] = false
-            button.buttoncolor_hover[] = hover
+            let_go()
+            return Consume(true)
         end
-        return Consume(false)
+        when() && GLMakie.Point2f(something(mouse[], noted[])) in control.layoutobservables.computedbbox[] || return Consume(false)
+        held[] = true
+        act()
+        return Consume(true)
     end
     return nothing
 end
@@ -91,12 +128,12 @@ end
 `on(f, observable)` for a command of a panel: when `observable` changes, `f(value)` runs as a [`gui_action`](@ref) and not
 inside the handling of the mouse or the key. The second form is for the clicks of a button, in a [`GuiQueue`](@ref) if one is
 given. A click counts also when the hand moves meanwhile ([`gui_count_moved_clicks`](@ref)). With `at_press = true`, for a
-button that stops something, it counts when the mouse button goes down, and not when it is let go. Public, not exported.
+button that stops something, it counts when the mouse button goes down ([`gui_act_at_press`](@ref)). Public, not exported.
 """
 gui_on(f, observable, what::AbstractString) = on(value -> (gui_action(() -> f(value), what); nothing), observable)
 
 function gui_on(f, button::Button, queue = nothing; at_press::Bool = false, what::AbstractString = "Panel: " * string(button.label[]))
-    at_press ? _act_at_press(button) : gui_count_moved_clicks(button)
+    at_press ? gui_act_at_press(button) : gui_count_moved_clicks(button)
     queue === nothing && return gui_on(f, button.clicks, what)
     return on(value -> queue(() -> f(value)), button.clicks)
 end

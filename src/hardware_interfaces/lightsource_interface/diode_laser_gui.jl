@@ -175,7 +175,8 @@ Refresh failures are logged and retried; closing the window stops polling.
 function _attach_output_toggle!(fig, row, laser::LightSource, message; queue = MicroscopeControl.GuiQueue("Light panel"))
     label(is_on) = is_on ? "output on" : "output off"
     toggle = Toggle(fig[row, 1], active=laser.properties.is_on, halign=:left)
-    MicroscopeControl.gui_count_moved_clicks(toggle)
+    MicroscopeControl.gui_act_at_press(toggle)           # a click that switches off
+    MicroscopeControl.gui_count_moved_clicks(toggle)     # one that switches on
     status = Observable(label(laser.properties.is_on))
     Label(fig[row, 2], status)
     correcting = Ref(false)

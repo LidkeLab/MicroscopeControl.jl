@@ -14,7 +14,7 @@ function _shutter_panel(sh::ShutterTTL)
     open_button = Button(fig[4, 1]; label="Open")
     close_button = Button(fig[4, 2]; label="Close")
     for (button, command) in ((open_button, open_shutter), (close_button, close_shutter))
-        gui_on(button) do _
+        gui_on(button; at_press = command === close_shutter) do _
             try
                 command(sh)
                 message.text = ""
