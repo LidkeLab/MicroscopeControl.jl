@@ -147,6 +147,64 @@ end
     GLMakie.closeall()
 end
 
+# One press and release, the hand moving by `pixels` in between; `off`: it leaves the control before it lets go. The number of
+# commands begun before the release, and after it.
+function by_a_moving_hand(fig, control, pixels; off = false)
+    calm(fig)
+    empty!(STARTED)
+    p = place(control)
+    move_to(fig, p); press(fig)
+    move_to(fig, p .+ (pixels / 2, 0)); move_to(fig, p .+ (pixels, 0))
+    off && move_to(fig, p .+ (0, 100))
+    sleep(0.02)
+    before = length(STARTED)
+    release(fig)
+    sleep(0.02)
+    return before, length(STARTED)
+end
+
+@testset "a click by a hand that moves counts, and Abort and Stop act at the press" begin
+    GATE[] = Base.Event(); notify(GATE[])                        # nothing waits here
+    fig = opened(() -> gui(GateCamera()))
+    foreach(pixels -> (@test by_a_moving_hand(fig, the(fig, Button, "Abort"), pixels) == (1, 1)), (0, 3, 10))
+    @test by_a_moving_hand(fig, the(fig, Button, "Abort"), 0; off = true) == (1, 1)
+    GLMakie.closeall()
+    for n in 1:3
+        fig = opened(() -> gui(GateStage(n)))
+        stop, arrow = the(fig, Button, "Stop Motion"), the(fig, Button, n == 1 ? "---->" : ">")
+        foreach(pixels -> (@test by_a_moving_hand(fig, stop, pixels) == (1, 1)), (0, 3, 10))
+        foreach(pixels -> (@test by_a_moving_hand(fig, arrow, pixels) == (0, 1)), (0, 3, 10))
+        @test by_a_moving_hand(fig, arrow, 3; off = true) == (0, 0)      # letting go beside it takes the click back
+        GLMakie.closeall()
+    end
+    fig = opened(() -> gui(GateLight()))
+    foreach(pixels -> (@test by_a_moving_hand(fig, the(fig, Toggle), pixels) == (0, 1)), (0, 3, 10, 3))
+    @test by_a_moving_hand(fig, the(fig, Toggle), 3; off = true) == (0, 0)
+    GLMakie.closeall()
+end
+
+@testset "`gui_on` in a window outside the package" begin
+    fig = opened() do
+        figure = Figure()
+        stop, go = Button(figure[1, 1]; label = "Stop"), Button(figure[2, 1]; label = "Go")
+        for _ in 1:2      # a second listener acts beside the first one, and no click counts twice
+            MC.gui_on(_ -> push!(STARTED, :stop), stop; at_press = true)
+            MC.gui_on(_ -> push!(STARTED, :go), go)
+        end
+        display(GLMakie.Screen(), figure)
+        figure
+    end
+    stop, go = the(fig, Button, "Stop"), the(fig, Button, "Go")
+    hover = stop.buttoncolor_hover[]
+    foreach(pixels -> (@test by_a_moving_hand(fig, stop, pixels) == (2, 2)), (0, 5))
+    foreach(pixels -> (@test by_a_moving_hand(fig, go, pixels) == (0, 2)), (0, 5))
+    @test stop.buttoncolor_hover[] == hover
+    empty!(STARTED)
+    Main.acted(() -> (stop.clicks[] += 1)); Main.acted(() -> (go.clicks[] += 1))     # by a program
+    @test STARTED == [:stop, :stop, :go, :go]
+    GLMakie.closeall()
+end
+
 @testset "a light's switch" begin
     light = GateLight()
     fig = opened(() -> gui(light))

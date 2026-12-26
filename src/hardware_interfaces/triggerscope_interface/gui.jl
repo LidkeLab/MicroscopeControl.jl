@@ -35,7 +35,7 @@ function gui(trig::TRIG)
         return nothing
     end
 
-    MicroscopeControl.gui_on(stopbutton, queue) do event
+    MicroscopeControl.gui_on(stopbutton, queue; at_press = true) do event
         shutdown(trig)
     end
 

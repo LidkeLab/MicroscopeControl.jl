@@ -44,6 +44,7 @@ function gui(dev::BeamSteerer)
         end
     end
     # The sliders go back at the click, so that one that is moved while Zero is under way keeps its new value.
+    MicroscopeControl.gui_count_moved_clicks(zero_button)
     on(zero_button.clicks) do _
         syncing[] = true
         try

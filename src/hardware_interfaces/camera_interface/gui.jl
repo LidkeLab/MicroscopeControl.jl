@@ -16,10 +16,10 @@ function create_label_textbox(figure, row, placeholder, callback)
 end
 
 
-function create_button(figure, row, column, label, action, camera)
+function create_button(figure, row, column, label, action, camera; at_press=false)
     button = Button(figure[row, column], label=label)
     # A camera command can throw (a capture or sequence whose frame wait timed out, a camera that is shut down): it is logged.
-    MicroscopeControl.gui_on(_ -> action(camera), button.clicks, "Camera panel: $label")
+    MicroscopeControl.gui_on(_ -> action(camera), button; at_press, what = "Camera panel: $label")
     return button
 end
 
@@ -242,7 +242,7 @@ function gui(camera::Camera; on_stop=nothing)
     labels = ["Start Live", "Start Capture", "Start Sequence", "Abort"]
     actions = [start(start_live), start(start_capture), start(start_sequence), abort_and_tell]
     for (index, (label, action)) in enumerate(zip(labels, actions))
-        create_button(control_fig, index + 5, 1, label, action, camera)
+        create_button(control_fig, index + 5, 1, label, action, camera; at_press = label == "Abort")
     end
 
     id = _idtext(camera.unique_id)

@@ -41,9 +41,9 @@ list_skills
 
 Helpers that are not public in `MicroscopeControl` itself: the HDF5 helpers, the shared-library paths (each can be
 overridden with an environment variable, `MICROSCOPECONTROL_LIBDCAM` or `MICROSCOPECONTROL_LIBMADLIB`), and the
-containers that re-export the interfaces and drivers. `gui_initialize`, `gui_on`, `gui_action` and `GuiQueue`, which the
-interfaces' panels call, are declared `public` in `MicroscopeControl`, so they are listed above under "Instruments and
-systems".
+containers that re-export the interfaces and drivers. `gui_initialize`, `gui_on`, `gui_count_moved_clicks`, `gui_action`
+and `GuiQueue`, which the interfaces' panels call, are declared `public` in `MicroscopeControl`, so they are listed above
+under "Instruments and systems".
 
 Every "Internals" section of the API pages lists what is not public in `MicroscopeControl`, and some of it is public in
 the module that owns it. A helper that one package module takes from another (`Libraries.isavailable`, the diode-laser

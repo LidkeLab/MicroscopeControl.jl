@@ -64,6 +64,7 @@ function _attach_readout!(fig, row, laser::DiodeLaser)
     controls = GridLayout(fig[row+1, 1:3]; tellwidth=false, halign=:left)
     read_button = Button(controls[1, 1], label="Read")
     poll = Toggle(controls[1, 2], active=false)
+    MicroscopeControl.gui_count_moved_clicks(poll)
     Label(controls[1, 3], "Poll (2 Hz)")
 
     function refresh()
@@ -174,6 +175,7 @@ Refresh failures are logged and retried; closing the window stops polling.
 function _attach_output_toggle!(fig, row, laser::LightSource, message; queue = MicroscopeControl.GuiQueue("Light panel"))
     label(is_on) = is_on ? "output on" : "output off"
     toggle = Toggle(fig[row, 1], active=laser.properties.is_on, halign=:left)
+    MicroscopeControl.gui_count_moved_clicks(toggle)
     status = Observable(label(laser.properties.is_on))
     Label(fig[row, 2], status)
     correcting = Ref(false)

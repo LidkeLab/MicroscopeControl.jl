@@ -226,7 +226,7 @@ function gui1d(stage::Stage)
         getposition(stage)
         xposition[] = stage.real_x
     end
-    MicroscopeControl.gui_on(control_buttons[2]) do stop_motion_click
+    MicroscopeControl.gui_on(control_buttons[2]; at_press = true) do stop_motion_click
         if stage.connectionstatus == false
             @error "Stage not connected"
             return
@@ -462,7 +462,7 @@ function gui2d(stage::Stage)
         xposition[] = stage.real_x
         yposition[] = stage.real_y
     end
-    MicroscopeControl.gui_on(control_buttons[2]) do stop_motion_click
+    MicroscopeControl.gui_on(control_buttons[2]; at_press = true) do stop_motion_click
         if stage.connectionstatus == false
             @error "Stage not connected"
             return
@@ -727,7 +727,7 @@ function gui3d(stage::Stage)
         yposition[] = stage.real_y
         zposition[] = stage.real_z
     end
-    MicroscopeControl.gui_on(control_buttons[2]) do stop_motion_click
+    MicroscopeControl.gui_on(control_buttons[2]; at_press = true) do stop_motion_click
         if stage.connectionstatus == false
             @error "Stage not connected"
             return

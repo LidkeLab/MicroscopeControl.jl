@@ -60,7 +60,7 @@ function gui(positioner::Zpositioner)
 
     # Stop motion
     stop_button = Button(fig, label="STOP MOTION")
-    MicroscopeControl.gui_on(stop_button) do mb
+    MicroscopeControl.gui_on(stop_button; at_press = true) do mb
         if !positioner.connectionstatus
             @error "Stage is not connected!"
             return

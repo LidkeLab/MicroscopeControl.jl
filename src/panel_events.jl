@@ -6,7 +6,11 @@
 # without a click; a slider stays held and follows the mouse, with a command for each step. And a panel that is the only
 # window open does nothing at all until the listener returns, so its Stop cannot be pressed during a move. A listener that
 # hands its work to a task returns at once, and none of this happens.
-using GLMakie: Button, on
+#
+# A drag also comes of a hand that moves by 2 pixels or more while it holds the mouse button down, and Makie's button or toggle
+# then counts no click. So a button that stops something acts at the press, and for the others such a click is counted here.
+using GLMakie: Button, Consume, Toggle, events, on
+using GLMakie.Makie: Mouse, addmouseevents!, mouseposition_px, onmouseleftdragstop
 
 """
     gui_action(f, what::AbstractString) -> Task
@@ -33,16 +37,69 @@ catch e
 end
 
 """
+    gui_count_moved_clicks(control::Union{Button,Toggle})
+
+Let a click on `control` count also when the hand moves while it holds the mouse button down, if it lets go on `control`.
+Makie takes a movement of 2 pixels for a drag and counts no click. `gui_on` does it for a button; a panel calls it for a
+toggle. A second call for the same control does nothing. Public, not exported.
+"""
+gui_count_moved_clicks(button::Button) = _count_moved_clicks(() -> button.clicks[] += 1, button)
+gui_count_moved_clicks(toggle::Toggle) = _count_moved_clicks(() -> toggle.active[] = !toggle.active[], toggle)
+
+const _MOVED_CLICKS_COUNT = WeakKeyDict{Any,Nothing}()
+
+function _count_moved_clicks(click, control)
+    haskey(_MOVED_CLICKS_COUNT, control) && return nothing
+    _MOVED_CLICKS_COUNT[control] = nothing
+    area = control.layoutobservables.computedbbox
+    mouse = addmouseevents!(control.blockscene, area; priority = 2)     # before the control's own, which ends the event
+    onmouseleftdragstop(mouse) do event
+        event.px in area[] && click()
+        return Consume(false)
+    end
+    return nothing
+end
+
+const _ACT_AT_PRESS = WeakKeyDict{Any,Nothing}()
+
+# The click is counted at the press, and the button does not see that press: it would count another at the release. While the
+# mouse button is held the button has the color of a pressed one.
+function _act_at_press(button)
+    haskey(_ACT_AT_PRESS, button) && return nothing
+    _ACT_AT_PRESS[button] = nothing
+    scene, hover, held = button.blockscene, button.buttoncolor_hover[], Ref(false)
+    on(scene, events(scene).mousebutton; priority = 3) do event
+        event.button == Mouse.left || return Consume(false)
+        if event.action == Mouse.press && mouseposition_px(scene) in button.layoutobservables.computedbbox[]
+            held[], hover = true, button.buttoncolor_hover[]
+            button.buttoncolor_hover[] = button.buttoncolor_active[]
+            button.clicks[] += 1
+            return Consume(true)
+        elseif event.action == Mouse.release && held[]
+            held[] = false
+            button.buttoncolor_hover[] = hover
+        end
+        return Consume(false)
+    end
+    return nothing
+end
+
+"""
     gui_on(f, observable, what::AbstractString)
-    gui_on(f, button::Button)
-    gui_on(f, button::Button, queue::GuiQueue)
+    gui_on(f, button::Button, [queue::GuiQueue]; at_press = false, what = "Panel: <the button's label>")
 
 `on(f, observable)` for a command of a panel: when `observable` changes, `f(value)` runs as a [`gui_action`](@ref) and not
-inside the handling of the mouse or the key. The second form is for the clicks of a button, named by its label; the third
-runs them in a [`GuiQueue`](@ref). Public, not exported.
+inside the handling of the mouse or the key. The second form is for the clicks of a button, in a [`GuiQueue`](@ref) if one is
+given. A click counts also when the hand moves meanwhile ([`gui_count_moved_clicks`](@ref)). With `at_press = true`, for a
+button that stops something, it counts when the mouse button goes down, and not when it is let go. Public, not exported.
 """
 gui_on(f, observable, what::AbstractString) = on(value -> (gui_action(() -> f(value), what); nothing), observable)
-gui_on(f, button::Button) = gui_on(f, button.clicks, "Panel: " * string(button.label[]))
+
+function gui_on(f, button::Button, queue = nothing; at_press::Bool = false, what::AbstractString = "Panel: " * string(button.label[]))
+    at_press ? _act_at_press(button) : gui_count_moved_clicks(button)
+    queue === nothing && return gui_on(f, button.clicks, what)
+    return on(value -> queue(() -> f(value)), button.clicks)
+end
 
 """
     GuiQueue(what::AbstractString)
@@ -73,4 +130,3 @@ function (queue::GuiQueue)(f, key = nothing)
     end
     return nothing
 end
-gui_on(f, button::Button, queue::GuiQueue) = on(value -> queue(() -> f(value)), button.clicks)
