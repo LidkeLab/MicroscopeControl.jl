@@ -29,12 +29,13 @@ function gui(trig::TRIG)
     trig_gui_fig[1,1] = startbutton = Button(trig_gui_fig, label="Start Device")
     trig_gui_fig[2,1] = stopbutton = Button(trig_gui_fig, label="Stop Device")
     
-    MicroscopeControl.gui_on(startbutton) do event
+    queue = MicroscopeControl.GuiQueue("Triggerscope panel")     # Stop Device waits for the end of a Start Device
+    MicroscopeControl.gui_on(startbutton, queue) do event
         MicroscopeControl.gui_initialize(trig, "Triggerscope")
         return nothing
     end
 
-    MicroscopeControl.gui_on(stopbutton) do event
+    MicroscopeControl.gui_on(stopbutton, queue) do event
         shutdown(trig)
     end
 

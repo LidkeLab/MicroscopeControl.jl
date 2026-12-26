@@ -78,8 +78,8 @@ function _attach_readout!(fig, row, laser::DiodeLaser)
 
     timer = Ref{Union{Nothing,Timer}}(nothing)
     function stop_polling()
-        timer[] === nothing || close(timer[])
-        timer[] = nothing
+        old, timer[] = timer[], nothing
+        old === nothing || MicroscopeControl.gui_action(() -> close(old), "Laser panel: polling")     # `close` waits
         return nothing
     end
     on(poll.active) do active
@@ -93,22 +93,23 @@ function _attach_readout!(fig, row, laser::DiodeLaser)
 end
 
 """
-    _attach_setpoint!(fig, laser, range, startvalue, command!, describe)
+    _attach_setpoint!(fig, laser, range, startvalue, command!, describe; queue = GuiQueue("Light panel"))
 
-The slider and textbox share one guarded command path. A slider change calls
-`command!(x)` once. A textbox submission moves the slider under a guard and
+The slider and textbox share one guarded command path. A slider that has come to
+rest has called `command!(x)` with its last value. A textbox submission moves the slider under a guard and
 then commands once, even when the selected value did not change. The textbox
 follows slider changes. The "commanded" line is refreshed from
 `describe()` only after the command returned, so a refused request shows as
-refused instead of as a value the device does not hold. A command runs after the
-mouse event, one at a time, and a slider that moves on meanwhile sends only the
-level it has when the command before has ended (`MicroscopeControl.GuiNewest`).
+refused instead of as a value the device does not hold. The commands run after the
+mouse event, one at a time in `queue` (a `MicroscopeControl.GuiQueue`), and a slider that
+moves on meanwhile sends only the level it has when its turn comes.
 
 The textbox accepts only a number within `[first(range), last(range)]`, the
 same bounds the driver enforces; anything else is not applied and the box's
 border turns red until it is corrected. The bounds are printed beside it.
 """
-function _attach_setpoint!(fig, laser::LightSource, range, startvalue, command!, describe)
+function _attach_setpoint!(fig, laser::LightSource, range, startvalue, command!, describe;
+                           queue = MicroscopeControl.GuiQueue("Light panel"))
     lo, hi = first(range), last(range)
     startvalue = isfinite(startvalue) && lo <= startvalue <= hi ? startvalue : lo
     slider = Slider(fig[2, 1], range=range, startvalue=startvalue, width=460, linewidth=24,
@@ -119,8 +120,7 @@ function _attach_setpoint!(fig, laser::LightSource, range, startvalue, command!,
     commanded = Label(fig[3, 1:3], describe(); halign=:left, tellwidth=false)
     message = Label(fig[4, 1:3], ""; halign=:left, color=:firebrick, tellwidth=false)
     moving_slider = Ref(false)
-    newest = MicroscopeControl.GuiNewest("Light panel: level")
-    command(x) = newest() do
+    command(x, key = nothing) = queue(key) do
         try
             command!(x)
             message.text = ""
@@ -148,13 +148,13 @@ function _attach_setpoint!(fig, laser::LightSource, range, startvalue, command!,
     # on (not lift): construction must issue no hardware command.
     on(slider.value) do x
         textbox.displayed_string[] = string(x)
-        moving_slider[] || command(Float64(x))
+        moving_slider[] || command(Float64(x), :level)
     end
     return message
 end
 
 """
-    _attach_output_toggle!(fig, row, laser, message)
+    _attach_output_toggle!(fig, row, laser, message; queue = GuiQueue("Light panel"))
 
 On/off toggle, initialised from `properties.is_on` so opening the panel does not
 impose a state. The slider's lowest position is not "off"; this is.
@@ -163,14 +163,15 @@ The label follows the driver, not the click: after every command it shows
 `properties.is_on`, whatever the command did, and if the toggle disagrees (a
 failed `light_off` leaves the diode on) the toggle is put back, under a guard
 that keeps the correction from firing `light_on`/`light_off` again. A command
-runs after the mouse event, and the toggle can be clicked while it runs: until
-the last command has ended the toggle stays as it was clicked. Returns
+runs after the mouse event. A switch-off goes at once; a switch-on takes its turn
+in `queue`, so the light comes on at the last level that was asked for before it.
+Until the last command has ended the toggle stays as it was clicked. Returns
 `(; toggle, status, poll_task)`, including the label's `Observable{String}`
 and the polling task. Every 0.5 s that sticky task refreshes the driver's
 report on the thread that built the panel, without commanding the light.
 Refresh failures are logged and retried; closing the window stops polling.
 """
-function _attach_output_toggle!(fig, row, laser::LightSource, message)
+function _attach_output_toggle!(fig, row, laser::LightSource, message; queue = MicroscopeControl.GuiQueue("Light panel"))
     label(is_on) = is_on ? "output on" : "output off"
     toggle = Toggle(fig[row, 1], active=laser.properties.is_on, halign=:left)
     status = Observable(label(laser.properties.is_on))
@@ -193,24 +194,40 @@ function _attach_output_toggle!(fig, row, laser::LightSource, message)
     # A failed level command can darken the light too. Refresh when the
     # setpoint callback publishes its result, without issuing another command.
     on(_ -> refresh(), message.text)
+    switching_off = Ref{Union{Nothing,Task}}(nothing)
+    function ended(click, text)
+        under_way[] -= 1
+        if click == clicks[]
+            message.text = text
+        else      # a later click overtook it: that one's result is the one to show
+            isempty(text) || @info "Light panel: a command that a later click overtook ended with an error" text
+            refresh()
+        end
+        return nothing
+    end
+    function switch(command!, click, clicked)
+        text = try
+            command!(laser)
+            ""
+        catch e
+            "refused: " * _panel_message(e)
+        end
+        # Makie drops an animation that starts during another one: put back at once, the toggle would stay drawn as clicked.
+        toggle.active[] == laser.properties.is_on ||
+            sleep(max(0.0, 2 * toggle.toggleduration[] - (time() - clicked)))
+        return ended(click, text)
+    end
     on(toggle.active) do x
         correcting[] && return
         under_way[] += 1
-        click = clicks[] += 1
-        MicroscopeControl.gui_action("Light panel: output") do
-            text = try
-                x ? light_on(laser) : light_off(laser)
-                ""
-            catch e
-                "refused: " * _panel_message(e)
+        click, clicked = (clicks[] += 1), time()
+        if x
+            queue() do
+                switching_off[] === nothing || wait(switching_off[])
+                click == clicks[] ? switch(light_on, click, clicked) : ended(click, "")     # taken back before its turn
             end
-            under_way[] -= 1
-            if click == clicks[]
-                message.text = text
-            else      # a click that came later: its result is the one to show, and this one was overtaken by it
-                isempty(text) || @info "Light panel: a command that a later click overtook ended with an error" text
-                refresh()
-            end
+        else
+            switching_off[] = MicroscopeControl.gui_action(() -> switch(light_off, click, clicked), "Light panel")
         end
     end
     polling = Ref(true)
@@ -270,8 +287,9 @@ function current_panel(laser::DiodeLaser)
     start = isfinite(laser.drive_current) && lo <= laser.drive_current <= hi ? laser.drive_current : lo
     describe() = isnan(laser.drive_current) ? "commanded: nothing yet" :
                  "commanded: $(laser.drive_current) mA"
-    message = _attach_setpoint!(fig, laser, lo:0.1:hi, start, x -> setcurrent!(laser, x), describe)
-    _attach_output_toggle!(fig, 5, laser, message)
+    queue = MicroscopeControl.GuiQueue("Laser panel")
+    message = _attach_setpoint!(fig, laser, lo:0.1:hi, start, x -> setcurrent!(laser, x), describe; queue)
+    _attach_output_toggle!(fig, 5, laser, message; queue)
     _attach_readout!(fig, 6, laser)
     return _show_panel(fig, laser)
 end
@@ -298,8 +316,9 @@ function power_panel(laser::DiodeLaser)
             pd.output_power_requested : lo
     describe() = isnan(pd.output_power_requested) ? "commanded: nothing yet" :
                  "commanded: $(pd.output_power_requested) mW (loop holds $(round(pd.photocurrent_requested * 1e6; digits=3)) µA)"
-    message = _attach_setpoint!(fig, laser, lo:0.1:hi, start, x -> setoutputpower!(laser, x), describe)
-    _attach_output_toggle!(fig, 5, laser, message)
+    queue = MicroscopeControl.GuiQueue("Laser panel")
+    message = _attach_setpoint!(fig, laser, lo:0.1:hi, start, x -> setoutputpower!(laser, x), describe; queue)
+    _attach_output_toggle!(fig, 5, laser, message; queue)
     _attach_readout!(fig, 6, laser)
     return _show_panel(fig, laser)
 end

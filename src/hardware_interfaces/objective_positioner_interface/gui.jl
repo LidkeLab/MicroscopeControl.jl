@@ -42,9 +42,7 @@ function gui(positioner::Zpositioner)
         val = targ_pos[]
         targ_pos[] = val + x
 
-        @async begin 
-            move(positioner, x)
-        end
+        MicroscopeControl.gui_action(() -> move(positioner, x), "Panel: move")
     end
 
     # get position

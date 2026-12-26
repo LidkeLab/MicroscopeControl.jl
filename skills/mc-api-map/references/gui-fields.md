@@ -37,7 +37,7 @@ move to end by default (`wait = true`), and the panel stays usable meanwhile, si
 own (`MicroscopeControl.gui_on`). The panel's Home button fails on both (`home` is not implemented): the
 panel logs `Stage move refused`. The shared panels' steps start at
 `StageInterface.panel_step(stage)`: 0.1 for every stage except `ProScanStage`, whose controller moves in whole um, so it
-starts at 1.0 (the step boxes show it as their placeholder). The Stop button throws on `NanoScanZStage`, whose controller has no stop command.
+starts at 1.0 (the step boxes show it as their placeholder). The Stop button logs an error on `NanoScanZStage`, whose controller has no stop command.
 
 **[guarantee, 0.2.7-DEV]** (since 0.2.7) Step boxes accept only finite, positive numbers. The panels
 catch and log refused moves and restore the previous target and its display (before 0.3.0-DEV only the 2D panel did).

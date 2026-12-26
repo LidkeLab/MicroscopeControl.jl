@@ -107,6 +107,7 @@ mutable struct ProScanStage <: Stage
     tolerance::Float64
     move_timeout_s::Float64
     info::Dict{String,String}
+    moves::Int                         # moves the controller has accepted, for one that waits to see that a later one came
 end
 
 function ProScanStage(; range_x, range_y, stagelabel::AbstractString = "ProScan II", link::PriorLink = HidLink(),
@@ -114,7 +115,7 @@ function ProScanStage(; range_x, range_y, stagelabel::AbstractString = "ProScan 
     return ProScanStage(link, String(stagelabel), "um", 2, false, check_range("range_x", range_x),
                         check_range("range_y", range_y), 0.0, 0.0, 0.0, 0.0, check_percent("speed", speed),
                         check_percent("acceleration", acceleration), check_positive("tolerance", tolerance),
-                        check_positive("move_timeout_s", move_timeout_s), Dict{String,String}())
+                        check_positive("move_timeout_s", move_timeout_s), Dict{String,String}(), 0)
 end
 
 # --- lifecycle ---------------------------------------------------------------------------------------------------------
@@ -234,6 +235,7 @@ function StageInterface.move(s::ProScanStage, x::Real, y::Real; wait::Bool = tru
     expect(s.link, "G,$tx,$ty", "R")
     s.targ_x = tx
     s.targ_y = ty
+    s.moves += 1
     wait && wait_for_move(s, Float64(tx), Float64(ty))
     return nothing
 end
@@ -259,14 +261,18 @@ target and without an error line, so the check names the `LMT` answer. Not expor
 wait_idle(s::ProScanStage) = wait_for_move(s, s.targ_x, s.targ_y)
 
 # `wait_idle` against the target `(tx, ty)` a `move` sent, so that a move accepted meanwhile is not mistaken for this one.
+# It then asks no more: several moves that each waited for the end of the last one would keep the link busy, and a
+# `stopmotion` would not get its turn.
 function wait_for_move(s::ProScanStage, tx::Float64, ty::Float64)
-    ended = poll_move(() -> read_position(s), () -> is_moving_answer("\$,S", ask(s.link, "\$,S")::String), s.link,
-                      s.move_timeout_s)
+    mine = s.moves
+    replaced() = s.moves != mine && (s.targ_x, s.targ_y) != (tx, ty)
+    ended = poll_move(() -> read_position(s), () -> !replaced() && is_moving_answer("\$,S", ask(s.link, "\$,S")::String),
+                      s.link, s.move_timeout_s)
     x, y = read_position(s)
     where_text = "at ($x, $y) um, target ($tx, $ty) um"
     ended || error("ProScanStage: the move had not ended after $(s.move_timeout_s) s, $where_text; the controller " *
                    "was not told to stop")
-    (s.targ_x, s.targ_y) == (tx, ty) ||
+    replaced() &&
         error("ProScanStage: another move was accepted while this one waited (this move's target ($tx, $ty) um, the " *
               "stage's target now ($(s.targ_x), $(s.targ_y)) um); the stage is $where_text")
     if abs(x - tx) > s.tolerance || abs(y - ty) > s.tolerance

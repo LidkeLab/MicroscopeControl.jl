@@ -176,8 +176,8 @@ source, not observed. The checks owed on a device are the steps of `test/hardwar
     is the controller's step count, not a measurement (no encoders). A position answer that is not a finite number is
     an error and is never stored. `wait = false` returns after `R`; the unexported
     `PriorScientific.wait_idle(stage)` does the waiting and checking later. The link's lock is held per exchange, so
-    `stopmotion` from another task runs between polls and the waiting move then throws. `[limitation]` The shared panel
-    calls `move` without a keyword, so it does not respond while a move runs.
+    `stopmotion` from another task runs between polls and the waiting move then throws. A move that a later one replaced
+    throws at its next poll and asks the controller no more.
   - `ProScanStage.initialize` reads `DATE`, `VERSION`, `?` and `STAGE` into `info`, reads `COMP` and records the value
     found, sends `COMP,0` (standard mode) and `ERROR,0` (numeric errors) and reads `COMP` back, reads `SMS`, `SAS` and
     `BLSH`, and sends `SMS,<speed>` and `SAS,<acceleration>` only when the stage was given `speed` or `acceleration`
@@ -553,14 +553,18 @@ source, not observed. The checks owed on a device are the steps of `test/hardwar
   of another window handled the movement, which then counted as a drag. The next click on that button or switch did nothing:
   "Abort", "Stop Motion" and a light's switch-off too. In the same way a slider that was clicked while its command waited
   stayed held and followed the mouse, with a command for each step, so a light's power changed with no button pressed. What a
-  click starts now runs in a task of its own, right after the event (`MicroscopeControl.gui_on`, `gui_action` and
-  `GuiNewest`, public and not exported, are there for a panel outside this package). With it:
+  click starts now runs in a task of its own, right after the event (`MicroscopeControl.gui_on`, `gui_action` and `GuiQueue`,
+  public and not exported, are there for a panel outside this package). With it:
   - "Stop Motion" acts during a move that waits for its end (`ProScanStage`), also when the panel is the only window open.
-    An arrow clicked meanwhile sends the next move, and the move that it replaced is no error.
-  - A slider sends one command at a time, and after it the value it has then, not each one it passed.
-  - A light's switch stays as it was clicked until the command has ended, and a switch-off does not wait for the switch-on
-    before it.
-  - An error in a button's command is logged with the button's name.
+    An arrow clicked meanwhile sends the next move. The move that was replaced or stopped is logged as information and is no
+    error; one that failed for its own reason is.
+  - A light's levels and its switch-on are sent in the order in which they were asked for, one at a time; a slider sends the
+    level it has when its turn comes, not each one it passed. The panel holds a switch-off back for nothing; a driver that
+    locks its link still finishes the command before it.
+  - A light's switch stays as it was clicked until the command has ended. It went back by itself during a switch-on that took
+    longer than half a second, so a click to switch off was a second switch-on. After a switch-off that failed at once it
+    stayed drawn as off.
+  - An error that a button's command throws is logged with the button's name.
   A program that sets `button.clicks[]` or `toggle.active[]` of a panel itself gets the result when the task has run, and no
   longer before the next line. Tested with real mouse events on simulated devices; not run on a device.
 - `TCubeLaser`: a `light_off`, `initialize` or `shutdown` is not undone by a `light_on` that another task had begun before

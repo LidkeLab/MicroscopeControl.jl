@@ -4,6 +4,6 @@
 function acted(f; until = () -> true)
     result = f()
     sleep(0.01)
-    timedwait(until, 10.0; pollint = 0.005)
+    timedwait(until, 10.0; pollint = 0.005) === :ok || error("what the click started had not ended after 10 s")
     return result
 end

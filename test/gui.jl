@@ -658,7 +658,7 @@ MicroscopeControl.home(s::SlowStage{N}) where {N} = (_or_fail(s, :home); move(s,
         (; toggle, status, poll_task) = MicroscopeControl.LightSourceInterface._attach_output_toggle!(fig, 2, laser, message)
         @test toggle.active[] && status[] == "output on"
         FakeKinesis.fail!("LD_DisableOutput")
-        acted(() -> (toggle.active[] = false))
+        acted(() -> (toggle.active[] = false); until = () -> toggle.active[])
         @test laser.properties.is_on
         @test status[] == "output on"
         @test toggle.active[]

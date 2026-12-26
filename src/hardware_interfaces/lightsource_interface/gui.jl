@@ -37,7 +37,8 @@ function _light_panel(light::LightSource)
     describe() = "requested: $(power_settings(light).requested) $unit"
     # Include both endpoints, even when the range is not a multiple of 0.1.
     values = range(lo, hi; length=max(2, ceil(Int, (hi - lo) / 0.1) + 1))
-    message = _attach_setpoint!(fig, light, values, settings.requested, x -> setpower(light, x), describe)
-    _attach_output_toggle!(fig, 5, light, message)
+    queue = MicroscopeControl.GuiQueue("Light panel")
+    message = _attach_setpoint!(fig, light, values, settings.requested, x -> setpower(light, x), describe; queue)
+    _attach_output_toggle!(fig, 5, light, message; queue)
     return fig
 end

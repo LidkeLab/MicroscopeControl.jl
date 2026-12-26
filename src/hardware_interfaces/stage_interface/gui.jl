@@ -62,33 +62,48 @@ function _step_from(stage, n)
     targets, stopped = _targets(stage, n), get(_STOPPED_SHORT_OF, stage, nothing)
     stopped !== nothing && any(targets .== stopped) || return targets
     getposition(stage)
+    targets == _targets(stage, n) || return _step_from(stage, n)     # another click sent the stage on during the reading
     return ntuple(i -> targets[i] == stopped[i] ? getproperty(stage, _AXES[i][1]) : targets[i], n)
 end
 
-# Each stage's newest command from a panel. A driver's `move` can wait for the stage to arrive (`ProScanStage`), and a click
-# meanwhile sends the next move, so the one that waits then ends with an error that is no refusal.
-const _NEWEST_COMMAND = WeakKeyDict{Any,Any}()
+# A command that a panel sent to a stage, for what to go back to when it throws. A driver's `move` can wait for the stage to
+# arrive (`ProScanStage`), and a click meanwhile sends the next command, so the one that waits then ends with an error that is
+# no refusal.
+mutable struct _PanelCommand
+    targets::Tuple                          # the stage's before it
+    stopped::Union{Nothing,Tuple}           # what Stop had kept the stage from reaching, before it
+    before::Union{Nothing,_PanelCommand}
+    failed::Bool
+end
+const _NEWEST_COMMAND = WeakKeyDict{Any,_PanelCommand}()
 
 # Coordinate entries, arrows and Home share the same refusal guard: a command that throws leaves the targets as they were.
 function _command_target!(command, stage, shown)
-    previous, displayed = _targets(stage, length(shown)), map(getindex, shown)
-    stopped = pop!(_STOPPED_SHORT_OF, stage, nothing)     # with the command it has a target again, be it the old one
-    mine = _NEWEST_COMMAND[stage] = Ref(0)     # a mark; it must not hold the stage, which is the key
+    n, displayed = length(shown), map(getindex, shown)
+    mine = _PanelCommand(_targets(stage, n), pop!(_STOPPED_SHORT_OF, stage, nothing), get(_NEWEST_COMMAND, stage, nothing), false)
+    _NEWEST_COMMAND[stage] = mine
     try
         command()
-        foreach(setindex!, shown, _targets(stage, length(shown)))
+        mine.before = nothing
+        foreach(setindex!, shown, _targets(stage, n))
     catch e
+        mine.failed = true
         if _NEWEST_COMMAND[stage] !== mine
             @info "Stage move: a later command from the panel took its place" exception=e
             return nothing
         end
-        _set_targets!(stage, previous)
-        if haskey(_STOPPED_SHORT_OF, stage)     # Stop ended this very move: the stage is not at the targets that are back either
-            _STOPPED_SHORT_OF[stage] = previous
-        elseif stopped !== nothing
-            _STOPPED_SHORT_OF[stage] = stopped
+        while mine.before !== nothing && mine.before.failed     # back also past those before it that have failed
+            mine = mine.before
         end
+        mine.before === nothing ? delete!(_NEWEST_COMMAND, stage) : (_NEWEST_COMMAND[stage] = mine.before)
+        _set_targets!(stage, mine.targets)
         foreach(setindex!, shown, displayed)
+        if haskey(_STOPPED_SHORT_OF, stage)     # Stop ended it: the stage is not at the targets that are back either
+            _STOPPED_SHORT_OF[stage] = mine.targets
+            @info "Stage move ended by Stop" exception=e
+            return nothing
+        end
+        mine.stopped === nothing || (_STOPPED_SHORT_OF[stage] = mine.stopped)
         @error "Stage move refused" exception=(e, catch_backtrace())
     end
     return nothing

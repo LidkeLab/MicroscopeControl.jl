@@ -352,9 +352,13 @@ const INIT_COMMANDS = ["?", "DATE", "VERSION", "?", "STAGE", "COMP", "COMP,0", "
             e
         end
         @test wait_for(() -> ctl.polls >= 3)
+        # a target that the controller has not accepted does not end the wait
+        stage.targ_x = 7.0
+        polls = ctl.polls
+        @test wait_for(() -> ctl.polls >= polls + 3) && !istaskdone(mover)
         move(stage, 500.0, 0.0; wait = false)                   # the controller takes the new target at once
         done = wait_for(() -> istaskdone(mover))
-        @test done
+        @test done && ctl.moving                                # it does not wait for the end of the second move
         err = done ? fetch(mover) : nothing
         @test err isa ErrorException && occursin("another move was accepted", text(err))
         @test occursin("(20000.0, 0.0) um", text(err)) && occursin("(500.0, 0.0) um", text(err))

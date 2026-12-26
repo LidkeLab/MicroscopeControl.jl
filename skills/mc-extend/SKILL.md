@@ -263,7 +263,7 @@ with a helper (`enter_mode!(regulation_mode(l), l)`), as `TCubeLaser` does.
 
 **[policy]** carry the fields rather than writing your own panel: the fields are
 what make the Sim-for-hardware swap in `mc-testing` work. In a panel of your own, start
-commands with `MicroscopeControl.gui_on(f, button)` (a slider's with `GuiNewest`), not
+commands with `MicroscopeControl.gui_on(f, button)` (a slider's with `GuiQueue`), not
 inside `on(button.clicks)`: a command that waits there makes Makie lose the next click.
 
 ### A light that takes a modulator

@@ -26,39 +26,42 @@ end
 """
     gui_on(f, observable, what::AbstractString)
     gui_on(f, button::Button)
+    gui_on(f, button::Button, queue::GuiQueue)
 
 `on(f, observable)` for a command of a panel: when `observable` changes, `f(value)` runs as a [`gui_action`](@ref) and not
-inside the handling of the mouse or the key. The second form is for the clicks of a button, named by its label. Public, not
-exported.
+inside the handling of the mouse or the key. The second form is for the clicks of a button, named by its label; the third
+runs them in a [`GuiQueue`](@ref). Public, not exported.
 """
 gui_on(f, observable, what::AbstractString) = on(value -> (gui_action(() -> f(value), what); nothing), observable)
 gui_on(f, button::Button) = gui_on(f, button.clicks, "Panel: " * string(button.label[]))
 
 """
-    GuiNewest(what::AbstractString)
-    (newest::GuiNewest)(f, key = nothing)
+    GuiQueue(what::AbstractString)
+    (queue::GuiQueue)(f, key = nothing)
 
-For the commands of a slider, which come faster than a device takes them: `newest() do ... end` runs each as a
-[`gui_action`](@ref), one after the other. One that still waits when the next with the same `key` comes is left out, so the
-device is sent the value the slider has now and not each one it passed. Public, not exported.
+For the commands of a panel that must keep their order: `queue() do ... end` runs each as a [`gui_action`](@ref), one after
+the other. With a `key`, one that still waits when the next with the same key comes is left out. A slider needs that: its
+values come faster than a device takes them, and the device is to get the value the slider has now and not each one it
+passed. Public, not exported.
 """
-struct GuiNewest
+struct GuiQueue
     what::String
     waiting::Vector{Pair{Any,Any}}
     busy::Base.RefValue{Bool}
 end
-GuiNewest(what::AbstractString) = GuiNewest(what, Pair{Any,Any}[], Ref(false))
+GuiQueue(what::AbstractString) = GuiQueue(what, Pair{Any,Any}[], Ref(false))
 
-function (newest::GuiNewest)(f, key = nothing)
-    filter!(w -> first(w) != key, newest.waiting)
-    push!(newest.waiting, key => f)
-    newest.busy[] && return nothing
-    newest.busy[] = true
-    gui_action(newest.what) do
-        while !isempty(newest.waiting)
-            _logged(last(popfirst!(newest.waiting)), newest.what)
+function (queue::GuiQueue)(f, key = nothing)
+    key === nothing || filter!(w -> first(w) != key, queue.waiting)
+    push!(queue.waiting, key => f)
+    queue.busy[] && return nothing
+    queue.busy[] = true
+    gui_action(queue.what) do
+        while !isempty(queue.waiting)
+            _logged(last(popfirst!(queue.waiting)), queue.what)
         end
-        newest.busy[] = false
+        queue.busy[] = false
     end
     return nothing
 end
+gui_on(f, button::Button, queue::GuiQueue) = on(value -> queue(() -> f(value)), button.clicks)
