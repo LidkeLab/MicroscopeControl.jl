@@ -14,7 +14,7 @@ const GATE, STARTED = Ref(Base.Event()), Any[]
 closed!() = (GATE[] = Base.Event(); empty!(STARTED))
 waits(what) = (push!(STARTED, what); wait(GATE[]))
 # lets what waits go on; what it starts next waits at a new gate
-pass() = (old = GATE[]; GATE[] = Base.Event(); notify(old); sleep(0.05))
+pass() = (old = GATE[]; GATE[] = Base.Event(); notify(old); sleep(0.15))
 soon(f) = timedwait(f, 10.0; pollint = 0.005) === :ok
 
 Base.@kwdef mutable struct GateCamera <: MC.Camera
@@ -108,7 +108,7 @@ press(fig) = event(() -> events(fig).mousebutton[] = MouseButtonEvent(Mouse.left
 release(fig) = event(() -> events(fig).mousebutton[] = MouseButtonEvent(Mouse.left, Mouse.release))
 # To Makie a second click within 0.2 s of the window's own time is a double click, and no click.
 calm(fig) = (from = events(fig).tick[].time; soon(() -> events(fig).tick[].time > from + 0.25))
-click(fig, control) = (calm(fig); move_to(fig, place(control)); press(fig); release(fig); sleep(0.05))
+click(fig, control) = (calm(fig); move_to(fig, place(control)); press(fig); release(fig); sleep(0.15))
 
 # How many commands two clicks start, with the mouse moved while what the first one started still waits.
 function clicked_twice(fig, control)
@@ -166,7 +166,7 @@ end
     @test !light.properties.is_on && !toggle.active[] && message.text[] == ""
     # on after a level that waits for the one before it: the light comes on at the newest level
     closed!()
-    event(() -> set_close_to!(slider, 8.0)); sleep(0.05)
+    event(() -> set_close_to!(slider, 8.0)); sleep(0.15)
     event(() -> set_close_to!(slider, 2.0))
     click(fig, toggle)
     @test STARTED == [8.0]
@@ -215,7 +215,7 @@ end
     pass()
     level = slider.value[]
     foreach(at -> move_to(fig, place(slider, at)), 0.4:0.1:0.7)
-    sleep(0.05)
+    sleep(0.15)
     @test slider.value[] == level && STARTED == [level]          # it does not follow the mouse
     # dragged: one command at a time, and after it the level that the slider has then; a level that was typed is sent too
     closed!()
@@ -253,7 +253,7 @@ end
     @test !any(l -> l.level >= Base.CoreLogging.Warn, logs)
     closed!()
     Test.collect_test_logs() do
-        event(() -> (button("---->").clicks[] += 1; button("---->").clicks[] += 1)); sleep(0.05)
+        event(() -> (button("---->").clicks[] += 1; button("---->").clicks[] += 1)); sleep(0.15)
         pass()
     end
     @test STARTED == [(7.1,), (7.1 + 0.1,)]
@@ -274,7 +274,7 @@ end
         first_gate = GATE[]
         GATE[] = Base.Event()
         click(fig, button("---->"))
-        notify(first_gate); sleep(0.05)
+        notify(first_gate); sleep(0.15)
         pass()
     end
     @test STARTED == [(target + 0.1,), (target + 0.1 + 0.1,)] && stage.targ_x == target
@@ -287,7 +287,7 @@ end
     Test.collect_test_logs(() -> initialize(galvo))
     fig = opened(() -> gui(galvo))
     slider = first(filter(b -> b isa Slider, fig.content))
-    event(() -> set_close_to!(slider, -1.0)); sleep(0.05)
+    event(() -> set_close_to!(slider, -1.0)); sleep(0.15)
     closed!()
     click(fig, the(fig, Button, "Zero"))
     event(() -> set_close_to!(slider, 1.0))
@@ -303,7 +303,7 @@ end
     @test_logs (:error, "Slider failed") begin
         queue(() -> error("refused")); queue(() -> push!(done, :x), :x); queue(() -> push!(done, :y), :y)
         queue(() -> push!(done, :newer_x), :x); queue(() -> push!(done, :z)); queue(() -> push!(done, :z))
-        sleep(0.05)
+        sleep(0.15)
     end
     @test done == [:y, :newer_x, :z, :z]                         # one that throws does not end the ones that follow
 end

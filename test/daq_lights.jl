@@ -608,7 +608,7 @@ end
                     Main.acted(() -> (textbox.stored_string[] = string(settings.lo)))
                     @test length(writes(daq)) == 1 # textbox must not command twice
                     fail!(daq, :write, enable_channel(typeof(light)))
-                    @test caught(() -> Main.acted(() -> (toggle.active[] = false); until = () -> toggle.active[])) === nothing
+                    @test caught(() -> Main.acted(() -> (toggle.active[] = false))) === nothing
                     @test light.properties.is_on && toggle.active[] # failed off is corrected, with no re-enable
                     labels = filter(x -> x isa Label, fig.content)
                     @test any(l -> occursin("refused", l.text[]), labels)

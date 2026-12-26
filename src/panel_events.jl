@@ -15,7 +15,16 @@ Run `f()` in a task of its own, on the thread of the caller, from where a listen
 `f` starts when the window has handled the event. An error in `f` is logged as an error of `what`. Actions that wait can
 overlap, as they do for a "Stop" that is pressed during a move. Public, not exported.
 """
-gui_action(f, what::AbstractString) = @async _logged(f, what)
+function gui_action(f, what::AbstractString)
+    Threads.atomic_add!(_UNDER_WAY, 1)
+    return @async try
+        _logged(f, what)
+    finally
+        Threads.atomic_sub!(_UNDER_WAY, 1)
+    end
+end
+
+const _UNDER_WAY = Threads.Atomic{Int}(0)     # actions that have not ended: a test that clicks waits for it to fall back
 
 _logged(f, what) = try
     f()
