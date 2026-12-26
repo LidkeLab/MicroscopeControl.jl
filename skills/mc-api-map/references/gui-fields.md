@@ -75,6 +75,17 @@ on `ThorCamCSCCamera`, above). Check types, not just names. **[guarantee, 0.2.7-
 **[limitation, 0.2.7-DEV]** because `capture(::SimCamera)` returns an enum, "Start Capture"
 only works for cameras whose `capture` returns the frame.
 
+**[guarantee, 0.3.0-DEV]** (suite: testing) `gui(cam; on_stop = f)` calls `f()` when a person has stopped the camera or it
+failed, so that an instrument can switch its lights off: after "Abort" and after a window the panel opened was closed during
+its run (also when the abort throws), after a start or a single frame that failed, and when the window's reading of frames
+ends on an error. In ordinary use it is not called: not after a single frame, at the end of a sequence, when other code stops
+the camera or starts a run of its own, or for a button that the camera refuses because it is running. Closing the window of a
+run that is over leaves a camera that is in another run, and its light, alone. `f` must be quick and safe to call twice, for
+example `() -> lights_off(lights)`. An error in it is logged and shown in the panel. **[limitation, 0.3.0-DEV]** A live view
+that stops delivering frames without an error, on `DCAM4Camera`, `ThorcamDCXCamera` and `ThorCamCSCCamera`, is not seen as a
+failure: the light stays on until "Abort" or until the window is closed. Without `on_stop` the panel stops the camera and
+tells nobody.
+
 ## `gui(::LightSource)` and `gui(::Attenuator)`
 
 **[guarantee, 0.2.7-DEV]** (since 0.2.7) The light panel reads `unique_id` and

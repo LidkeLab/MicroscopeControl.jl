@@ -41,11 +41,13 @@ Observables (GLMakie Observables are not thread-safe). The two hand frames over 
 reader runs at most one frame ahead of the display. A `nothing` frame (a timeout, a failed read, or a stopped
 capture) is skipped and does not end the loop. A frame that `show_frame` throws on is logged and skipped. With one
 Julia thread the reader shares it with the display task and the wait blocks both, as before. Setting `stop[]` ends
-the reader (at its next frame or timeout); the display task ends when the reader has.
+the reader (at its next frame or timeout); the display task ends when the reader has. `fetch(reader)` is `true` when
+the reader ended on an error.
 """
 function run_live_loop(show_frame, camera; fps = 60, stop = Threads.Atomic{Bool}(false))
     frames = Channel{Any}(1)
     reader = Threads.@spawn begin
+        failed = false
         try
             while camera.is_running == 1 && !stop[]
                 framedata = getlastframe(camera)  # Returns (H, W), or nothing
@@ -53,10 +55,12 @@ function run_live_loop(show_frame, camera; fps = 60, stop = Threads.Atomic{Bool}
                 sleep(1 / fps)
             end
         catch e
-            e isa InvalidStateException || @error "Camera display: the frame reader stopped on an error" exception = (e, catch_backtrace())
+            failed = true
+            @error "Camera display: the frame reader stopped on an error" exception = (e, catch_backtrace())
         finally
             close(frames)
         end
+        failed
     end
     display_task = @async for framedata in frames
         try
@@ -68,7 +72,35 @@ function run_live_loop(show_frame, camera; fps = 60, stop = Threads.Atomic{Bool}
     return reader, display_task, stop
 end
 
-function create_display(camera, display_function; on_close=nothing)
+# Tell the instrument that a person stopped the camera, or that it failed. An error is logged, not thrown into the window's event loop.
+function _tell_stopped(on_stop)
+    on_stop === nothing && return nothing
+    try
+        on_stop()
+    catch e
+        @error "Camera display: on_stop failed; what it switches off may still be on" exception = (e, catch_backtrace())
+    end
+    return nothing
+end
+
+# After a start or a single frame that threw. A camera that still runs has refused it because of a run that goes on, whose
+# light is not to go off.
+_tell_unless_running(camera, on_stop) =
+    on_stop === nothing || camera.is_running == 1 ? nothing : _tell_stopped(on_stop)
+
+# Each camera's newest run that a window started, by the `stop` flag of that window.
+const _NEWEST_RUN = WeakKeyDict{Any,Any}()
+
+function create_display(camera, display_function; on_close=nothing, on_stop=nothing)
+    try
+        return _create_display(camera, display_function; on_close, on_stop)
+    catch   # also when the window could not be made
+        _tell_unless_running(camera, on_stop)
+        rethrow()
+    end
+end
+
+function _create_display(camera, display_function; on_close, on_stop)
     # Setup display
     # Camera data is (H, W) where data[row, col] = data[y, x]
     # Makie image() maps first dim → x, second dim → y
@@ -95,28 +127,46 @@ function create_display(camera, display_function; on_close=nothing)
     # Display the plot and store the Scene
     scene = display(GLMakie.Screen(), imgplot)
 
-    # Stop the frame reader, abort the camera when the display window is closed, and call on_close callback
+    # Stop the frame reader, abort the camera when the display window is closed, and call on_stop and on_close, also
+    # when the abort throws: the light on the sample is not to stay on because the camera did not answer. The error is
+    # logged, as the panel does with its buttons, and not thrown into the window's event loop. A window whose run is over
+    # leaves a camera that is in another run alone, and does not call on_stop.
     stop = Threads.Atomic{Bool}(false)
+    going = Threads.Atomic{Bool}(false)     # this window's run has started, and has not ended without an error
+    is_mine() = going[] && get(_NEWEST_RUN, camera, stop) === stop
     on(events(imgplot).window_open) do open
         if !open
             stop[] = true  # the reader ends at its next frame; abort does not wait for it, and is safe during its wait
-            abort(camera)
-            if on_close !== nothing
-                on_close()
+            mine = is_mine()
+            mine || camera.is_running != 1 || return
+            try
+                abort(camera)
+            catch e
+                @error "Camera display: the abort failed when the window was closed; the camera may still be running" exception = (e, catch_backtrace())
             end
+            mine && _tell_stopped(on_stop)
+            on_close === nothing || on_close()
         end
     end
 
     # Start live imaging or sequence based on display_function
     fps = 60
     display_function(camera)
+    going[] = camera.is_running == 1
+    going[] ? (_NEWEST_RUN[camera] = stop) : _tell_stopped(on_stop)     # not running: a start that failed with a logged error
 
-    _, display_task, _ = run_live_loop(camera, fps = fps, stop = stop) do framedata
+    reader, display_task, _ = run_live_loop(camera, fps = fps, stop = stop) do framedata
         max_val = maximum(framedata)
         min_val = minimum(framedata)
         # Permute from (H, W) to (W, H) for Makie display; an all-zero frame scales by 1, not by Inf
         img[] = Gray{N0f8}.(permutedims(framedata) .* (1 / max(max_val, one(max_val))))
         text_data[] = "[$min_val $max_val]"
+    end
+    # The run is over, or the camera failed: only that is told.
+    @async begin
+        failed = fetch(reader)
+        failed && !stop[] && is_mine() && _tell_stopped(on_stop)
+        going[] = failed
     end
     return display_task
 end
@@ -126,16 +176,34 @@ _idtext(id::AbstractString) = id
 _idtext(id::AbstractVector{UInt8}) = String(first(split(String(copy(id)), '\0')))
 
 """
-    gui(camera::Camera)
+    gui(camera::Camera; on_stop=nothing)
 
 Open the camera's control panel and return its `GLMakie.Screen`. The window title and the "Unique ID" label show
 `camera.unique_id`, which is a `String` or the SDK's NUL-terminated bytes (shown as text up to the first NUL).
+
+`on_stop` is a function without arguments that the instrument gives to be told that a person has stopped the camera or that
+it failed, for example `() -> lights_off(my_lights)`: the panel knows no light. It is called after "Abort" and after a window
+that the panel opened was closed during its run, once the camera's abort has returned or thrown; after a start that threw or
+left the camera not running, and a single frame that threw; and when the window's reading of frames ends on an error. It is called also when the abort itself throws,
+so a call does not say that the camera has stopped. It can be called twice for one stop, also at the same time, so it must
+be safe to repeat, and it runs in the window's event loop, so it must be quick. An error in it is logged and shown in the
+panel, in red, until a later call succeeds: what it switches off may still be on. Closing the control panel itself does not
+stop the camera and does not call it; an error in a call after that is only logged.
+
+In ordinary use it is not called, so no light goes off by itself: not after a single frame, not at the end of a sequence,
+not when other code stops the camera or starts a run of its own, not for a button that the camera refuses because it is
+running, and not when the window of a run that is over is closed. While the camera is in another run, closing such a
+window does not stop the camera either.
+
+`[limitation]` A failure that the driver logs or keeps in a field, without an error from `getlastframe`, is not seen: a live
+view that stops delivering frames on `DCAM4Camera`, `ThorcamDCXCamera` and `ThorCamCSCCamera`, or a failed start on
+`ThorCamCSCCamera`, which sets `is_running` all the same. The light then stays on until "Abort" or until the window is closed.
 """
-function gui(camera::Camera)
+function gui(camera::Camera; on_stop=nothing)
     println(typeof(camera))
 
-    # Create the figure for the control window
-    control_fig = Figure()
+    # Create the figure for the control window, wide enough for the two menus side by side
+    control_fig = Figure(size = (760, 450))
 
     # Dropdown menus for enums
     modes = ["capture", "trigger"]
@@ -158,9 +226,28 @@ function gui(camera::Camera)
     end
 
 
-    # Buttons and actions
+    # beside the buttons, where the panel is empty, so that its layout does not change
+    warning = Label(control_fig[6:9, 2], "", color = :firebrick, tellwidth = false, tellheight = false, word_wrap = true)
+    function told()   # on_stop, with its error shown here; `_tell_stopped` logs it
+        try
+            on_stop()
+            warning.text[] = ""
+        catch e
+            warning.text[] = "The instrument's on_stop failed. A light may still be on: " * first(sprint(showerror, e), 300)
+            rethrow()
+        end
+    end
+
+    # Buttons and actions. Without on_stop they are called as they always were, which a camera's own method may rely on.
+    keyword = on_stop === nothing ? (;) : (; on_stop = told)
+    start(f) = cam -> f(cam; keyword...)
+    abort_and_tell(cam) = try
+        abort(cam)
+    finally
+        on_stop === nothing || _tell_stopped(told)
+    end
     labels = ["Start Live", "Start Capture", "Start Sequence", "Abort"]
-    actions = [start_live, start_capture, start_sequence, abort]
+    actions = [start(start_live), start(start_capture), start(start_sequence), abort_and_tell]
     for (index, (label, action)) in enumerate(zip(labels, actions))
         create_button(control_fig, index + 5, 1, label, action, camera)
     end
@@ -176,22 +263,28 @@ function gui(camera::Camera)
 end
 
 """
-    start_live(camera::Camera; on_close=nothing) -> Task
+    start_live(camera::Camera; on_close=nothing, on_stop=nothing) -> Task
 
 Open a GLMakie window that shows the camera's live view. Calls `live(camera)`, then reads frames with
 `getlastframe` while `camera.is_running == 1` and shows each one scaled to its maximum, with `[min max]` in the
-corner (a `nothing` frame is skipped). Closing the window stops the reader, calls `abort(camera)` and then
-`on_close()` if one is given. Returns the task that updates the display. Needs a display (under `xvfb-run` on a
-headless machine).
+corner (a `nothing` frame is skipped). Closing the window stops the reader, calls `abort(camera)` and then, also when
+the abort throws (which is logged), `on_stop()` and `on_close()` if they are given. When the live view is over and the
+camera is in another run, closing the window does none of this. `on_stop()` is also called when `live` throws and when the
+camera fails; its rules are in [`gui`](@ref gui(::Camera)), and an error in it is logged. Returns the task that updates the display. Needs a display (under `xvfb-run` on a headless machine).
 """
-function start_live(camera::Camera; on_close=nothing)
-    create_display(camera, live; on_close=on_close)
+function start_live(camera::Camera; on_close=nothing, on_stop=nothing)
+    create_display(camera, live; on_close=on_close, on_stop=on_stop)
 end
 
-function start_capture(camera::Camera)
+function start_capture(camera::Camera; on_stop=nothing)
     # Start a capture
     println(typeof(camera))
-    framedata = capture(camera)  # Returns (H, W)
+    framedata = try
+        capture(camera)  # Returns (H, W)
+    catch
+        _tell_unless_running(camera, on_stop)
+        rethrow()
+    end
 
     max_val = maximum(framedata)
     min_val = minimum(framedata)
@@ -215,7 +308,7 @@ function start_capture(camera::Camera)
 end
 
 """
-    start_sequence(camera::Camera) -> nothing
+    start_sequence(camera::Camera; on_stop=nothing) -> nothing
 
 Open a GLMakie window, start `sequence(camera)`, and show frames read with `getlastframe` while
 `camera.is_running == 1`, as [`start_live`](@ref) does. The window is for watching a sequence, not for keeping
@@ -231,9 +324,11 @@ nothing from `getdata`, so the stack may be read while the window is open; the r
 frame, where the driver stops the acquisition, unless another acquisition starts on the camera while the reader waits
 between frames, which it then reads. The cost: the frames the reader reads and `getdata` has not delivered
 are kept until the window closes (its `abort` drops them), the same memory as the stack `getdata` returns.
+`on_stop()`, if given, is called when `sequence` throws, when the camera fails and when the window is closed during the
+sequence, not when the sequence has ended; its rules are in [`gui`](@ref gui(::Camera)).
 """
-function start_sequence(camera::Camera)
-    create_display(camera, sequence)
+function start_sequence(camera::Camera; on_stop=nothing)
+    create_display(camera, sequence; on_stop=on_stop)
 
     # Need something here to wait until sequence is done
     #Threads.@spawn begin
