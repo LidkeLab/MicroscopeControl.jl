@@ -176,8 +176,8 @@ source, not observed. The checks owed on a device are the steps of `test/hardwar
     is the controller's step count, not a measurement (no encoders). A position answer that is not a finite number is
     an error and is never stored. `wait = false` returns after `R`; the unexported
     `PriorScientific.wait_idle(stage)` does the waiting and checking later. The link's lock is held per exchange, so
-    `stopmotion` from another task runs between polls and the waiting move then throws. `[limitation]` The shared panel
-    calls `move` without a keyword, so it does not respond while a move runs.
+    `stopmotion` from another task runs between polls and the waiting move then throws. A move that a later one replaced
+    throws at its next poll and asks the controller no more.
   - `ProScanStage.initialize` reads `DATE`, `VERSION`, `?` and `STAGE` into `info`, reads `COMP` and records the value
     found, sends `COMP,0` (standard mode) and `ERROR,0` (numeric errors) and reads `COMP` back, reads `SMS`, `SAS` and
     `BLSH`, and sends `SMS,<speed>` and `SAS,<acceleration>` only when the stage was given `speed` or `acceleration`
@@ -548,6 +548,39 @@ source, not observed. The checks owed on a device are the steps of `test/hardwar
 
 ### Fixed
 
+- Every panel: a click acts also when the mouse moved during the click before it. A command that a click started ran inside
+  Makie's handling of the mouse, and while it waited (a camera's stop, a light's switch, a reply on a serial line) the loop
+  of another window handled the movement, which then counted as a drag. The next click on that button or switch did nothing:
+  "Abort", "Stop Motion" and a light's switch-off too. In the same way a slider that was clicked while its command waited
+  stayed held and followed the mouse, with a command for each step, so a light's power changed with no button pressed. What a
+  click starts now runs in a task of its own, right after the event (`MicroscopeControl.gui_on`, with `at_press = true` for a
+  button that stops something, `gui_act_at_press`, `gui_count_moved_clicks`, `gui_action` and `GuiQueue`, public and not exported, are there for a
+  panel outside this package). With it:
+  - "Stop Motion" acts during a move that waits for its end (`ProScanStage`), also when the panel is the only window open.
+    An arrow clicked meanwhile sends the next move. The move that was replaced or stopped is logged as information and is no
+    error; one that failed for its own reason is.
+  - A light's levels and its switch-on are sent in the order in which they were asked for, one at a time; a slider sends the
+    level it has when its turn comes, not each one it passed. A light comes on at the last level that was asked for before the
+    switch-on. The panel holds a switch-off back for nothing; a driver that locks its link still finishes the command before it.
+  - A double click on a light's switch counts once, as before. A click within half a second after one that switched the light
+    off does not switch it on again.
+  - "Initialize" and "Shutdown" of a stage panel run one after the other, so an "Initialize" that is clicked twice finds the
+    second time that the stage is initialized. "Stop Motion" waits for neither.
+  - A light's switch stays as it was clicked until the command has ended. It went back by itself during a switch-on that took
+    longer than half a second, so a click to switch off was a second switch-on. After a switch-off that failed at once it
+    stayed drawn as off.
+  - What stops something acts when the mouse button goes down on it: "Abort", "Stop Motion", "Stop Device", a shutter's
+    "Close", and a light's switch when the click switches it off. It does so also when the click comes from another window
+    and brings the panel to the front. The first such click did nothing, because Makie does not read the mouse while another
+    window has the keyboard.
+  - Every other button, and a light's switch when it is switched on, counts a click also when the hand moves while it holds
+    the mouse button down, if it lets go on the control. Makie takes a movement of 2 pixels for a drag, and no click was
+    counted, on any button or switch. As before, the first click from another window only brings the panel to the front.
+  - A click counts for the control that it was made on. Makie reads the place of the mouse once a frame, so when the hand left
+    a button and clicked elsewhere within one frame, that button acted: "Abort" too.
+  - An error that a button's command throws is logged with the button's name.
+  A program that sets `button.clicks[]` or `toggle.active[]` of a panel itself gets the result when the task has run, and no
+  longer before the next line. Tested with real mouse events on simulated devices; not run on a device.
 - `TCubeLaser`: a `light_off`, `initialize` or `shutdown` is not undone by a `light_on` that another task had begun before
   it. `light_on` waits for fresh readings before it enables the output (about 0.2 s in constant current, 0.4 s in constant
   power, longer with a calibration reference); a switch-off in that time returned, and the laser then came on. That

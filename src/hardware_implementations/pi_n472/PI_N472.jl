@@ -6,6 +6,7 @@ module PI_N472
     using ...MicroscopeControl.HardwareInterfaces.StageInterface
     using GLMakie
 
+    using ...MicroscopeControl: gui_on
     import ...MicroscopeControl: export_state, initialize, shutdown, gui
 
     const PI_GCS2 = "C:\\Program Files (x86)\\Physik Instrumente (PI)\\Software Suite\\Development\\C++\\API\\PI_GCS2_DLL_x64.dll"

@@ -16,17 +16,10 @@ function create_label_textbox(figure, row, placeholder, callback)
 end
 
 
-function create_button(figure, row, column, label, action, camera)
+function create_button(figure, row, column, label, action, camera; at_press=false)
     button = Button(figure[row, column], label=label)
-    on(button.clicks) do _
-        # A camera command can throw (a capture or sequence whose frame wait timed out, a camera that is shut down);
-        # the panel logs it and stays usable instead of passing the error into the window's event loop.
-        try
-            action(camera)
-        catch e
-            @error "Camera panel: $label failed" exception = (e, catch_backtrace())
-        end
-    end
+    # A camera command can throw (a capture or sequence whose frame wait timed out, a camera that is shut down): it is logged.
+    MicroscopeControl.gui_on(_ -> action(camera), button; at_press, what = "Camera panel: $label")
     return button
 end
 
@@ -186,7 +179,7 @@ it failed, for example `() -> lights_off(my_lights)`: the panel knows no light. 
 that the panel opened was closed during its run, once the camera's abort has returned or thrown; after a start that threw or
 left the camera not running, and a single frame that threw; and when the window's reading of frames ends on an error. It is called also when the abort itself throws,
 so a call does not say that the camera has stopped. It can be called twice for one stop, also at the same time, so it must
-be safe to repeat, and it runs in the window's event loop, so it must be quick. An error in it is logged and shown in the
+be safe to repeat, and when a window is closed it runs in the window's event loop, so it must be quick. An error in it is logged and shown in the
 panel, in red, until a later call succeeds: what it switches off may still be on. Closing the control panel itself does not
 stop the camera and does not call it; an error in a call after that is only logged.
 
@@ -249,7 +242,7 @@ function gui(camera::Camera; on_stop=nothing)
     labels = ["Start Live", "Start Capture", "Start Sequence", "Abort"]
     actions = [start(start_live), start(start_capture), start(start_sequence), abort_and_tell]
     for (index, (label, action)) in enumerate(zip(labels, actions))
-        create_button(control_fig, index + 5, 1, label, action, camera)
+        create_button(control_fig, index + 5, 1, label, action, camera; at_press = label == "Abort")
     end
 
     id = _idtext(camera.unique_id)

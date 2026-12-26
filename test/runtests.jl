@@ -39,6 +39,9 @@ include("prior_fake.jl")
 # Galvo/EOD logic runs with nothing attached. Top level, before the testsets.
 include("beam_steering_fake_backend.jl")
 
+# `acted`: a click on a panel, and what it started.
+include("panel_use.jl")
+
 # Writes the lab test record summary when LAB_TEST_SUMMARY is set; see the file.
 include("lab_summary.jl")
 
@@ -344,6 +347,7 @@ lab_summary("Core") do
     include("skills.jl")
     include("gui.jl")
     include("driver_panels.jl")
+    include("panel_clicks.jl")
     include("beam_steering.jl")
     include("lightsource_modulation.jl")
     include("daq_lights.jl")

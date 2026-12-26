@@ -262,7 +262,12 @@ instantiation, and the gate fails. Dispatch on the mode inside a mode-shared met
 with a helper (`enter_mode!(regulation_mode(l), l)`), as `TCubeLaser` does.
 
 **[policy]** carry the fields rather than writing your own panel: the fields are
-what make the Sim-for-hardware swap in `mc-testing` work.
+what make the Sim-for-hardware swap in `mc-testing` work. In a panel of your own, start
+commands with `MicroscopeControl.gui_on(f, button)`, with `at_press = true` for one that
+stops something (a slider's with `GuiQueue`), not inside `on(button.clicks)`: a command
+that waits there makes Makie lose the next click, and so do a hand that moves and a click
+that comes from another window. For a toggle that switches a light: `gui_act_at_press`
+and `gui_count_moved_clicks`.
 
 ### A light that takes a modulator
 

@@ -351,9 +351,13 @@ const INIT_COMMANDS = ["?", "DATE", "VERSION", "?", "STAGE", "COMP", "COMP,0", "
             e
         end
         @test wait_for(() -> ctl.polls >= 3)
+        # a target that the controller has not accepted does not end the wait
+        stage.targ_x = 7.0
+        polls = ctl.polls
+        @test wait_for(() -> ctl.polls >= polls + 3) && !istaskdone(mover)
         move(stage, 500.0, 0.0; wait = false)                   # the controller takes the new target at once
         done = wait_for(() -> istaskdone(mover))
-        @test done
+        @test done && ctl.moving                                # it does not wait for the end of the second move
         err = done ? fetch(mover) : nothing
         @test err isa ErrorException && occursin("another move was accepted", text(err))
         @test occursin("(20000.0, 0.0) um", text(err)) && occursin("(500.0, 0.0) um", text(err))
@@ -465,12 +469,12 @@ const INIT_COMMANDS = ["?", "DATE", "VERSION", "?", "STAGE", "COMP", "COMP,0", "
         boxes = filter(x -> x isa Textbox && x.placeholder[] == "1.0", fig.content)
         @test length(boxes) == 2                                # both step boxes show the 1 um default
         button(label) = only(filter(x -> x isa Button && x.label[] == label, fig.content))
-        button(">").clicks[] += 1                               # the first arrow click, before any step is typed
+        Main.acted(() -> (button(">").clicks[] += 1))   # the first arrow click, before any step is typed
         @test cmds(fake)[n+1] == "G,1,0" && (ctl.x, ctl.y) == (1, 0)
-        button("^").clicks[] += 1
+        Main.acted(() -> (button("^").clicks[] += 1))
         @test filter(startswith("G,"), cmds(fake))[end] == "G,1,1" && (ctl.x, ctl.y) == (1, 1)
         m = length(cmds(fake))
-        @test_logs (:error, r"Stage move refused") match_mode = :any (button("Home").clicks[] += 1)   # `home` is not implemented
+        @test_logs (:error, r"Stage move refused") match_mode = :any Main.acted(() -> (button("Home").clicks[] += 1))   # `home` is not implemented
         @test length(cmds(fake)) == m
         GLMakie.closeall()
         @test quiet(fake)

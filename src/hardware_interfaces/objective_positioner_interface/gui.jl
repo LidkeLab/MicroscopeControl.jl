@@ -42,16 +42,14 @@ function gui(positioner::Zpositioner)
         val = targ_pos[]
         targ_pos[] = val + x
 
-        @async begin 
-            move(positioner, x)
-        end
+        MicroscopeControl.gui_action(() -> move(positioner, x), "Panel: move")
     end
 
     # get position
 
     # Reset positioner
     reset_button = Button(fig, label="reset")
-    on(reset_button.clicks) do mb
+    MicroscopeControl.gui_on(reset_button) do mb
         if !positioner.connectionstatus
             @error "Stage is not connected!"
             return
@@ -62,7 +60,7 @@ function gui(positioner::Zpositioner)
 
     # Stop motion
     stop_button = Button(fig, label="STOP MOTION")
-    on(stop_button.clicks) do mb
+    MicroscopeControl.gui_on(stop_button; at_press = true) do mb
         if !positioner.connectionstatus
             @error "Stage is not connected!"
             return

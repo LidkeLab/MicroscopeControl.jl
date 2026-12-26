@@ -36,8 +36,9 @@ function _attenuator_panel(attenuator::Attenuator)
 
     message = Label(control_fig[2, 1:3], isnan(voltage) ? unknown : "", halign = :left, color = :firebrick, tellwidth = false, word_wrap = true)
 
-    function send(x)
-        try   # shown in the window, not thrown into its event loop
+    queue = MicroscopeControl.GuiQueue("Attenuator panel")
+    send(x, key = nothing) = queue(key) do
+        try   # shown in the window, not only logged
             setdrivevoltage(attenuator, Float64(x))
             message.text = isnan(attenuator.properties.drive_voltage) ? unknown : ""
         catch e
@@ -55,7 +56,7 @@ function _attenuator_panel(attenuator::Attenuator)
     on(slider.value) do x
         slider.startvalue[] = x     # a double click goes back to this value: stay, or one on the dark end opens the light
         textbox.displayed_string = string(x)
-        send(x)
+        send(x, :slider)
     end
     return control_fig
 end

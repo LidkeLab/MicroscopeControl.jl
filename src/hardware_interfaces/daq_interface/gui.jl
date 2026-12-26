@@ -67,14 +67,14 @@ function gui(daq::DAQ)
         deletetask(daq,t)
     end
 
-    on(buttonAI.clicks) do s
+    MicroscopeControl.gui_on(buttonAI) do s
         t = createtask(daq,"AI",menuAI.selection[])
         val = readvoltage(daq,t)
         tboxAI.displayed_string = string(val[1])
         deletetask(daq,t)
     end
 
-    on(buttonDI.clicks) do s
+    MicroscopeControl.gui_on(buttonDI) do s
         t = createtask(daq,"DI",menuDI.selection[])
         val = readvoltage(daq,t)
         tboxDI.displayed_string = string(val[1])

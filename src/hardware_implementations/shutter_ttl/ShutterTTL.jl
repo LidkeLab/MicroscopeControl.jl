@@ -9,7 +9,7 @@ using GLMakie
 
 using ...MicroscopeControl.HardwareInterfaces.DAQInterface: DAQ
 using ...MicroscopeControl.HardwareImplementations.NIDAQcard
-using ...MicroscopeControl: AbstractInstrument
+using ...MicroscopeControl: AbstractInstrument, gui_on
 
 import ...MicroscopeControl: export_state, gui, initialize, shutdown
 

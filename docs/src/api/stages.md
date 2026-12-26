@@ -66,8 +66,8 @@ through Linux `hidraw`; each is found by what the controller says about itself, 
 waits for the move to end by default and throws if the stage did not end within a tolerance of its target
 (`wait = false` returns when the controller accepts the move). The NanoScanZ's position reading is the position the
 controller was told, not a measurement. The package sets no limits and no speed: nothing is refused beyond a wrong
-argument. The control panel (`gui(stage)`) calls `move` without `wait = false`, so it does not respond while a move
-runs.
+argument. The control panel (`gui(stage)`) stays usable while a move runs: its Stop stops the ProScan's move (the NanoScanZ
+has no stop command), and an arrow sends the next move.
 
 ```@autodocs
 Modules = [HardwareImplementations.PriorScientific]

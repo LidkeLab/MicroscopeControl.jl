@@ -36,20 +36,23 @@ function gui(dev::BeamSteerer)
 
     # Moving the sliders back after Zero must not write their (grid-rounded) values.
     syncing = Ref(false)
+    queue = MicroscopeControl.GuiQueue("Beam steering panel")
     for (i, slider) in enumerate(sliders)
         on(slider.value) do _
             syncing[] && return
-            command(() -> setvoltage(dev, panel_command(dev, sliders, i)...))
+            queue(() -> command(() -> setvoltage(dev, panel_command(dev, sliders, i)...)), i)
         end
     end
+    # The sliders go back at the click, so that one that is moved while Zero is under way keeps its new value.
+    MicroscopeControl.gui_count_moved_clicks(zero_button)
     on(zero_button.clicks) do _
-        command(() -> zeroaxes(dev))
         syncing[] = true
         try
             foreach(s -> set_close_to!(s, 0.0), sliders)
         finally
             syncing[] = false
         end
+        queue(() -> command(() -> zeroaxes(dev)))
     end
 
     GLMakie.activate!(title = dev.unique_id)

@@ -15,11 +15,12 @@ using Reexport
 include("libraries.jl")
 using .Libraries
 include("instrument.jl")
+include("panel_events.jl")
 export AbstractInstrument
 export AbstractSystem, AbstractSystemState
 export export_state, initialize, shutdown, get_state, set_state, gui
 # Called by the shared panels of the interfaces: public, not exported.
-public gui_initialize
+public gui_initialize, gui_action, gui_on, gui_act_at_press, gui_count_moved_clicks, GuiQueue
 
 # Hardware interfaces (abstract types + method signatures)
 include("hardware_interfaces/HardwareInterfaces.jl")
