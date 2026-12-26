@@ -173,20 +173,23 @@ end
 
 
 """
-    move_all!(stage, targets_pm)
+    move_all!(stage, targets_pm; timeout_s = 30.0)
 
-Sends absolute move commands to all CONNECTED channels simultaneously,
-then waits for all of them to finish. `targets_pm` is a vector of Int64
-positions, one per channel — entries for disconnected channels (e.g.
-channel 2 on an XY-only stage) are simply ignored.
+Send an absolute move command to each CONNECTED channel that `targets_pm` has an entry for, read
+the positions and return: the channels are still moving, and `stage.pos_pm` holds where they were
+just after the commands. A task polls them until they stand, and stops them after `timeout_s`
+seconds. `targets_pm` is a vector of Int64 positions for the first channels of `stage.channel_ids`,
+in their order: with two entries a third channel is sent nothing. Entries for disconnected channels
+(e.g. channel 2 on an XY-only stage) are ignored.
 """
 function move_all!(stage::MCS2Stage, targets_pm::Vector{Int64}; timeout_s::Float64 = 30.0)
-    length(targets_pm) == stage.n_channels ||
-        error("targets_pm length $(length(targets_pm)) ≠ n_channels $(stage.n_channels)")
+    length(targets_pm) <= stage.n_channels ||
+        error("targets_pm length $(length(targets_pm)) > n_channels $(stage.n_channels)")
 
     # Set mode and fire moves only for connected channels
     moving_channels = Int32[]
-    for (i, ch) in enumerate(stage.channel_ids)
+    for i in eachindex(targets_pm)       # a channel without a target may be on its way somewhere
+        ch = stage.channel_ids[i]
         stage.connected[i] || continue   # skip channels with no positioner
         _set_i32(stage, ch, SA_CTL_PKEY_MOVE_MODE, Int32(SA_CTL_MOVE_MODE_CL_ABSOLUTE))
         _check!(SA_CTL_Move(stage.dHandle[], ch, targets_pm[i], Int32(0)),

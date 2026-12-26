@@ -1518,8 +1518,47 @@
             e.msg
         end
         @test occursin("max_setcurrent", offender(cc(; max_setcurrent=NaN), 80.0))
-        @test occursin("max_setpoint", offender(cc(; max_setpoint=100000.0), 160.0))
+        outside = cc()
+        outside.max_setpoint = 100000.0                # the field can still be written
+        @test occursin("max_setpoint", offender(outside, 160.0))
         @test occursin("non-negative", offender(cc(; min_current=-10.0), -5.0))
+    end
+
+    @testset "a wrong full-scale word cannot double the power or the clamp" begin
+        # With 65534 for 32767 the word of every power was twice what the controller takes for it, and the current limit read
+        # half of what it was, so `initialize` set the clamp at up to twice max_current. The driver's own read-backs agreed.
+        for make in (cc, cp), bad in (65534.0, 32768.0, 0.0, -1.0, NaN, Inf)
+            @test_throws r"max_setpoint" make(; max_setpoint = bad)
+        end
+        FK = FakeKinesis
+        FK.reset!()
+        FK.limit_follows_pot[] = true
+        # The word of a power does not depend on the current scale.
+        laser, other = cp(), cp(; max_setpoint = 16000.0)
+        @test TCube.photocurrent_code(laser, 0.25e-3) == TCube.photocurrent_code(other, 0.25e-3) == floor(0.25 * 32767)
+        @test TCube.photocurrent_code(other, 0.75e-3) == floor(0.75 * 32767)   # above `other`'s own full-scale word
+        @test TCube.photocurrent_from_code(other, 32767, 1e-3) == 1e-3
+        # nor does the step of a ramp: in 3 mW steps, 10 mW are four writes
+        ramped = map((32767.0, 16000.0)) do full
+            FK.reset!()
+            FK.limit_follows_pot[] = true
+            l = cp(; ramp_step_mW = 3.0)
+            initialize(l)
+            light_on(l)
+            l.max_setpoint = full
+            empty!(FK.setpoints)
+            TCube.send_setpoint_ramped(l, TCube.photocurrent_code(l, 10.0 / 1000 / TEST_WA_CALIBRATION), 0)
+            copy(FK.setpoints)
+        end
+        @test ramped[1] == ramped[2] && length(ramped[1]) == 4
+        FK.reset!()
+        FK.limit_follows_pot[] = true
+        initialize(laser)
+        setoutputpower!(laser, 25.0)
+        light_on(laser)
+        @test FK.setpoints[end] == floor(25.0 / 1000 / TEST_WA_CALIBRATION / 1e-3 * 32767)
+        @test FK.limit_mA_live() <= laser.max_current   # what the controller limits to, not what the driver reads
+        FK.reset!()
     end
 
     @testset "tcube_refresh explains itself instead of firing" begin

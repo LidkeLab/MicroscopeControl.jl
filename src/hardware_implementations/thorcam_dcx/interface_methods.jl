@@ -206,21 +206,36 @@ end
 
 The sequence as `(roi.height, roi.width, sequence_length)` `UInt8`, indexed `[y, x, frame]`, each frame converted
 once from the SDK's row-major buffer with `CameraInterface.rowmajor_to_yx` (lab decision 0040; see
-`docs/src/conventions.md`). `[limitation]` It copies the buffers at once, without waiting for the sequence or
-checking each copy, and then calls `abort`, which frees them; see [`ThorcamDCXCamera`](@ref).
+`docs/src/conventions.md`). A frame that the SDK does not copy is black in the stack; an error line in the log names these
+frames, and `camera.missing_frames` holds their numbers. It throws only when no frame was copied. It then calls `abort`,
+also when it throws, which frees the buffers: a sequence is read once. `[limitation]` It copies at once, without waiting for the
+sequence; see [`ThorcamDCXCamera`](@ref).
 """
 function CameraInterface.getdata(camera::ThorcamDCXCamera)
     Width = camera.roi.width
     Height = camera.roi.height
     data = zeros(UInt8, Height, Width, camera.sequence_length)  # (H, W, N) convention
-    for i in 1:camera.sequence_length
-        img_vector = zeros(UInt8, Width * Height)
-        success = is_CopyImageMem(camera.camera_handle, camera.pImage_Mem[i][], camera.pImage_Id[i][], img_vector)
-        data[:,:,i] = CameraInterface.rowmajor_to_yx(img_vector, Width, Height)
+    missing_frames, code = Int[], IS_SUCCESS
+    try
+        for i in 1:camera.sequence_length
+            img_vector = zeros(UInt8, Width * Height)
+            success = is_CopyImageMem(camera.camera_handle, camera.pImage_Mem[i][], camera.pImage_Id[i][], img_vector)
+            if success == IS_SUCCESS
+                data[:,:,i] = CameraInterface.rowmajor_to_yx(img_vector, Width, Height)
+            else
+                push!(missing_frames, i)
+                code = success
+            end
+        end
+    finally
+        camera.missing_frames = missing_frames
+        abort(camera)     # release the memory: a later sequence would put its frames behind buffers that are still held
     end
-
-    # release Memory
-    abort(camera)
+    if !isempty(missing_frames)
+        length(missing_frames) == camera.sequence_length &&
+            error("$(camera.unique_id): none of the $(camera.sequence_length) frames could be copied (uc480 error $code)")
+        @error "$(camera.unique_id): $(length(missing_frames)) of $(camera.sequence_length) frames could not be copied (uc480 error $code) and are black in the stack: $(join(missing_frames, ", "))"
+    end
 
     return data
 end

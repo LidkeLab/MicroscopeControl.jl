@@ -97,6 +97,23 @@
         stack = CameraInterface.getdata(cam)
         @test size(stack) == (4, 6, 2)
         @test stack[:, :, 1] == img && stack[:, :, 2] == img
+        @test isempty(cam.missing_frames)
+        # a frame the SDK does not copy is black, and is named in the log and in the camera; the others are kept
+        cam.pImage_Id = [Ref(Cint(1)), Ref(Cint(2))]
+        freed = Ref(0)
+        @eval DCX is_FreeImageMem(hCam, pcMem, id) = ($freed[] += 1; IS_SUCCESS)
+        @eval DCX function is_CopyImageMem(hCam, pcSource, nID, pcDest)
+            nID == 2 && return Cint(-1)
+            copyto!(pcDest, $raw)
+            return IS_SUCCESS
+        end
+        stack = @test_logs (:error, r"1 of 2 frames could not be copied .* black in the stack: 2$") CameraInterface.getdata(cam)
+        @test stack[:, :, 1] == img && all(iszero, stack[:, :, 2]) && cam.missing_frames == [2]
+        @test freed[] == 2 && !cam.is_running
+        # no frame at all is an error, and the buffers are freed all the same
+        cam.pImage_Id = [Ref(Cint(2)), Ref(Cint(2))]
+        @test_throws r"none of the 2 frames could be copied" CameraInterface.getdata(cam)
+        @test freed[] == 4 && !cam.is_running && cam.missing_frames == [1, 2]
     end
 
     @testset "ThorCam CSC reads the full sensor and crops to the ROI" begin

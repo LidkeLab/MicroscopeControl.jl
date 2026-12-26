@@ -142,8 +142,8 @@ end
 """
     move!(stage, targets_pm::Vector{Int64})
 
-Moves all channels to absolute positions given in picometres, then
-refreshes `stage.pos_pm`.
+Start the channels toward absolute positions given in picometres, and refresh
+`stage.pos_pm`, without waiting for them to arrive (see `move_all!`).
 """
 function move!(stage::MCS2Stage, targets_pm::Vector{Int64})
     move_all!(stage, targets_pm)

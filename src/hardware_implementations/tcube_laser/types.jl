@@ -41,7 +41,9 @@ so that an 80 mA call can never become an 80 mW one.
   the controller's max-current potentiometer, because there the loop raises the
   current by itself.
 - `max_setcurrent::Float64`: Full-scale current of the setpoint DAC, in mA.
-- `max_setpoint::Float64`: Full-scale value of the setpoint DAC.
+- `max_setpoint::Float64`: Full-scale value of the setpoint DAC, the word that stands for `max_setcurrent`: 32767, the
+  default, on a TLD001. A value outside `(0, 32767]` throws an `ArgumentError` at construction. It scales currents and the
+  current limit only; the word of a photodiode current is always `32767` at `pd.tia_range`.
 - `serialNo::String`: Thorlabs Kinesis serial number of the controller.
 - `task_mod`: The NI-DAQmx task driving the analogue modulation input, or `0`
   before `setupIO` runs.
@@ -200,6 +202,10 @@ mutable struct TCubeLaser{M<:RegulationMode} <: DiodeLaser
         M in supported_modes(TCubeLaser) || throw(ArgumentError(
             "TCubeLaser $serialNo: mode $(M) is not one of $(supported_modes(TCubeLaser))"))
         name = "TCubeLaser $serialNo"
+        # Every current goes through this scale, and so does the current limit that `initialize` reads and sets the clamp by:
+        # at twice the word the controller has, the limit reads half of what it is.
+        0 < max_setpoint <= SETPOINT_PROTOCOL_MAX || throw(ArgumentError(
+            "$name: max_setpoint must be within (0, $SETPOINT_PROTOCOL_MAX], the controller's setpoint range, got $max_setpoint"))
         LightSourceInterface.check_diode_config(M, pd, properties, Float64(max_current), name)
         if M === ConstantPhotocurrent
             isnan(drive_current) || throw(ArgumentError(
