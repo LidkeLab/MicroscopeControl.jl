@@ -95,6 +95,8 @@ function opened(panel)
     GLMakie.Makie.disconnect!(screen, GLMakie.Makie.mouse_position)
     calm(fig)
     GLMakie.GLFW.SetCursorPosCallback(GLMakie.to_native(screen), nothing)
+    GLMakie.Makie.disconnect!(GLMakie.to_native(screen), GLMakie.Makie.hasfocus)      # the test says which window is in front
+    in_front(fig, true)
     move_to(fig, (1.0, 1.0))
     return fig
 end
@@ -106,9 +108,10 @@ end
 # Each event comes in a task of its own, as from the loop of another window. A panel that waits inside the handling of one
 # does not hold up the test, which goes on after half a second.
 event(f) = (task = @async f(); timedwait(() -> istaskdone(task), 0.5; pollint = 0.005); nothing)
-# `seen`: also by Makie, which does not read the mouse while another window has the keyboard
+in_front(fig, yes) = (events(fig).hasfocus[] = yes; calm(fig))
+# `seen`: also by Makie, which reads the mouse once a frame, and not while another window has the keyboard
 move_to(fig, p; seen = true) = event() do
-    haskey(MC._MOUSE, fig.scene) && (MC._MOUSE[fig.scene][] = Float64.(p))
+    haskey(MC._MOUSE, fig.scene) && (MC._MOUSE[fig.scene].place = Float64.(p))
     seen && (events(fig).mouseposition[] = Float64.(p))
 end
 press(fig) = event(() -> events(fig).mousebutton[] = MouseButtonEvent(Mouse.left, Mouse.press))
@@ -197,11 +200,22 @@ end
     GATE[] = Base.Event(); notify(GATE[])
     # Makie saw the mouse at `seen` last; then it goes to `at`, with another window in front, and clicks. The commands begun.
     function from_another_window(fig, seen, at)
-        calm(fig)
-        move_to(fig, seen); sleep(0.02)
+        in_front(fig, true)
+        move_to(fig, seen)
+        in_front(fig, false)
         empty!(STARTED)
-        move_to(fig, at; seen = false); press(fig)
-        move_to(fig, at); release(fig)                           # the window is in front now
+        move_to(fig, at; seen = false)
+        event(() -> events(fig).hasfocus[] = true)               # the click brings the window to the front ...
+        press(fig); release(fig)                                 # ... and is over before the next picture
+        sleep(0.05)
+        return copy(STARTED)
+    end
+    # The window is in front; the mouse goes from `seen` to `at` and clicks before the next picture.
+    function at_once(fig, seen, at)
+        in_front(fig, true)
+        move_to(fig, seen)
+        empty!(STARTED)
+        move_to(fig, at; seen = false); press(fig); release(fig)
         sleep(0.05)
         return copy(STARTED)
     end
@@ -212,7 +226,9 @@ end
         control, ordinary = place(the(fig, Button, stop)), place(the(fig, Button, other))
         @test from_another_window(fig, beside, control) == [started]
         @test from_another_window(fig, control, beside) == []            # the mouse was last seen on it, and is elsewhere
-        @test from_another_window(fig, control, ordinary) == []          # the other buttons need the window in front, as in Makie
+        @test from_another_window(fig, control, ordinary) == []          # the other buttons need the window in front, as it was
+        @test at_once(fig, beside, control) == [started]
+        @test at_once(fig, control, beside) == at_once(fig, ordinary, beside) == []
         GLMakie.closeall()
     end
     light = GateLight()
@@ -221,7 +237,9 @@ end
     @test from_another_window(fig, beside, switch) == [] && !light.properties.is_on
     @test by_a_moving_hand(fig, the(fig, Toggle), 0) == (0, 1) && light.properties.is_on
     @test from_another_window(fig, switch, beside) == [] && light.properties.is_on
+    @test at_once(fig, switch, beside) == [] && light.properties.is_on
     @test from_another_window(fig, beside, switch) == [:off] && !light.properties.is_on
+    @test at_once(fig, switch, beside) == [] && at_once(fig, beside, switch) == [:on]
     GLMakie.closeall()
 end
 

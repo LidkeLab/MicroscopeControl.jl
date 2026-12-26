@@ -10,7 +10,7 @@
 # A drag also comes of a hand that moves by 2 pixels or more while it holds the mouse button down, and Makie's button or toggle
 # then counts no click. And the first click that comes from another window does nothing, because Makie has not read the mouse
 # meanwhile. So a control that stops something acts at the press and from anywhere. For the others a click by a moving hand is
-# counted here, and the first click from another window only brings the panel to the front, as in any Makie window.
+# counted here, and the first click from another window only brings the panel to the front, as it was.
 using GLMakie: GLMakie, Button, Consume, Toggle, events, on
 using GLMakie.Makie: Mouse, addmouseevents!, getscreen, onmouseleftdragstop
 
@@ -54,6 +54,7 @@ function _count_moved_clicks(click, control)
     haskey(_MOVED_CLICKS_COUNT, control) && return nothing
     _MOVED_CLICKS_COUNT[control] = nothing
     area = control.layoutobservables.computedbbox
+    _mouse(control.blockscene)
     mouse = addmouseevents!(control.blockscene, area; priority = 2)     # before the control's own, which ends the event
     onmouseleftdragstop(mouse) do event
         event.px in area[] && click()
@@ -62,23 +63,43 @@ function _count_moved_clicks(click, control)
     return nothing
 end
 
-# Where the mouse is, for each window, as GLFW tells it: in the order of the events, so at a press it is the place of that
-# press. Makie's own position is read once a frame, and not at all while another window has the keyboard. A press that comes
-# from another window would be taken for one at the place where the mouse was last seen.
-const _MOUSE = WeakKeyDict{Any,Base.RefValue{Any}}()
+# The mouse of a panel's window. Makie reads its place once a frame, and not at all while another window has the keyboard, so
+# a press can be taken for one at the place where the mouse was before: a click beside "Abort" for one on it. GLFW tells each
+# movement, in the order of the presses, so before a press or a release Makie is given the place of that very one.
+mutable struct _WindowMouse
+    place::Any             # `nothing` until the window is open
+    in_front::Bool         # the window has the keyboard, and Makie has read the mouse since it got it
+    raising::Bool          # the mouse button is down in a click that came from another window
+end
+const _MOUSE = WeakKeyDict{Any,_WindowMouse}()
 
 _mouse(scene) = get!(_MOUSE, GLMakie.Makie.root(scene)) do
-    place, watched, window_events = Ref{Any}(nothing), Ref{Any}(nothing), events(scene)
-    on(window_events.tick) do _      # the window opens after the panel is built
+    window, mouse, watched = events(scene), _WindowMouse(nothing, false, false), Ref{Any}(nothing)
+    on(window.tick) do _      # the window opens after the panel is built
+        mouse.in_front = window.hasfocus[]
         screen = getscreen(scene, GLMakie)
         screen isa GLMakie.Screen && screen !== watched[] || return
         watched[] = screen
-        window = GLMakie.to_native(screen)
-        note(x, y) = (place[] = GLMakie.correct_mouse(screen, x, y); nothing)
-        note(GLMakie.GLFW.GetCursorPos(window)...)
-        GLMakie.GLFW.SetCursorPosCallback(window, (_, x, y) -> note(x, y))
+        note(x, y) = (mouse.place = GLMakie.correct_mouse(screen, x, y); nothing)
+        note(GLMakie.GLFW.GetCursorPos(GLMakie.to_native(screen))...)
+        GLMakie.GLFW.SetCursorPosCallback(GLMakie.to_native(screen), (_, x, y) -> note(x, y))
     end
-    place
+    on(_ -> (mouse.in_front = false; nothing), window.hasfocus)
+    on(window.mousebutton; priority = typemax(Int)) do _
+        mouse.in_front && mouse.place !== nothing && mouse.place != window.mouseposition[] && (window.mouseposition[] = mouse.place)
+        return Consume(false)
+    end
+    # The click that brings the window to the front does nothing else, as it was. Only what acts at the press comes before this.
+    on(window.mousebutton; priority = 3) do event
+        event.button == Mouse.left || return Consume(false)
+        if event.action == Mouse.press
+            mouse.raising = !mouse.in_front
+            return Consume(mouse.raising)
+        end
+        raising, mouse.raising = mouse.raising, false
+        return Consume(raising)
+    end
+    mouse
 end
 
 const _ACT_AT_PRESS = WeakKeyDict{Any,Nothing}()
@@ -105,7 +126,7 @@ function _act_at_press(act, control, when, let_go)
     _ACT_AT_PRESS[control] = nothing
     scene, held = control.blockscene, Ref(false)
     mouse, noted = _mouse(scene), events(scene).mouseposition
-    on(events(scene).mousebutton; priority = 3) do event
+    on(events(scene).mousebutton; priority = 4) do event
         event.button == Mouse.left || return Consume(false)
         if event.action == Mouse.release
             held[] || return Consume(false)
@@ -113,7 +134,7 @@ function _act_at_press(act, control, when, let_go)
             let_go()
             return Consume(true)
         end
-        when() && GLMakie.Point2f(something(mouse[], noted[])) in control.layoutobservables.computedbbox[] || return Consume(false)
+        when() && GLMakie.Point2f(something(mouse.place, noted[])) in control.layoutobservables.computedbbox[] || return Consume(false)
         held[] = true
         act()
         return Consume(true)

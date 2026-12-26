@@ -572,6 +572,8 @@ source, not observed. The checks owed on a device are the steps of `test/hardwar
   - Every other button, and a light's switch when it is switched on, counts a click also when the hand moves while it holds
     the mouse button down, if it lets go on the control. Makie takes a movement of 2 pixels for a drag, and no click was
     counted, on any button or switch. As before, the first click from another window only brings the panel to the front.
+  - A click counts for the control that it was made on. Makie reads the place of the mouse once a frame, so when the hand left
+    a button and clicked elsewhere within one frame, that button acted: "Abort" too.
   - An error that a button's command throws is logged with the button's name.
   A program that sets `button.clicks[]` or `toggle.active[]` of a panel itself gets the result when the task has run, and no
   longer before the next line. Tested with real mouse events on simulated devices; not run on a device.
