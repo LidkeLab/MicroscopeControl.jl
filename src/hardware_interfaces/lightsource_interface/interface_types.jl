@@ -4,8 +4,8 @@
 # A light that takes a modulator
 
 `[guarantee]` `TCubeLaser`, `SimDiodeLaser` and `SimLight` carry
-`modulator::Union{Nothing,AbstractModulationControl}` (keyword `modulator = nothing`). With `nothing` every method
-runs the code it always did. With a modulator the light's level goes out as a voltage on an analogue input, through
+`modulator::Union{Nothing,AbstractModulationControl}` (keyword `modulator = nothing`). With `nothing` the light
+sets its level itself. With a modulator the light's level goes out as a voltage on an analogue input, through
 `setpower(modulator, p)` in the light's own unit; the modulator holds the scale (`per_volt`).
 `[limitation]` `CrystaLaser`, `VortranLaser` and `DaqTrLight` take none: their native path is already a DAQ voltage.
 

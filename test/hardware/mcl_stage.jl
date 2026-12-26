@@ -27,10 +27,10 @@
 #                              time for a piezo stage to come to rest after a step); X must have moved by `step` and
 #                              Y and Z must be unchanged, each within `tol` (default 0.2 micrometer, chosen here: a Y
 #                              or Z driven to a stale target moves by tens of micrometers). The step also fails when
-#                              the panel's button raised an error or logged one: a refused write surfaces under
-#                              GLMakie as an exception out of the window's event handling, which GLMakie logs as
-#                              "error in renderloop", and the panel logs its own refusals as errors. That path is
-#                              read from GLMakie's code and has not been seen in a window.
+#                              the panel's button raised an error or logged one: the panel logs a refused write as an
+#                              error, and an exception out of the window's event handling is logged by GLMakie as
+#                              "error in renderloop". That path is read from GLMakie's code and has not been seen in
+#                              a window.
 #   shutdown                   afterwards the stage reads disconnected and its handle is 0.
 #   second initialize          `initialize` on the same object takes a handle again and reads a position.
 #
