@@ -438,8 +438,9 @@ flat_scene(y, x) = UInt16(500)
 """
 A camera of `W` x `H` pixels on the fake SDK that behaves as a real one in the ways the check reads: each capture start
 builds the row-major buffer the camera would write for the region currently set (rows padded to 64 bytes, the padding
-filled with a value no scene has), the frame wait answers every few ms unless the trigger source is external, and a
-sequence reads BUSY for as long as its frames take. Faults: `trigger_blocks = false` (the camera ignores the external
+filled with a value no scene has), a frame wait ends at the next frame, which comes within a few ms while there is a
+capture to give one (see the timer below) and the trigger source is not external, and a sequence reads BUSY for as long
+as its frames take. Faults: `trigger_blocks = false` (the camera ignores the external
 trigger source), `shear = true` (a padded region is read with the wrong stride), `instant = true` (a sequence ends
 at once), `scene` (a flat scene), `readout_code` (the camera fails to report its readout time), `startup` (seconds a
 sequence takes before its first frame), `ignore_roi` (the camera hands back the full sensor whatever region was set),
@@ -463,6 +464,7 @@ function camera(; W = 128, H = 96, trigger_blocks = true, shear = false, instant
     cam = DC.DCAM4Camera(0)
     push!(cameras, cam)
     t_start = Ref(0.0)
+    started, sent = Ref(-1), Ref(0)   # the capture generation of `cam` at its last start, and the frames since that start
     counter = Ref(0)
     # What the camera reports about its image follows the region currently set, as a camera's does.
     function refresh!()
@@ -479,6 +481,7 @@ function camera(; W = 128, H = 96, trigger_blocks = true, shear = false, instant
     FK.on_prop[] = op -> op == "dcamprop_getvalue" && refresh!()
     FK.on_start[] = function (mode)
         t_start[] = time()
+        started[], sent[] = cam.capture_generation, 0
         w, h, x0, y0, stride = refresh!()
         buf = fill(typemax(T), stride * h)
         counter[] += 1
@@ -487,8 +490,6 @@ function camera(; W = 128, H = 96, trigger_blocks = true, shear = false, instant
             buf[(y - 1) * stride + x] = T((Int(scene(y0 + y, x0 + sx)) + (7 * counter[] + 13y + 3x) % 3) % (Int(typemax(T)) + 1))
         end
         FK.frame[] = buf
-        # A frame arrives, unless the trigger source is external; clear any readiness left from before the start.
-        trigger_blocks && get(FK.values, prop(DC.DCAM_IDPROP_TRIGGERSOURCE), 1.0) == 2.0 && (FK.ready_now[] = false)
     end
     FK.on_status[] = function ()
         FK.status[] = cam.capture_mode == DC.LIVE ? DC.DCAMCAP_STATUS_BUSY :
@@ -496,12 +497,19 @@ function camera(; W = 128, H = 96, trigger_blocks = true, shear = false, instant
              time() - t_start[] < startup + cam.sequence_length * (cam.exposure_time + 0.004)) ?
             DC.DCAMCAP_STATUS_BUSY : DC.DCAMCAP_STATUS_STABLE
     end
-    # A frame arrives every few ms, except while the trigger source is external and while no camera has a capture to
-    # wait on (a live view that was stopped has released its buffer: a wait on it ends only at an abort or its timeout).
-    capturing(c) = !(c.capture_mode == DC.LIVE && !c.is_running)
+    # A frame comes every 4 ms while the trigger source is not external and a capture is there to give one, as on a
+    # camera: a capture that was stopped (the driver's generation has moved on) gives none, and a sequence gives its own
+    # number, one per exposure and readout, and no more. A wait on either then ends only at an abort or its timeout. The
+    # reader step needs that: the second try of a switch then finds the reader inside a wait. (A single capture is
+    # simpler than a camera's: it gives frames until the driver stops it.)
+    due() = cam.capture_mode != DC.SEQUENCE ? Inf :
+        min(cam.sequence_length, (time() - t_start[] - startup) / (cam.exposure_time + 0.004))
+    giving() = cam.capture_generation == started[] && sent[] + 1 <= due()
     timer = Timer(0.0; interval = 0.004) do _
-        external = trigger_blocks && get(FK.values, prop(DC.DCAM_IDPROP_TRIGGERSOURCE), 1.0) == 2.0
-        FK.ready_now[] = (external || !any(capturing, cameras)) ? false : !FK.ready_now[]
+        trigger_blocks && get(FK.values, prop(DC.DCAM_IDPROP_TRIGGERSOURCE), 1.0) == 2.0 && return
+        (giving() || any(c -> c !== cam && c.is_running, cameras)) || return
+        sent[] += 1
+        FK.frames_in[] += 1
     end
     return cam, timer, cameras
 end
@@ -515,7 +523,9 @@ function dcam_run(; second = false, model = NamedTuple(), setup = nothing, opts.
     cam2 === nothing || push!(cameras, cam2)
     setup === nothing || setup(cam)
     m = load_script("dcam4")
-    o = merge((exposures = (0.01, 0.02), captures = 3, padwidths = (32, 36), stall_limit = 1.0, stall_seconds = 0.8,
+    # `stall_limit` is long because the two workers of the no-stall step share one thread here, and the first run compiles
+    # them: on a busy computer that alone held a tick back for more than 1 s. The run that injects a stall sets its own.
+    o = merge((exposures = (0.01, 0.02), captures = 3, padwidths = (32, 36), stall_limit = 10.0, stall_seconds = 0.8,
         long_exposure = 0.3, readout = 0.004, nthreads = 2, julia_version = v"1.13.0"), NamedTuple(opts))
     try
         return run_check(io -> callm(m, :check, cam, io, nothing; second = cam2, o...))
@@ -655,7 +665,27 @@ const DCAM_STEPS = [
                     mode == Int32(DC.DCAMCAP_START_SNAP) && delete!(FK.codes, "dcamwait_event"))); DCAM_QUICK..., DCAM_THREADS...)
         @test !ok
         @test "reader thread across switches" in failed_steps(text)
-        @test occursin("the reader returned no frame in the 0.2 s windows after: live", text)
+        @test occursin("the reader returned no frame within 2 s after: live", text)
+        # no frame after the reader's `sequence` switch, while the reader still hands back the live view's last frame as the
+        # switch begins (closing a wait takes 15 ms): that frame is not the sequence's
+        ok, text = dcam_run(setup = cam -> (FK.on_wait_close[] = () -> sleep(0.015); old = FK.on_start[];
+                FK.on_start[] = mode -> (old(mode);
+                    cam.capture_mode == DC.SEQUENCE && cam.sequence_length == 10 && (FK.codes["dcamwait_event"] = DC.DCAMERR_NOTREADY);
+                    cam.capture_mode == DC.SINGLE_FRAME && delete!(FK.codes, "dcamwait_event"))); DCAM_QUICK..., DCAM_THREADS...)
+        @test !ok
+        @test failed_steps(text) == ["reader thread across switches"]
+        @test occursin("the reader returned no frame within 2 s after: sequence", text)
+        # aborts that wake nobody: the reader's waits end at their next frame or their own timeout, and the calls refused
+        # while a switch waits for them return `nothing` too; neither is the switch ending a wait
+        ok, text = dcam_run(setup = _ -> (FK.aborts_land[] = false); DCAM_QUICK..., DCAM_THREADS..., long_exposure = nothing)
+        @test !ok
+        @test failed_steps(text) == ["reader thread across switches"]
+        @test occursin("no try ended the reader's frame wait: abort, live, sequence, capture", text)
+        # no fault: the reader's thread is held for longer than the ten frames of a sequence last, once, as on a busy computer
+        ok, text = dcam_run(setup = cam -> (held = Ref(false); FK.on_wait_enter[] = () ->
+                (cam.capture_mode == DC.SEQUENCE && cam.sequence_length == 10 && !held[] && (held[] = true; Libc.systemsleep(0.25))));
+            DCAM_QUICK..., DCAM_THREADS..., long_exposure = nothing)
+        @test passing(ok, text)
         # an interrupt while a width is tried is not a refused width: it ends the run
         io = IOBuffer()
         cam, timer, _ = DcamStandIn.camera()
@@ -687,7 +717,8 @@ const DCAM_STEPS = [
         if Threads.nthreads() == 1
             waits = Ref(0)
             ok, text = dcam_run(setup = cam -> (FK.after_wait[] = () ->
-                (cam.exposure_time == 0.3 && (waits[] += 1; waits[] == 3 && Libc.systemsleep(1.4)))); DCAM_QUICK..., DCAM_THREADS...)
+                (cam.exposure_time == 0.3 && (waits[] += 1; waits[] == 3 && Libc.systemsleep(1.4)))); DCAM_QUICK..., DCAM_THREADS...,
+                stall_limit = 1.0, stall_seconds = 1.5)
             @test !ok
             @test failed_steps(text) == ["long exposure, no stall"]
         else
@@ -724,8 +755,6 @@ const DCAM_STEPS = [
         FK.on_prop[] = op -> nothing
         @test occursin(r"open the second camera\s+FAILED\s+ERROR InterruptException", out)
         @test count(==("dcamdev_open"), FK.calls) == 2 && count(==("dcamdev_close"), FK.calls) == 2
-        # and the counting rule of the reader step: an attempt that never saw the reader inside a wait counts for nothing
-        @test callm(m, :counted_nothings, true, 5) == 5 && callm(m, :counted_nothings, false, 5) == 0
     end
 end
 

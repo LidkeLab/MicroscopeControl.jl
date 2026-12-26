@@ -100,6 +100,9 @@ const wait_mode = Ref(:ready)
 "Seconds `dcamwait_event` spends before it can be aborted (an abort sent meanwhile is lost)."
 const entry_delay = Ref(0.0)
 
+"Whether an abort ends the wait it is sent to; `false` is a library that answers success and wakes nobody."
+const aborts_land = Ref(true)
+
 "Called with no arguments as `dcamwait_event` leaves, before it answers."
 const after_wait = Ref{Function}(() -> nothing)
 
@@ -114,6 +117,9 @@ const before_uninit = Ref{Function}(() -> nothing)
 
 "Makes a `:block` wait return success, as a frame arriving."
 const ready_now = Ref(false)
+
+"The frames that have arrived, counted. A `:block` wait returns success when this rises after it was entered: at the next frame."
+const frames_in = Ref(0)
 
 "The mode each `dcamcap_start` was given, in order; `on_start` is called with it."
 const start_modes = Int32[]
@@ -169,6 +175,7 @@ function reset!()
     empty!(closed)
     wait_mode[] = :ready
     entry_delay[] = 0.0
+    aborts_land[] = true
     after_wait[] = () -> nothing
     on_wait_enter[] = () -> nothing
     on_wait_close[] = () -> nothing
@@ -177,6 +184,7 @@ function reset!()
     after_dev_close[] = () -> nothing
     before_uninit[] = () -> nothing
     ready_now[] = false
+    frames_in[] = 0
     empty!(start_modes)
     on_start[] = m -> nothing
     in_wait[] = 0
@@ -319,7 +327,7 @@ end
     end
     function dcamwait_abort(hwait::Ptr{Cvoid})
         FK = Main.FakeDCAM
-        hwait in FK.active && push!(FK.aborted, hwait)  # not remembered by a wait that is not inside the event
+        FK.aborts_land[] && hwait in FK.active && push!(FK.aborted, hwait)  # not remembered by a wait that is not inside the event
         return FK.record!("dcamwait_abort", DCAMERR_SUCCESS)
     end
     function dcamwait_event(hwait::Ptr{Cvoid}, eventmask::Int32, timeout_millisec::Int32)
@@ -333,6 +341,7 @@ end
             elseif FK.wait_mode[] == :block
                 FK.entry_delay[] > 0 && sleep(FK.entry_delay[])
                 push!(FK.active, hwait)
+                seen = FK.frames_in[]
                 deadline = time() + timeout_millisec / 1000
                 err = DCAMERR_TIMEOUT
                 while time() < deadline
@@ -340,7 +349,7 @@ end
                         err = DCAMERR_ABORT
                         break
                     end
-                    if FK.ready_now[]
+                    if FK.ready_now[] || FK.frames_in[] != seen
                         err = DCAMERR_SUCCESS
                         break
                     end
