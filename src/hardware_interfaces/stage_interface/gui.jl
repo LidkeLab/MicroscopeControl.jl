@@ -39,23 +39,71 @@ end
 # Shared by all six step boxes; a parseable NaN or negative step is unsafe.
 _valid_step(s) = (x = tryparse(Float64, s); x !== nothing && isfinite(x) && x > 0)
 
-# Coordinate entries, arrows and Home share the same refusal guard.
-function _move_panel_target!(command, stage, xtarget, ytarget)
-    previous = (stage.targ_x, stage.targ_y)
-    displayed = (xtarget[], ytarget[])
+# Position, target and range of each axis. A panel passes the axes it shows as `shown`, the observables of their targets.
+const _AXES = ((:real_x, :targ_x, :range_x), (:real_y, :targ_y, :range_y), (:real_z, :targ_z, :range_z))
+_targets(stage, n) = ntuple(i -> getproperty(stage, _AXES[i][2]), n)
+_set_targets!(stage, targets) = foreach((axis, target) -> setproperty!(stage, axis[2], target), _AXES, targets)
+
+# The targets that a stage had when Stop was pressed on a panel: a place the person kept it from reaching, which the drivers
+# keep as the target. Held by stage, so it holds for every panel of that stage, also for one opened later.
+const _STOPPED_SHORT_OF = WeakKeyDict{Any,Any}()
+
+function _stop!(stage, n)
+    try
+        stopmotion(stage)
+    finally      # also when it throws: its answer can be lost after the stage has stopped
+        _STOPPED_SHORT_OF[stage] = _targets(stage, n)
+    end
+    return nothing
+end
+
+# Where an arrow steps from, on each axis: the target, so that clicks made during a move add up; but where the driver says
+# that the stage is, while the target is still the one that Stop kept it from reaching. That is read here and not at Stop,
+# when the stage may still be slowing down.
+function _step_from(stage, n)
+    targets, stopped = _targets(stage, n), get(_STOPPED_SHORT_OF, stage, nothing)
+    stopped !== nothing && any(targets .== stopped) || return targets
+    getposition(stage)
+    return ntuple(i -> targets[i] == stopped[i] ? getproperty(stage, _AXES[i][1]) : targets[i], n)
+end
+
+# Coordinate entries, arrows and Home share the same refusal guard: a command that throws leaves the targets as they were.
+function _command_target!(command, stage, shown)
+    previous, displayed = _targets(stage, length(shown)), map(getindex, shown)
     try
         command()
-        xtarget[], ytarget[] = stage.targ_x, stage.targ_y
+        delete!(_STOPPED_SHORT_OF, stage)     # it has a target again, be it the old one
+        foreach(setindex!, shown, _targets(stage, length(shown)))
     catch e
-        stage.targ_x, stage.targ_y = previous
-        xtarget[], ytarget[] = displayed
+        _set_targets!(stage, previous)
+        foreach(setindex!, shown, displayed)
         @error "Stage move refused" exception=(e, catch_backtrace())
     end
     return nothing
 end
 
-_move_panel_target!(stage, xtarget, ytarget, x, y) =
-    _move_panel_target!(() -> move(stage, x, y), stage, xtarget, ytarget)
+function _move_to!(stage, shown, target)
+    _command_target!(stage, shown) do
+        _set_targets!(stage, target)
+        move(stage, target...)
+    end
+end
+
+# An arrow: `axis` (1, 2 or 3) by `step`.
+function _step!(stage, shown, axis, step)
+    if stage.connectionstatus == false
+        @error "Stage not connected"
+        return nothing
+    end
+    from = _step_from(stage, length(shown))
+    target = Base.setindex(from, from[axis] + step, axis)
+    low, high = getproperty(stage, _AXES[axis][3])
+    if step < 0 ? target[axis] < low : target[axis] > high
+        @error "Target position out of range"
+        return nothing
+    end
+    return _move_to!(stage, shown, target)
+end
 
 function gui1d(stage::Stage)
     #First we will create a figure to hold the GUI elements
@@ -97,10 +145,7 @@ function gui1d(stage::Stage)
             return
         end
 
-        stage.targ_x = x
-        xtarget[] = x
-
-        move(stage, stage.targ_x)
+        _move_to!(stage, (xtarget,), (x,))
     end
 
     Label(stage_gui_fig[1, 3], targetstring)
@@ -121,20 +166,8 @@ function gui1d(stage::Stage)
     end
 
     #Define the callback functions for the arrow buttons
-    on(x_arrow_buttons[1].clicks) do x_left_click
-        if stage.connectionstatus == false
-            @error "Stage not connected"
-            return
-        end
-
-        if stage.targ_x - xstepsize[] < stage.range_x[1]
-            @error "Target position out of range"
-            return
-        end
-
-        stage.targ_x -= xstepsize[]
-        xtarget[] = stage.targ_x
-        move(stage, stage.targ_x)
+    on(x_arrow_buttons[1].clicks) do _
+        _step!(stage, (xtarget,), 1, -xstepsize[])
     end
     on(x_arrow_buttons[2].clicks) do return_home_click
         if stage.connectionstatus == false
@@ -142,25 +175,12 @@ function gui1d(stage::Stage)
             return
         end
 
-        home(stage)
-        xtarget[], ytarget[] = stage.targ_x, stage.targ_y
+        _command_target!(() -> home(stage), stage, (xtarget,))
     end
 
 
-    on(x_arrow_buttons[3].clicks) do x_right_click
-        if stage.connectionstatus == false
-            @error "Stage not connected"
-            return
-        end
-
-        if stage.targ_x + xstepsize[] > stage.range_x[2]
-            @error "Target position out of range"
-            return
-        end
-
-        stage.targ_x += xstepsize[]
-        xtarget[] = stage.targ_x
-        move(stage, stage.targ_x)
+    on(x_arrow_buttons[3].clicks) do _
+        _step!(stage, (xtarget,), 1, xstepsize[])
     end
 
     #Create a button to query current position, initialize, shutdown, or stop motion 
@@ -185,7 +205,7 @@ function gui1d(stage::Stage)
             return
         end
 
-        stopmotion(stage)
+        _stop!(stage, 1)
     end
     on(control_buttons[3].clicks) do initialize_click
         MicroscopeControl.gui_initialize(stage, "stage") || return
@@ -338,7 +358,7 @@ function gui2d(stage::Stage)
             return
         end
 
-        _move_panel_target!(stage, xtarget, ytarget, x, y)
+        _move_to!(stage, (xtarget, ytarget), (x, y))
     end
 
     Label(stage_gui_fig[1, 4], targetstring)
@@ -374,59 +394,19 @@ function gui2d(stage::Stage)
     homebutton = Button(arrow_grid[2, 2], label=homebuttonlabel, width=100)
 
     #Define the callback functions for the arrow buttons
-    on(x_left.clicks) do x_left_click
-        if stage.connectionstatus == false
-            @error "Stage not connected"
-            return
-        end
-
-        if stage.targ_x - xstepsize[] < stage.range_x[1]
-            @error "Target position out of range"
-            return
-        end
-
-        _move_panel_target!(stage, xtarget, ytarget, stage.targ_x - xstepsize[], stage.targ_y)
+    on(x_left.clicks) do _
+        _step!(stage, (xtarget, ytarget), 1, -xstepsize[])
     end
-    on(x_right.clicks) do x_right_click
-        if stage.connectionstatus == false
-            @error "Stage not connected"
-            return
-        end
-
-        if stage.targ_x + xstepsize[] > stage.range_x[2]
-            @error "Target position out of range"
-            return
-        end
-
-        _move_panel_target!(stage, xtarget, ytarget, stage.targ_x + xstepsize[], stage.targ_y)
+    on(x_right.clicks) do _
+        _step!(stage, (xtarget, ytarget), 1, xstepsize[])
     end
 
-    on(y_down.clicks) do y_down_click
-        if stage.connectionstatus == false
-            @error "Stage not connected"
-            return
-        end
-
-        if stage.targ_y - ystepsize[] < stage.range_y[1]
-            @error "Target position out of range"
-            return
-        end
-
-        _move_panel_target!(stage, xtarget, ytarget, stage.targ_x, stage.targ_y - ystepsize[])
+    on(y_down.clicks) do _
+        _step!(stage, (xtarget, ytarget), 2, -ystepsize[])
     end
 
-    on(y_up.clicks) do y_right_click
-        if stage.connectionstatus == false
-            @error "Stage not connected"
-            return
-        end
-
-        if stage.targ_y + ystepsize[] > stage.range_y[2]
-            @error "Target position out of range"
-            return
-        end
-
-        _move_panel_target!(stage, xtarget, ytarget, stage.targ_x, stage.targ_y + ystepsize[])
+    on(y_up.clicks) do _
+        _step!(stage, (xtarget, ytarget), 2, ystepsize[])
     end
 
     on(homebutton.clicks) do return_home_click
@@ -435,9 +415,7 @@ function gui2d(stage::Stage)
             return
         end
 
-        _move_panel_target!(stage, xtarget, ytarget) do
-            home(stage)
-        end
+        _command_target!(() -> home(stage), stage, (xtarget, ytarget))
     end
 
     #Create a button to query current position, initialize, shutdown, or stop motion 
@@ -463,7 +441,7 @@ function gui2d(stage::Stage)
             return
         end
 
-        stopmotion(stage)
+        _stop!(stage, 2)
     end
     on(control_buttons[3].clicks) do initialize_click
         MicroscopeControl.gui_initialize(stage, "stage") || return
@@ -617,10 +595,7 @@ function gui3d(stage::Stage)
             return
         end
 
-        stage.targ_x, stage.targ_y, stage.targ_z = x, y, z
-        xtarget[], ytarget[], ztarget[] = x, y, z
-
-        move(stage, stage.targ_x, stage.targ_y, stage.targ_z)
+        _move_to!(stage, (xtarget, ytarget, ztarget), (x, y, z))
     end
 
     Label(stage_gui_fig[1, 4], targetstring)
@@ -662,67 +637,19 @@ function gui3d(stage::Stage)
     homebutton = Button(arrow_grid[2, 2], label=homebuttonlabel, width=100)
 
     #Define the callback functions for the arrow buttons
-    on(x_left.clicks) do x_left_click
-        if stage.connectionstatus == false
-            @error "Stage not connected"
-            return
-        end
-
-        if stage.targ_x - xstepsize[] < stage.range_x[1]
-            @error "Target position out of range"
-            return
-        end
-
-        stage.targ_x -= xstepsize[]
-        xtarget[] = stage.targ_x
-        move(stage, stage.targ_x, stage.targ_y, stage.targ_z)
+    on(x_left.clicks) do _
+        _step!(stage, (xtarget, ytarget, ztarget), 1, -xstepsize[])
     end
-    on(x_right.clicks) do x_right_click
-        if stage.connectionstatus == false
-            @error "Stage not connected"
-            return
-        end
-
-        if stage.targ_x + xstepsize[] > stage.range_x[2]
-            @error "Target position out of range"
-            return
-        end
-
-        stage.targ_x += xstepsize[]
-        xtarget[] = stage.targ_x
-        move(stage, stage.targ_x, stage.targ_y, stage.targ_z)
+    on(x_right.clicks) do _
+        _step!(stage, (xtarget, ytarget, ztarget), 1, xstepsize[])
     end
 
-    on(y_down.clicks) do y_down_click
-        if stage.connectionstatus == false
-            @error "Stage not connected"
-            return
-        end
-
-        if stage.targ_y - ystepsize[] < stage.range_y[1]
-            @error "Target position out of range"
-            return
-        end
-
-        stage.targ_y -= ystepsize[]
-        ytarget[] = stage.targ_y
-        move(stage, stage.targ_x, stage.targ_y, stage.targ_z)
+    on(y_down.clicks) do _
+        _step!(stage, (xtarget, ytarget, ztarget), 2, -ystepsize[])
     end
 
-    on(y_up.clicks) do y_right_click
-        if stage.connectionstatus == false
-            @error "Stage not connected"
-            return
-        end
-
-        if stage.targ_y + ystepsize[] > stage.range_y[2]
-            @error "Target position out of range"
-            return
-        end
-
-        stage.targ_y += ystepsize[]
-        ytarget[] = stage.targ_y
-        move(stage, stage.targ_x, stage.targ_y, stage.targ_z)
+    on(y_up.clicks) do _
+        _step!(stage, (xtarget, ytarget, ztarget), 2, ystepsize[])
     end
 
     on(homebutton.clicks) do return_home_click
@@ -731,8 +658,7 @@ function gui3d(stage::Stage)
             return
         end
 
-        home(stage)
-        xtarget[], ytarget[], ztarget[] = stage.targ_x, stage.targ_y, stage.targ_z
+        _command_target!(() -> home(stage), stage, (xtarget, ytarget, ztarget))
     end
 
     Label(stage_gui_fig[6, 1:4], "XY Axes Control")
@@ -746,36 +672,12 @@ function gui3d(stage::Stage)
     z_down = Button(z_arrow_grid[2, 1], label=zbuttonlabels[2], width=50, height=80)
 
     #Define the callback functions for the arrow buttons
-    on(z_down.clicks) do z_down_click
-        if stage.connectionstatus == false
-            @error "Stage not connected"
-            return
-        end
-
-        if stage.targ_z - zstepsize[] < stage.range_z[1]
-            @error "Target position out of range"
-            return
-        end
-
-        stage.targ_z -= zstepsize[]
-        ztarget[] = stage.targ_z
-        move(stage, stage.targ_x, stage.targ_y, stage.targ_z)
+    on(z_down.clicks) do _
+        _step!(stage, (xtarget, ytarget, ztarget), 3, -zstepsize[])
     end
 
-    on(z_up.clicks) do z_up_click
-        if stage.connectionstatus == false
-            @error "Stage not connected"
-            return
-        end
-
-        if stage.targ_z + zstepsize[] > stage.range_z[2]
-            @error "Target position out of range"
-            return
-        end
-
-        stage.targ_z += zstepsize[]
-        ztarget[] = stage.targ_z
-        move(stage, stage.targ_x, stage.targ_y, stage.targ_z)
+    on(z_up.clicks) do _
+        _step!(stage, (xtarget, ytarget, ztarget), 3, zstepsize[])
     end
 
     Label(stage_gui_fig[6, 5:6], "Z Axis Control")
@@ -804,7 +706,7 @@ function gui3d(stage::Stage)
             return
         end
 
-        stopmotion(stage)
+        _stop!(stage, 3)
     end
     on(control_buttons[3].clicks) do initialize_click
         MicroscopeControl.gui_initialize(stage, "stage") || return
