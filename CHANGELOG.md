@@ -543,7 +543,7 @@ source, not observed. The checks owed on a device are the steps of `test/hardwar
   the camera or starts a run, or for a button that the camera refuses because it is running. An error in `f` is shown in the
   panel. The panel stopped the camera and told nobody, so a light that the instrument had switched on stayed on. `start_live`
   and `start_sequence` take `on_stop` too. Without `on_stop` nothing changes, except that an abort that throws when a window
-  is closed is logged and no longer thrown, and that `start_live`'s `on_close` is then called too. The panel's window is wide
+  is closed is logged and no longer thrown. The panel's window is wide
   enough for its two menus, whose ends were cut off. Not run on a device.
 
 ### Fixed
@@ -826,6 +826,10 @@ Answers to the camera and laser items in 0.2.6's "Known issues" are marked "Answ
 
 ### Changed
 
+- `on_close`, given to `start_live` or `CameraInterface.create_display`, is called before the camera is asked to stop when the
+  window is closed, and no longer after it. A light that it switches off then goes off also when the stop fails or does not
+  return. It is called once: a click on the window's close button called it twice. An error in it is logged, and no longer
+  thrown into the window's event loop.
 - **Breaking:** the `LCC1620` attenuator throws when it does not send a command. `setdrivevoltage` and
   `settransmission` logged a message and returned, so a caller went on as if the light were at the power it had asked
   for. With the Triggerscope's port closed, or for `settransmission` with no calibration set, they now throw an
