@@ -565,7 +565,7 @@ source, not observed. The checks owed on a device are the steps of `test/hardwar
   - A light's switch stays as it was clicked until the command has ended. It went back by itself during a switch-on that took
     longer than half a second, so a click to switch off was a second switch-on. After a switch-off that failed at once it
     stayed drawn as off.
-  - "Abort", "Stop Motion", "STOP MOTION" and "Stop Device" act when the mouse button goes down. Every other button, and a
+  - "Abort", "Stop Motion" and "Stop Device" act when the mouse button goes down. Every other button, and a
     light's switch, counts a click also when the hand moves while it holds the mouse button down, if it lets go on the
     control. Makie takes a movement of 2 pixels for a drag, and no click was counted, on any of them.
   - An error that a button's command throws is logged with the button's name.
