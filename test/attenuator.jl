@@ -170,6 +170,8 @@ end
         @test thrown(() -> set_calibration!(att, [0.0], [1.0])) isa ArgumentError
         @test thrown(() -> set_calibration!(att, [1.0, 0.0], [1.0, 0.0])) isa ArgumentError
         @test thrown(() -> set_calibration!(att, [0.0, 1.0, 2.0], [1.0, 0.2, 0.5])) isa ArgumentError
+        # a photodiode that read nothing: with this table a request for 0 sent 0 V, which opens the attenuator
+        @test thrown(() -> set_calibration!(att, [0.0, 1.0, 3.0], [0.0, 0.0, 0.0])) isa ArgumentError
         # NaN, which `issorted` takes as the largest number: a table that starts or ends with one passed
         for (v, t) in (([0.0, 1.0, 2.0], [NaN, 0.9, 0.0]), ([0.0, 1.0, 2.0], [0.0, 0.9, NaN]), ([0.0, 1.0, NaN], [1.0, 0.5, 0.0]),
                 ([0.0, 1.0], [NaN, NaN]))

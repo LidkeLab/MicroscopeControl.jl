@@ -81,6 +81,9 @@ function AttenuatorInterface.set_calibration!(attenuator::LCC1620,
     steps = diff(transmissions)
     all(>=(0), steps) || all(<=(0), steps) || throw(ArgumentError(
         "transmissions must be numbers that only rise or only fall, so settransmission can invert the table"))
+    # a photodiode that read nothing: every transmission would send the first voltage, which opens an LCC1620
+    first(transmissions) == last(transmissions) && throw(ArgumentError(
+        "transmissions are all $(first(transmissions)), so settransmission cannot find a voltage in the table"))
     attenuator.properties.cal_voltages = copy(voltages)
     attenuator.properties.cal_transmissions = copy(transmissions)
     attenuator.properties.transmission =

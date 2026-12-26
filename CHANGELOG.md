@@ -127,7 +127,9 @@ source, not observed. The checks owed on a device are the steps of `test/hardwar
   (`initialize` opens it, 19200 baud). It does not trust an acknowledgement: `light_on`/`light_off` read `?L` back
   before recording `is_on`, `setpower` reads `?SP` back, and a query's reply must be one complete line that parses
   as a number, so a silent or refusing laser throws, naming the command. `initialize` reads `?STA`, `?L` and `?SP`,
-  throws if any is missing, and closes a port it opened. Each command and its reply hold a lock. `query`, `status`
+  throws if any is missing, and closes a port it opened. A `light_on` whose read-back fails tries to switch the laser off
+  again and throws, and `is_on` is then `false` only if the laser reported off after that. A command to a laser that never
+  stops sending throws after about `timeout`, so `lights_off` reaches the next light. Each command and its reply hold a lock. `query`, `status`
   and `getpower` are not exported; call them through `CoherentSapphireControl` (in `HardwareImplementations`).
   `min_power` and `max_power` default to `nothing`: `setpower` checks no bound the caller did not pass, and a
   setpoint the laser refuses throws when `?SP` does not read it back.
@@ -152,11 +154,11 @@ source, not observed. The checks owed on a device are the steps of `test/hardwar
 - **`ShutterTTL`**: a TTL-triggered shutter driven by one digital output line of an NI card, through `NIdaq`: high
   opens it, low closes it. `ShutterTTL(channel; unique_id, daq)` takes one line (`"Dev1/port0/line3"`; a port, a range
   or a list is an `ArgumentError`) and writes nothing; `initialize` closes it, and `open_shutter`, `close_shutter` and
-  `shutdown` command the line. The shutter has no readback: `is_open_requested` is the state of the last completed
-  command, `nothing` before the first, set once the write returned and its task cleared, under a lock so two tasks
-  cannot record out of order (a task that fails to clear throws and
-  the state keeps its previous value; a failed write throws its own error and leaves the state). `unique_id` defaults to a name that includes the
-  channel. `gui(shutter)` opens a panel with Open and Close buttons and the requested state. It belongs to no
+  `shutdown` command the line. The shutter has no readback: `is_open_requested` is what the last command asked for, set
+  once the write returned and its task cleared, under a lock so two tasks cannot record out of order. It is `nothing`, not
+  known, before the first command and after one that threw, since the line may have taken its level. `unique_id` defaults to a name that includes the
+  channel. `gui(shutter)` opens a panel with Open and Close buttons and the requested state, whether the panel or a
+  program made the request. It belongs to no
   interface yet, so `test/contract.jl` checks it from a short explicit list of such devices.
 - **`ProScanStage` and `NanoScanZStage`**: two `Stage` drivers on the `PriorScientific` link, for Prior Scientific's
   ProScan II x-y stage controller (an H107 stage; two axes, um) and NanoScanZ NZ100 piezo focus controller (one axis,
@@ -478,7 +480,7 @@ source, not observed. The checks owed on a device are the steps of `test/hardwar
 
 - **Light-source modulators**: a light can put its level on an analogue input through an `AbstractModulationControl`,
   which holds the scale. `TCubeLaser`, `SimDiodeLaser` and `SimLight` take `modulator::Union{Nothing,AbstractModulationControl}`
-  (keyword `modulator = nothing`; with `nothing` every method runs the code it always did). A modulator defines
+  (keyword `modulator = nothing`; with `nothing` the light sets its level itself, as before). A modulator defines
   `setpower(mc, p)` (`p` in the light's unit, 0 is 0 V; `ArgumentError` before any write when out of reach),
   `initialize(mc)`, `shutdown(mc)` and `output_id(mc)`. New exported types: `AbstractModulationControl`,
   `NIDAQModulator(; channel, v_range, per_volt, daq)` (one analogue-output task for life, created with the range, so
@@ -546,6 +548,13 @@ source, not observed. The checks owed on a device are the steps of `test/hardwar
 
 ### Fixed
 
+- `TCubeLaser`: a `light_off`, `initialize` or `shutdown` is not undone by a `light_on` that another task had begun before
+  it. `light_on` waits for fresh readings before it enables the output (about 0.2 s in constant current, 0.4 s in constant
+  power, longer with a calibration reference); a switch-off in that time returned, and the laser then came on. That
+  `light_on` now enables nothing, sends no further setpoint and throws "superseded".
+- `TCubeLaser`: an `initialize` that fails before it has switched the output off (polling that does not start) switches it
+  off before it closes the connection, so a controller that another program left on does not stay on with `is_on` false.
+  `is_on` is `true` if that fails too.
 - `TrigInterface.setoutputrange` on a `Triggerscope4` accepts a `Range` (`ZEROTOFIVE`, say); it threw a `MethodError`.
   The integer code the shared panel passes still works.
 - `MCLStage` keeps one table of the stages that hold a Madlib handle, because the library's handles belong to the
@@ -833,7 +842,9 @@ Answers to the camera and laser items in 0.2.6's "Known issues" are marked "Answ
   is used.
 - **Breaking:** `set_calibration!` of an `LCC1620` throws an `ArgumentError` (`DimensionMismatch` for vectors of two
   lengths) for a table it cannot use, which it logged while keeping the old one. A table with a `NaN` is now one of them:
-  some were taken, and every transmission then sent the same voltage. `LCC1620(; dac_channel)` throws for a channel the
+  some were taken, and every transmission then sent the same voltage. So is a table whose transmissions are all equal (a
+  photodiode that read nothing): it was taken, and a request for a transmission of 0 could open the attenuator fully.
+  `LCC1620(; dac_channel)` throws for a channel the
   Triggerscope does not have.
 - The attenuator panel shows the reason a voltage was not sent and says when the voltage is not known, sends a voltage
   typed again after a failure, and takes only a number within the range (it sent the nearest end, and 0 V for `NaN`). A

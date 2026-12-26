@@ -1129,6 +1129,105 @@
         FK.reset!()
     end
 
+    @testset "an initialize that fails before its switch-off still switches off a controller found emitting" begin
+        FK = FakeKinesis
+        for make in (cc, cp), disable_fails in (false, true)
+            FK.reset!(; stored = 15000)
+            FK.setbits!(FK.ENABLED)                    # another program left the output on
+            FK.polling_ok[] = false
+            disable_fails && FK.fail!("LD_DisableOutput")
+            laser = make()
+            @test_logs (:error, disable_fails ? r"may still be ON" : r"initialize failed; output disabled") match_mode = :any (
+                @test_throws r"LD_StartPolling" initialize(laser))
+            @test "LD_DisableOutput" in FK.calls && FK.calls[end] == "LD_Close"
+            @test FK.enabled() == disable_fails == laser.properties.is_on == export_state(laser)[1]["is_on"]
+        end
+        FK.reset!()
+    end
+
+    @testset "a light_off, initialize or shutdown during a light_on wins: nothing is enabled after it" begin
+        FK = FakeKinesis
+        off_by(l, how) = how === :light_off ? light_off(l) : how === :shutdown ? shutdown(l) : initialize(l)
+        # `f()` runs inside the next call to `op`, as another task's would while light_on waits there
+        during(f, op) = FK.hook!(op, get(FK.op_counts, op, 0) + 1, f)
+        function ready(make)
+            FK.reset!()
+            FK.limit_follows_pot[] = true
+            FK.strict_handle[] = true                  # a call after `shutdown` closed the handle throws
+            l = make()
+            initialize(l)
+            make === cc ? setcurrent!(l, 100.0) : setoutputpower!(l, 25.0)
+            return l
+        end
+        for make in (cc, cp), how in (:light_off, :shutdown, :initialize)
+            # in the checks before the enable
+            l = ready(make)
+            n = count(==("LD_EnableOutput"), FK.calls)
+            during(() -> off_by(l, how), "LD_RequestLaserDiodeMaxCurrentLimit")
+            @test_logs min_level = Base.CoreLogging.Error (@test_throws r"superseded" light_on(l))   # and no false alarm
+            @test count(==("LD_EnableOutput"), FK.calls) == n && !FK.enabled() && !l.properties.is_on
+            # after the enable, while the setpoint is confirmed
+            l = ready(make)
+            during(() -> off_by(l, how), "LD_GetLaserSetPoint")
+            @test_logs min_level = Base.CoreLogging.Error (@test_throws r"superseded" light_on(l))
+            @test !FK.enabled() && !l.properties.is_on
+            how === :shutdown && initialize(l)
+            light_on(l)                                # the next light_on is not held back
+            @test FK.enabled() && l.properties.is_on
+        end
+        # during the first light_on's calibration-reference check, or before it: no verdict, and the next light_on checks again
+        ref_mA = 90.0
+        ref_A = 145.0 * (ref_mA - 67.6) / 32767 * 1e-3    # the fake's photodiode at the reference current
+        cpr() = cp(; ref_current_mA = ref_mA, ref_photocurrent_A = ref_A)
+        for op in ("LD_RequestLaserDiodeMaxCurrentLimit", "LD_SetOpenLoopMode", "LD_GetLaserSetPoint", "LD_RequestReadings")
+            l = ready(cpr)
+            during(() -> light_off(l), op)
+            @test_throws r"superseded" light_on(l)
+            @test !FK.enabled() && !l.properties.is_on && !l.pd.scale_checked && !l.pd.scale_refused
+            light_on(l)
+            @test FK.enabled() && l.properties.is_on && l.pd.scale_checked
+        end
+        # a shutdown there: the check ends without a command that fails on the closed handle and is reported as "may be on"
+        l = ready(cpr)
+        during(() -> shutdown(l), "LD_GetLaserSetPoint")
+        @test_logs min_level = Base.CoreLogging.Error (@test_throws r"superseded" light_on(l))
+        @test !FK.enabled() && !l.properties.is_on && !l.pd.scale_refused
+        # a ramp stops: no step after the switch-off
+        l = ready(() -> cp(; ramp_step_mW = 3.0))
+        FK.hook!("LD_SetLaserSetPoint", FK.op_counts["LD_SetLaserSetPoint"] + 2, () -> light_off(l))
+        @test_throws r"superseded" light_on(l)
+        @test FK.setpoints[end] == 0 && !FK.enabled() && !l.properties.is_on
+        # on, off, on: the third call fails in its checks, and does not let the first one enable
+        l = ready(cc)
+        n = count(==("LD_EnableOutput"), FK.calls)
+        during("LD_RequestLaserDiodeMaxCurrentLimit") do
+            light_off(l)
+            FK.fail!("LD_RequestLaserDiodeMaxCurrentLimit")
+            @test_throws r"LD_RequestLaserDiodeMaxCurrentLimit failed" light_on(l)
+            delete!(FK.status, "LD_RequestLaserDiodeMaxCurrentLimit")
+        end
+        @test_throws r"superseded" light_on(l)
+        @test count(==("LD_EnableOutput"), FK.calls) == n && !FK.enabled() && !l.properties.is_on
+        # a refusal that reads whether the output is on, and a shutdown in that reading: no command after it, no false alarm
+        l = ready(cc)
+        FK.limit_follows_pot[] = false
+        FK.diode_limit_raw[] = 32767                   # above max_current: light_on refuses
+        during(() -> shutdown(l), "LD_RequestStatusBits")
+        @test_logs min_level = Base.CoreLogging.Error (@test_throws r"superseded" light_on(l))
+        @test !l.properties.is_on && FK.calls[end] == "LD_Close"
+        # a light_off from another task while the enable command is on its way waits for it, and then switches off
+        l = ready(cc)
+        off = Ref{Task}()
+        during("LD_EnableOutput") do
+            off[] = @async light_off(l)
+            sleep(0.05)                                # it has run up to its disable
+        end
+        @test_throws r"superseded" light_on(l)
+        wait(off[])
+        @test !FK.enabled() && !l.properties.is_on
+        FK.reset!()
+    end
+
     @testset "open loop never newly fails and never raises the pot (fake SDK)" begin
         FK = FakeKinesis
         # A ceiling no position reaches (the fake's limit is 160 mA at every position): the
