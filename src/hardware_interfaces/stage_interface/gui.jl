@@ -234,14 +234,15 @@ function gui1d(stage::Stage)
 
         _stop!(stage, 1)
     end
-    MicroscopeControl.gui_on(control_buttons[3]) do initialize_click
+    connection = MicroscopeControl.GuiQueue("Stage panel")     # a second Initialize waits for the first and finds it done
+    MicroscopeControl.gui_on(control_buttons[3], connection) do initialize_click
         MicroscopeControl.gui_initialize(stage, "stage") || return
         getposition(stage)
         xposition[] = stage.real_x
         xtarget[] = stage.targ_x
 
     end
-    MicroscopeControl.gui_on(control_buttons[4]) do shutdown_click
+    MicroscopeControl.gui_on(control_buttons[4], connection) do shutdown_click
         if stage.connectionstatus == false
             @error "Stage not connected"
             return
@@ -470,14 +471,15 @@ function gui2d(stage::Stage)
 
         _stop!(stage, 2)
     end
-    MicroscopeControl.gui_on(control_buttons[3]) do initialize_click
+    connection = MicroscopeControl.GuiQueue("Stage panel")     # a second Initialize waits for the first and finds it done
+    MicroscopeControl.gui_on(control_buttons[3], connection) do initialize_click
         MicroscopeControl.gui_initialize(stage, "stage") || return
         getposition(stage)
         xposition[], yposition[] = stage.real_x, stage.real_y
         xtarget[], ytarget[] = stage.targ_x, stage.targ_y
 
     end
-    MicroscopeControl.gui_on(control_buttons[4]) do shutdown_click
+    MicroscopeControl.gui_on(control_buttons[4], connection) do shutdown_click
         if stage.connectionstatus == false
             @error "Stage not connected"
             return
@@ -735,14 +737,15 @@ function gui3d(stage::Stage)
 
         _stop!(stage, 3)
     end
-    MicroscopeControl.gui_on(control_buttons[3]) do initialize_click
+    connection = MicroscopeControl.GuiQueue("Stage panel")     # a second Initialize waits for the first and finds it done
+    MicroscopeControl.gui_on(control_buttons[3], connection) do initialize_click
         MicroscopeControl.gui_initialize(stage, "stage") || return
         getposition(stage)
         xposition[], yposition[], zposition[] = stage.real_x, stage.real_y, stage.real_z
         xtarget[], ytarget[], ztarget[] = stage.targ_x, stage.targ_y, stage.targ_z
 
     end
-    MicroscopeControl.gui_on(control_buttons[4]) do shutdown_click
+    MicroscopeControl.gui_on(control_buttons[4], connection) do shutdown_click
         if stage.connectionstatus == false
             @error "Stage not connected"
             return

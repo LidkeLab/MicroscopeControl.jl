@@ -560,8 +560,12 @@ source, not observed. The checks owed on a device are the steps of `test/hardwar
     An arrow clicked meanwhile sends the next move. The move that was replaced or stopped is logged as information and is no
     error; one that failed for its own reason is.
   - A light's levels and its switch-on are sent in the order in which they were asked for, one at a time; a slider sends the
-    level it has when its turn comes, not each one it passed. The panel holds a switch-off back for nothing; a driver that
-    locks its link still finishes the command before it.
+    level it has when its turn comes, not each one it passed. A light comes on at the last level that was asked for before the
+    switch-on. The panel holds a switch-off back for nothing; a driver that locks its link still finishes the command before it.
+  - A double click on a light's switch counts once, as before. A click within half a second after one that switched the light
+    off does not switch it on again.
+  - "Initialize" and "Shutdown" of a stage panel run one after the other, so an "Initialize" that is clicked twice finds the
+    second time that the stage is initialized. "Stop Motion" waits for neither.
   - A light's switch stays as it was clicked until the command has ended. It went back by itself during a switch-on that took
     longer than half a second, so a click to switch off was a second switch-on. After a switch-off that failed at once it
     stayed drawn as off.

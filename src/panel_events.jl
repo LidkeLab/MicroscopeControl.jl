@@ -110,14 +110,22 @@ const _ACT_AT_PRESS = WeakKeyDict{Any,Nothing}()
 Let a control that stops something act when the mouse button goes down on it, also when that click comes from another window
 and brings this one to the front. For a button this is each click (`gui_on(f, button; at_press = true)` does it). For a
 toggle it is the click that switches it off; one that switches it on counts when it is let go, in a window that is in front.
-A second call for the same control does nothing. Public, not exported.
+A double click on a toggle counts once. A second call for the same control does nothing. Public, not exported.
 """
 function gui_act_at_press(button::Button)
     hover = button.buttoncolor_hover[]
     pressed() = (hover = button.buttoncolor_hover[]; button.buttoncolor_hover[] = button.buttoncolor_active[]; button.clicks[] += 1)
     _act_at_press(pressed, button, () -> true, () -> button.buttoncolor_hover[] = hover)     # shows its color while it is held
 end
-gui_act_at_press(toggle::Toggle) = _act_at_press(() -> toggle.active[] = false, toggle, () -> toggle.active[], () -> nothing)
+function gui_act_at_press(toggle::Toggle)
+    changed, switched_off = Ref(-Inf), Ref(-Inf)
+    on(_ -> (changed[] = time(); nothing), toggle.active)
+    # The second press of a double click must not undo the first. After one that switched on, Makie gets it, which counts two
+    # clicks within 0.2 s once. After one that switched off, which Makie has not seen, it does nothing.
+    when() = toggle.active[] ? time() - changed[] > 0.2 : time() - switched_off[] < 0.5
+    press() = toggle.active[] && (switched_off[] = time(); toggle.active[] = false)
+    return _act_at_press(press, toggle, when, () -> nothing)
+end
 
 # `act()` at a press on `control` while `when()`, and `let_go()` at the release. The control itself sees neither of the two: it
 # would act again at the release.
@@ -164,7 +172,8 @@ end
     (queue::GuiQueue)(f, key = nothing)
 
 For the commands of a panel that must keep their order: `queue() do ... end` runs each as a [`gui_action`](@ref), one after
-the other. With a `key`, one that still waits when the next with the same key comes is left out. A slider needs that: its
+the other. With a `key`, one that still waits when the next with the same key comes is left out, unless a command without a
+key waits behind it: a light is switched on at the level that was asked for before the switch-on. A slider needs that: its
 values come faster than a device takes them, and the device is to get the value the slider has now and not each one it
 passed. Public, not exported.
 """
@@ -176,7 +185,10 @@ end
 GuiQueue(what::AbstractString) = GuiQueue(what, Pair{Any,Any}[], Ref(false))
 
 function (queue::GuiQueue)(f, key = nothing)
-    key === nothing || filter!(w -> first(w) != key, queue.waiting)
+    if key !== nothing
+        after = something(findlast(w -> first(w) === nothing, queue.waiting), 0)
+        deleteat!(queue.waiting, [i for i in after+1:length(queue.waiting) if first(queue.waiting[i]) == key])
+    end
     push!(queue.waiting, key => f)
     queue.busy[] && return nothing
     queue.busy[] = true

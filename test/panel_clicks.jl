@@ -79,6 +79,8 @@ function MC.stopmotion(s::GateStage)
     return nothing
 end
 MC.getposition(s::GateStage) = (yield(); s.real_x = s.at; nothing)
+MC.initialize(::GateStage) = waits(:initialize)
+MC.shutdown(::GateStage) = (push!(STARTED, :shutdown); nothing)
 
 struct GateBackend <: MC.SteeringBackend end
 BS.write_voltages!(::GateBackend, vx::Float64, vy::Float64) = waits((vx, vy))
@@ -161,6 +163,7 @@ end
 # commands begun before the release, and after it.
 function by_a_moving_hand(fig, control, pixels; off = false)
     calm(fig)
+    control isa Toggle && sleep(0.4)                             # two clicks on a switch within 0.5 s can be a double click
     empty!(STARTED)
     p = place(control)
     move_to(fig, p); press(fig)
@@ -290,6 +293,15 @@ end
     @test STARTED == [8.0]
     pass(); pass(); pass()
     @test STARTED == [8.0, 2.0, :on] && light.properties.is_on && light.properties.power == 2.0
+    # on, with a level asked for before it and one after it, while an earlier level is being sent: on at the one before
+    event(() -> MC.light_off(light)); closed!()
+    @test soon(() -> !toggle.active[])
+    event(() -> set_close_to!(slider, 9.0)); sleep(0.15)
+    event(() -> set_close_to!(slider, 1.0))
+    click(fig, toggle)
+    event(() -> set_close_to!(slider, 4.0)); event(() -> set_close_to!(slider, 5.0))
+    foreach(_ -> pass(), 1:4)
+    @test STARTED == [9.0, 1.0, :on, 5.0] && light.properties.is_on && light.properties.power == 5.0
     # on, and off again before its turn has come: it is not sent
     event(() -> MC.light_off(light)); closed!()
     @test soon(() -> !toggle.active[])
@@ -298,6 +310,41 @@ end
     pass(); pass()
     @test STARTED == [3.0, :off] && !light.properties.is_on
     GLMakie.closeall()
+end
+
+@testset "a double click on a light's switch counts once" begin
+    GATE[] = Base.Event(); notify(GATE[])
+    light = GateLight()
+    fig = opened(() -> gui(light))
+    toggle = the(fig, Toggle)
+    function clicks(n)
+        sleep(0.6); calm(fig)
+        empty!(STARTED)
+        move_to(fig, place(toggle))
+        foreach(_ -> (press(fig); release(fig)), 1:n)
+        sleep(0.1)
+        return copy(STARTED)
+    end
+    @test clicks(2) == [:on] && light.properties.is_on && toggle.active[]
+    @test clicks(2) == [:off] && !light.properties.is_on && !toggle.active[]
+    @test clicks(1) == [:on] && clicks(1) == [:off]
+    @test clicks(1) == [:on]
+    sleep(0.3); empty!(STARTED); press(fig); release(fig); sleep(0.05)      # later than a double click: an off is an off
+    @test STARTED == [:off] && !light.properties.is_on
+    GLMakie.closeall()
+end
+
+@testset "Initialize clicked twice on a stage: the second waits for the first, and Stop for neither" begin
+    for n in 1:3
+        fig = opened(() -> gui(GateStage(n)))
+        closed!()
+        click(fig, the(fig, Button, "Initialize")); click(fig, the(fig, Button, "Initialize")); click(fig, the(fig, Button, "Shutdown"))
+        @test STARTED == [:initialize]
+        click(fig, the(fig, Button, "Stop Motion"))              # its `stopmotion` lets what waits go on
+        @test STARTED[1:2] == [:initialize, :stop]
+        @test soon(() -> last(STARTED) == :shutdown) && STARTED == [:initialize, :stop, :initialize, :shutdown]
+        GLMakie.closeall()
+    end
 end
 
 @testset "a switch-off that the light refuses at once: the switch is drawn as on again" begin
@@ -415,6 +462,12 @@ end
     GLMakie.closeall()
 end
 
+function levels_around_a_switch_on(queue, done)
+    foreach(level -> queue(() -> push!(done, level), :level), (1, 2))
+    queue(() -> push!(done, :on))
+    foreach(level -> queue(() -> push!(done, level), :level), (3, 4))
+end
+
 @testset "a command of a panel that throws is logged with its name" begin
     @test_logs (:error, "Panel: Stop failed") wait(MC.gui_action(() -> error("no answer"), "Panel: Stop"))
     queue, done = MC.GuiQueue("Slider"), Any[]
@@ -424,6 +477,10 @@ end
         sleep(0.15)
     end
     @test done == [:y, :newer_x, :z, :z]                         # one that throws does not end the ones that follow
+    empty!(done)
+    levels_around_a_switch_on(queue, done)
+    sleep(0.15)
+    @test done == [2, :on, 4]                                    # the newest one before a command without a key stays
 end
 
 @testset "a control's listener hands its command over" begin
