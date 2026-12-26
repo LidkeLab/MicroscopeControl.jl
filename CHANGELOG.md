@@ -548,6 +548,21 @@ source, not observed. The checks owed on a device are the steps of `test/hardwar
 
 ### Fixed
 
+- Every panel: a click acts also when the mouse moved during the click before it. A command that a click started ran inside
+  Makie's handling of the mouse, and while it waited (a camera's stop, a light's switch, a reply on a serial line) the loop
+  of another window handled the movement, which then counted as a drag. The next click on that button or switch did nothing:
+  "Abort", "Stop Motion" and a light's switch-off too. In the same way a slider that was clicked while its command waited
+  stayed held and followed the mouse, with a command for each step, so a light's power changed with no button pressed. What a
+  click starts now runs in a task of its own, right after the event (`MicroscopeControl.gui_on`, `gui_action` and
+  `GuiNewest`, public and not exported, are there for a panel outside this package). With it:
+  - "Stop Motion" acts during a move that waits for its end (`ProScanStage`), also when the panel is the only window open.
+    An arrow clicked meanwhile sends the next move, and the move that it replaced is no error.
+  - A slider sends one command at a time, and after it the value it has then, not each one it passed.
+  - A light's switch stays as it was clicked until the command has ended, and a switch-off does not wait for the switch-on
+    before it.
+  - An error in a button's command is logged with the button's name.
+  A program that sets `button.clicks[]` or `toggle.active[]` of a panel itself gets the result when the task has run, and no
+  longer before the next line. Tested with real mouse events on simulated devices; not run on a device.
 - `TCubeLaser`: a `light_off`, `initialize` or `shutdown` is not undone by a `light_on` that another task had begun before
   it. `light_on` waits for fresh readings before it enables the output (about 0.2 s in constant current, 0.4 s in constant
   power, longer with a calibration reference); a switch-off in that time returned, and the laser then came on. That

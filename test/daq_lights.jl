@@ -592,7 +592,7 @@ end
                 @test !textbox.validator[](string(settings.lo - 1))
                 @test textbox.validator[](string(settings.hi))
                 # stored_string is the existing panel seam, fired by a validated submission.
-                textbox.stored_string[] = string(settings.hi)
+                Main.acted(() -> (textbox.stored_string[] = string(settings.hi)))
                 @test slider.value[] == settings.hi
                 if daq === nothing
                     @test light.properties.power == settings.hi
@@ -601,21 +601,21 @@ end
                 else
                     @test isempty(writes(daq)) # a level change while off cannot emit
                 end
-                toggle.active[] = true
+                Main.acted(() -> (toggle.active[] = true))
                 @test light.properties.is_on
                 if daq !== nothing
                     empty!(daq.calls)
-                    textbox.stored_string[] = string(settings.lo)
+                    Main.acted(() -> (textbox.stored_string[] = string(settings.lo)))
                     @test length(writes(daq)) == 1 # textbox must not command twice
                     fail!(daq, :write, enable_channel(typeof(light)))
-                    @test caught(() -> (toggle.active[] = false)) === nothing
+                    @test caught(() -> Main.acted(() -> (toggle.active[] = false))) === nothing
                     @test light.properties.is_on && toggle.active[] # failed off is corrected, with no re-enable
                     labels = filter(x -> x isa Label, fig.content)
                     @test any(l -> occursin("refused", l.text[]), labels)
                     @test any(l -> l.text[] == "output on", labels)
                     # After failed off, single-line changes stage; Vortran still writes AO.
                     fail!(daq, :write, AO)
-                    @test caught(() -> set_close_to!(slider, settings.hi)) === nothing
+                    @test caught(() -> Main.acted(() -> set_close_to!(slider, settings.hi))) === nothing
                     @test light.properties.is_on == toggle.active[] == !(light isa VortranLaser)
                     @test any(l -> l.text[] == (light isa VortranLaser ? "output off" : "output on"), labels)
                 end
@@ -638,18 +638,18 @@ end
             slider = only(filter(x -> x isa Slider, fig.content))
             textbox = only(filter(x -> x isa Textbox, fig.content))
             # The displayed bottom is not yet a known AO request on Vortran.
-            textbox.stored_string[] = "0"
+            Main.acted(() -> (textbox.stored_string[] = "0"))
             @test commands == [0.0]
-            textbox.stored_string[] = "0"
+            Main.acted(() -> (textbox.stored_string[] = "0"))
             @test commands == [0.0, 0.0]
-            textbox.stored_string[] = "2"
+            Main.acted(() -> (textbox.stored_string[] = "2"))
             @test commands == [0.0, 0.0, 2.0] # an ordinary entry still commands once
             refuse[] = true
-            @test caught(() -> (textbox.stored_string[] = "3")) === nothing
+            @test caught(() -> Main.acted(() -> (textbox.stored_string[] = "3"))) === nothing
             @test commands == [0.0, 0.0, 2.0, 3.0]
             @test occursin("refused", message.text[])
             refuse[] = false
-            textbox.stored_string[] = "3"
+            Main.acted(() -> (textbox.stored_string[] = "3"))
             @test commands == [0.0, 0.0, 2.0, 3.0, 3.0]
             @test message.text[] == ""
             @test slider.value[] == 3.0
@@ -661,7 +661,7 @@ end
         fig = panel_figure(gui(light))
         textbox = only(filter(x -> x isa Textbox, fig.content))
         empty!(daq.calls)
-        textbox.stored_string[] = "0"
+        Main.acted(() -> (textbox.stored_string[] = "0"))
         @test writes(daq) == [(:write, "AO", AO, 0.0)]
         @test daq.lines[AO] == light.level_requested == 0.0
     end
@@ -742,7 +742,7 @@ end
             requested = only(filter(l -> startswith(l.text[], "requested:"), labels))
             @test requested.text[] == "requested: 2.5 V"
             toggle = only(filter(x -> x isa Toggle, fig.content))
-            toggle.active[] = true
+            Main.acted(() -> (toggle.active[] = true))
             @test light.level_requested == 1.0
             @test requested.text[] == "requested: 1.0 V"
         end
@@ -818,9 +818,9 @@ end
         fig = panel_figure(gui(light))
         slider = only(filter(x -> x isa Slider, fig.content))
         textbox = only(filter(x -> x isa Textbox, fig.content))
-        textbox.stored_string[] = "1"
+        Main.acted(() -> (textbox.stored_string[] = "1"))
         empty!(daq.calls)
-        set_close_to!(slider, 2.0)
+        Main.acted(() -> set_close_to!(slider, 2.0))
         @test textbox.displayed_string[] == "2.0"
         @test writes(daq) == [(:write, "AO", AO, 2.0)]
     end

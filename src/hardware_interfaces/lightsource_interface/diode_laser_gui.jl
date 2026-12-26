@@ -74,7 +74,7 @@ function _attach_readout!(fig, row, laser::DiodeLaser)
         end
         return nothing
     end
-    on(_ -> refresh(), read_button.clicks)
+    MicroscopeControl.gui_on(_ -> refresh(), read_button)
 
     timer = Ref{Union{Nothing,Timer}}(nothing)
     function stop_polling()
@@ -100,7 +100,9 @@ The slider and textbox share one guarded command path. A slider change calls
 then commands once, even when the selected value did not change. The textbox
 follows slider changes. The "commanded" line is refreshed from
 `describe()` only after the command returned, so a refused request shows as
-refused instead of as a value the device does not hold.
+refused instead of as a value the device does not hold. A command runs after the
+mouse event, one at a time, and a slider that moves on meanwhile sends only the
+level it has when the command before has ended (`MicroscopeControl.GuiNewest`).
 
 The textbox accepts only a number within `[first(range), last(range)]`, the
 same bounds the driver enforces; anything else is not applied and the box's
@@ -117,14 +119,14 @@ function _attach_setpoint!(fig, laser::LightSource, range, startvalue, command!,
     commanded = Label(fig[3, 1:3], describe(); halign=:left, tellwidth=false)
     message = Label(fig[4, 1:3], ""; halign=:left, color=:firebrick, tellwidth=false)
     moving_slider = Ref(false)
-    function command(x)
+    newest = MicroscopeControl.GuiNewest("Light panel: level")
+    command(x) = newest() do
         try
             command!(x)
             message.text = ""
         catch e
             message.text = "refused: " * _panel_message(e)
         end
-        return nothing
     end
     # Both setpoint and output commands publish their result to message.text.
     # An enable can select a default level, so refresh after toggles too.
@@ -160,7 +162,9 @@ impose a state. The slider's lowest position is not "off"; this is.
 The label follows the driver, not the click: after every command it shows
 `properties.is_on`, whatever the command did, and if the toggle disagrees (a
 failed `light_off` leaves the diode on) the toggle is put back, under a guard
-that keeps the correction from firing `light_on`/`light_off` again. Returns
+that keeps the correction from firing `light_on`/`light_off` again. A command
+runs after the mouse event, and the toggle can be clicked while it runs: until
+the last command has ended the toggle stays as it was clicked. Returns
 `(; toggle, status, poll_task)`, including the label's `Observable{String}`
 and the polling task. Every 0.5 s that sticky task refreshes the driver's
 report on the thread that built the panel, without commanding the light.
@@ -172,10 +176,11 @@ function _attach_output_toggle!(fig, row, laser::LightSource, message)
     status = Observable(label(laser.properties.is_on))
     Label(fig[row, 2], status)
     correcting = Ref(false)
+    under_way, clicks = Ref(0), Ref(0)     # commands that have not ended; clicks so far
     function refresh()
         is_on = laser.properties.is_on
         status[] = label(is_on)
-        if toggle.active[] != is_on
+        if toggle.active[] != is_on && under_way[] == 0
             correcting[] = true
             try
                 toggle.active[] = is_on
@@ -190,11 +195,22 @@ function _attach_output_toggle!(fig, row, laser::LightSource, message)
     on(_ -> refresh(), message.text)
     on(toggle.active) do x
         correcting[] && return
-        try
-            x ? light_on(laser) : light_off(laser)
-            message.text = ""
-        catch e
-            message.text = "refused: " * _panel_message(e)
+        under_way[] += 1
+        click = clicks[] += 1
+        MicroscopeControl.gui_action("Light panel: output") do
+            text = try
+                x ? light_on(laser) : light_off(laser)
+                ""
+            catch e
+                "refused: " * _panel_message(e)
+            end
+            under_way[] -= 1
+            if click == clicks[]
+                message.text = text
+            else      # a click that came later: its result is the one to show, and this one was overtaken by it
+                isempty(text) || @info "Light panel: a command that a later click overtook ended with an error" text
+                refresh()
+            end
         end
     end
     polling = Ref(true)

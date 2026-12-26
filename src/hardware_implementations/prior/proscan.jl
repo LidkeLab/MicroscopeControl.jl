@@ -86,8 +86,8 @@ stage has no encoders, so a motor that lost steps reads as arrived. Fields: `tar
 accepted move (the whole um sent); `real_x`, `real_y`, the position count at the last read; `info`, text the controller
 gave and the settings found, filled by `initialize`.
 
-`home`, `servo` and `driftcorrection` are not implemented and throw. `[limitation]` The shared panel
-(`gui(stage)`) calls `move` without `wait = false`, so while a move runs the panel does not respond. The panel's
+`home`, `servo` and `driftcorrection` are not implemented and throw. The shared panel (`gui(stage)`) stays usable while a
+move runs: its Stop stops the move, and an arrow sends the next one. The panel's
 arrows and step boxes start at 1 um on this stage (`panel_step`), the smallest move it makes.
 """
 mutable struct ProScanStage <: Stage

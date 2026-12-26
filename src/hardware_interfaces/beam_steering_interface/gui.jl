@@ -36,19 +36,22 @@ function gui(dev::BeamSteerer)
 
     # Moving the sliders back after Zero must not write their (grid-rounded) values.
     syncing = Ref(false)
+    newest = MicroscopeControl.GuiNewest("Beam steering panel")
     for (i, slider) in enumerate(sliders)
         on(slider.value) do _
             syncing[] && return
-            command(() -> setvoltage(dev, panel_command(dev, sliders, i)...))
+            newest(() -> command(() -> setvoltage(dev, panel_command(dev, sliders, i)...)), i)
         end
     end
     on(zero_button.clicks) do _
-        command(() -> zeroaxes(dev))
-        syncing[] = true
-        try
-            foreach(s -> set_close_to!(s, 0.0), sliders)
-        finally
-            syncing[] = false
+        newest(:zero) do
+            command(() -> zeroaxes(dev))
+            syncing[] = true
+            try
+                foreach(s -> set_close_to!(s, 0.0), sliders)
+            finally
+                syncing[] = false
+            end
         end
     end
 

@@ -1,0 +1,64 @@
+# What a click starts, in the panels of `gui`.
+#
+# Makie runs a listener inside its handling of the mouse event. While a listener waits (a stop that waits for the camera,
+# a reply on a serial line, a line printed to the terminal), the window of another panel goes on reading the mouse, and a
+# movement then finds the button still pressed. For a button or a switch it becomes a drag, which ends the next click
+# without a click; a slider stays held and follows the mouse, with a command for each step. And a panel that is the only
+# window open does nothing at all until the listener returns, so its Stop cannot be pressed during a move. A listener that
+# hands its work to a task returns at once, and none of this happens.
+using GLMakie: Button, on
+
+"""
+    gui_action(f, what::AbstractString) -> Task
+
+Run `f()` in a task of its own, on the thread of the caller, from where a listener of a panel hands over the work of a click:
+`f` starts when the window has handled the event. An error in `f` is logged as an error of `what`. Actions that wait can
+overlap, as they do for a "Stop" that is pressed during a move. Public, not exported.
+"""
+gui_action(f, what::AbstractString) = @async _logged(f, what)
+
+_logged(f, what) = try
+    f()
+catch e
+    @error "$what failed" exception = (e, catch_backtrace())
+end
+
+"""
+    gui_on(f, observable, what::AbstractString)
+    gui_on(f, button::Button)
+
+`on(f, observable)` for a command of a panel: when `observable` changes, `f(value)` runs as a [`gui_action`](@ref) and not
+inside the handling of the mouse or the key. The second form is for the clicks of a button, named by its label. Public, not
+exported.
+"""
+gui_on(f, observable, what::AbstractString) = on(value -> (gui_action(() -> f(value), what); nothing), observable)
+gui_on(f, button::Button) = gui_on(f, button.clicks, "Panel: " * string(button.label[]))
+
+"""
+    GuiNewest(what::AbstractString)
+    (newest::GuiNewest)(f, key = nothing)
+
+For the commands of a slider, which come faster than a device takes them: `newest() do ... end` runs each as a
+[`gui_action`](@ref), one after the other. One that still waits when the next with the same `key` comes is left out, so the
+device is sent the value the slider has now and not each one it passed. Public, not exported.
+"""
+struct GuiNewest
+    what::String
+    waiting::Vector{Pair{Any,Any}}
+    busy::Base.RefValue{Bool}
+end
+GuiNewest(what::AbstractString) = GuiNewest(what, Pair{Any,Any}[], Ref(false))
+
+function (newest::GuiNewest)(f, key = nothing)
+    filter!(w -> first(w) != key, newest.waiting)
+    push!(newest.waiting, key => f)
+    newest.busy[] && return nothing
+    newest.busy[] = true
+    gui_action(newest.what) do
+        while !isempty(newest.waiting)
+            _logged(last(popfirst!(newest.waiting)), newest.what)
+        end
+        newest.busy[] = false
+    end
+    return nothing
+end

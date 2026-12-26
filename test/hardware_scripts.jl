@@ -1020,13 +1020,7 @@ function mcl_run(; setup = nothing, before_press = nothing, press = true, opts..
             x_box = first(filter(x -> x isa Makie.Textbox && x.placeholder[] == "0.1", fig.content))   # the X step box is first
             x_right = only(filter(x -> x isa Makie.Button && x.label[] == ">", fig.content))
             x_box.stored_string[] = string(step)
-            # Under GLMakie an exception out of a button callback is raised inside GLFW's event polling and logged by
-            # the render loop as "error in renderloop"; the press here does the same.
-            try
-                x_right.clicks[] += 1
-            catch e
-                @warn "error in renderloop" exception = (e, catch_backtrace())
-            end
+            Main.acted(() -> (x_right.clicks[] += 1))
         end
         return ""
     end

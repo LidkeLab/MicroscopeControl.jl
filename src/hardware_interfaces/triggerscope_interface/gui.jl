@@ -29,12 +29,12 @@ function gui(trig::TRIG)
     trig_gui_fig[1,1] = startbutton = Button(trig_gui_fig, label="Start Device")
     trig_gui_fig[2,1] = stopbutton = Button(trig_gui_fig, label="Stop Device")
     
-    on(startbutton.clicks) do event
+    MicroscopeControl.gui_on(startbutton) do event
         MicroscopeControl.gui_initialize(trig, "Triggerscope")
         return nothing
     end
 
-    on(stopbutton.clicks) do event
+    MicroscopeControl.gui_on(stopbutton) do event
         shutdown(trig)
     end
 
@@ -99,7 +99,7 @@ function gui(trig::TRIG)
             inputdisplay.text = string(getinputvalue(trig, trig.inputs[i], inputchannel))
         end
 
-        on(inputupdate.clicks) do event
+        MicroscopeControl.gui_on(inputupdate) do event
             inputchannel = Int(inputdropdown.selection[])
             inputdisplay.text = string(getinputvalue(trig, trig.inputs[i], inputchannel))
         end

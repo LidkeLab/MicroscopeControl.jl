@@ -33,6 +33,7 @@ end
 
 cmds(fake) = last.(commands(fake))
 quiet(fake) = violations(fake) == String[]
+still(fake) = (n = length(cmds(fake)); sleep(0.1); length(cmds(fake)) == n)     # a click's move, which polls, has ended
 caught(f) = try f(); nothing catch e e end
 text(e) = sprint(showerror, e)
 # Wait, by yielding, for `done()`; a bounded count so a regression fails instead of hanging.
@@ -465,12 +466,12 @@ const INIT_COMMANDS = ["?", "DATE", "VERSION", "?", "STAGE", "COMP", "COMP,0", "
         boxes = filter(x -> x isa Textbox && x.placeholder[] == "1.0", fig.content)
         @test length(boxes) == 2                                # both step boxes show the 1 um default
         button(label) = only(filter(x -> x isa Button && x.label[] == label, fig.content))
-        button(">").clicks[] += 1                               # the first arrow click, before any step is typed
+        Main.acted(() -> (button(">").clicks[] += 1); until = () -> still(fake))   # the first arrow click, before any step is typed
         @test cmds(fake)[n+1] == "G,1,0" && (ctl.x, ctl.y) == (1, 0)
-        button("^").clicks[] += 1
+        Main.acted(() -> (button("^").clicks[] += 1); until = () -> still(fake))
         @test filter(startswith("G,"), cmds(fake))[end] == "G,1,1" && (ctl.x, ctl.y) == (1, 1)
         m = length(cmds(fake))
-        @test_logs (:error, r"Stage move refused") match_mode = :any (button("Home").clicks[] += 1)   # `home` is not implemented
+        @test_logs (:error, r"Stage move refused") match_mode = :any Main.acted(() -> (button("Home").clicks[] += 1))   # `home` is not implemented
         @test length(cmds(fake)) == m
         GLMakie.closeall()
         @test quiet(fake)

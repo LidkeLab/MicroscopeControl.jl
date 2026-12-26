@@ -32,9 +32,9 @@ follow `StageFormat` in `stage_interface/interface_types.jl`: positions
 `Float64`, ranges `Tuple{Float64,Float64}`.
 
 `ProScanStage` and `NanoScanZStage` carry every field the panel reads (`stagelabel`, `dimensions`, `connectionstatus`,
-`targ_*`, `real_*`, `range_*`) and none of the optional ones. **[limitation, 0.2.7-DEV]** The panel calls
-`move(stage, ...)` without a keyword, and both drivers' `move` waits for the move to end by default (`wait = true`),
-so the panel does not respond while a move runs. The panel's Home button fails on both (`home` is not implemented): the
+`targ_*`, `real_*`, `range_*`) and none of the optional ones. **[guarantee, 0.3.0-DEV]** Both drivers' `move` waits for the
+move to end by default (`wait = true`), and the panel stays usable meanwhile, since a click's command runs in a task of its
+own (`MicroscopeControl.gui_on`). The panel's Home button fails on both (`home` is not implemented): the
 panel logs `Stage move refused`. The shared panels' steps start at
 `StageInterface.panel_step(stage)`: 0.1 for every stage except `ProScanStage`, whose controller moves in whole um, so it
 starts at 1.0 (the step boxes show it as their placeholder). The Stop button throws on `NanoScanZStage`, whose controller has no stop command.

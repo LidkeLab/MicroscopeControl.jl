@@ -51,7 +51,7 @@ function gui(positioner::Zpositioner)
 
     # Reset positioner
     reset_button = Button(fig, label="reset")
-    on(reset_button.clicks) do mb
+    MicroscopeControl.gui_on(reset_button) do mb
         if !positioner.connectionstatus
             @error "Stage is not connected!"
             return
@@ -62,7 +62,7 @@ function gui(positioner::Zpositioner)
 
     # Stop motion
     stop_button = Button(fig, label="STOP MOTION")
-    on(stop_button.clicks) do mb
+    MicroscopeControl.gui_on(stop_button) do mb
         if !positioner.connectionstatus
             @error "Stage is not connected!"
             return

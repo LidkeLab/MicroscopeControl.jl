@@ -49,11 +49,9 @@ _set_targets!(stage, targets) = foreach((axis, target) -> setproperty!(stage, ax
 const _STOPPED_SHORT_OF = WeakKeyDict{Any,Any}()
 
 function _stop!(stage, n)
-    try
-        stopmotion(stage)
-    finally      # also when it throws: its answer can be lost after the stage has stopped
-        _STOPPED_SHORT_OF[stage] = _targets(stage, n)
-    end
+    # before the command: it holds also when the stop's answer is lost, and for an arrow that is pressed until it comes
+    _STOPPED_SHORT_OF[stage] = _targets(stage, n)
+    stopmotion(stage)
     return nothing
 end
 
@@ -67,15 +65,29 @@ function _step_from(stage, n)
     return ntuple(i -> targets[i] == stopped[i] ? getproperty(stage, _AXES[i][1]) : targets[i], n)
 end
 
+# Each stage's newest command from a panel. A driver's `move` can wait for the stage to arrive (`ProScanStage`), and a click
+# meanwhile sends the next move, so the one that waits then ends with an error that is no refusal.
+const _NEWEST_COMMAND = WeakKeyDict{Any,Any}()
+
 # Coordinate entries, arrows and Home share the same refusal guard: a command that throws leaves the targets as they were.
 function _command_target!(command, stage, shown)
     previous, displayed = _targets(stage, length(shown)), map(getindex, shown)
+    stopped = pop!(_STOPPED_SHORT_OF, stage, nothing)     # with the command it has a target again, be it the old one
+    mine = _NEWEST_COMMAND[stage] = Ref(0)     # a mark; it must not hold the stage, which is the key
     try
         command()
-        delete!(_STOPPED_SHORT_OF, stage)     # it has a target again, be it the old one
         foreach(setindex!, shown, _targets(stage, length(shown)))
     catch e
+        if _NEWEST_COMMAND[stage] !== mine
+            @info "Stage move: a later command from the panel took its place" exception=e
+            return nothing
+        end
         _set_targets!(stage, previous)
+        if haskey(_STOPPED_SHORT_OF, stage)     # Stop ended this very move: the stage is not at the targets that are back either
+            _STOPPED_SHORT_OF[stage] = previous
+        elseif stopped !== nothing
+            _STOPPED_SHORT_OF[stage] = stopped
+        end
         foreach(setindex!, shown, displayed)
         @error "Stage move refused" exception=(e, catch_backtrace())
     end
@@ -132,7 +144,7 @@ function gui1d(stage::Stage)
     targettb = Textbox(stage_gui_fig[1, 2], placeholder="Enter X", width=220)
 
     #Callback function to change the target position
-    on(targettb.stored_string) do target_change
+    MicroscopeControl.gui_on(targettb.stored_string, "Panel: target position") do target_change
         if stage.connectionstatus == false
             @error "Stage not connected"
             return
@@ -166,10 +178,10 @@ function gui1d(stage::Stage)
     end
 
     #Define the callback functions for the arrow buttons
-    on(x_arrow_buttons[1].clicks) do _
+    MicroscopeControl.gui_on(x_arrow_buttons[1]) do _
         _step!(stage, (xtarget,), 1, -xstepsize[])
     end
-    on(x_arrow_buttons[2].clicks) do return_home_click
+    MicroscopeControl.gui_on(x_arrow_buttons[2]) do return_home_click
         if stage.connectionstatus == false
             @error "Stage not connected"
             return
@@ -179,7 +191,7 @@ function gui1d(stage::Stage)
     end
 
 
-    on(x_arrow_buttons[3].clicks) do _
+    MicroscopeControl.gui_on(x_arrow_buttons[3]) do _
         _step!(stage, (xtarget,), 1, xstepsize[])
     end
 
@@ -190,7 +202,7 @@ function gui1d(stage::Stage)
     control_buttons = control_grid[1:2, 1:2] = [Button(stage_gui_fig, label=control_labels[i], width=150) for i in 1:4]
 
 
-    on(control_buttons[1].clicks) do query_position_click
+    MicroscopeControl.gui_on(control_buttons[1]) do query_position_click
         if stage.connectionstatus == false
             @error "Stage not connected"
             return
@@ -199,7 +211,7 @@ function gui1d(stage::Stage)
         getposition(stage)
         xposition[] = stage.real_x
     end
-    on(control_buttons[2].clicks) do stop_motion_click
+    MicroscopeControl.gui_on(control_buttons[2]) do stop_motion_click
         if stage.connectionstatus == false
             @error "Stage not connected"
             return
@@ -207,14 +219,14 @@ function gui1d(stage::Stage)
 
         _stop!(stage, 1)
     end
-    on(control_buttons[3].clicks) do initialize_click
+    MicroscopeControl.gui_on(control_buttons[3]) do initialize_click
         MicroscopeControl.gui_initialize(stage, "stage") || return
         getposition(stage)
         xposition[] = stage.real_x
         xtarget[] = stage.targ_x
 
     end
-    on(control_buttons[4].clicks) do shutdown_click
+    MicroscopeControl.gui_on(control_buttons[4]) do shutdown_click
         if stage.connectionstatus == false
             @error "Stage not connected"
             return
@@ -247,7 +259,7 @@ function gui1d(stage::Stage)
         stage_gui_fig[5, 2] = servo_control_button = Button(stage_gui_fig, label="Toggle Servo", width=200)
         Label(stage_gui_fig[5, 3], servostring)
 
-        on(servo_control_button.clicks) do servo_control_click
+        MicroscopeControl.gui_on(servo_control_button) do servo_control_click
             if stage.connectionstatus == false
                 @error "Stage not connected"
                 return
@@ -279,7 +291,7 @@ function gui1d(stage::Stage)
         stage_gui_fig[6, 2] = drift_control_button = Button(stage_gui_fig, label="Toggle Drift Correction", width=200)
         Label(stage_gui_fig[6, 3], driftstring)
 
-        on(drift_control_button.clicks) do drift_control_click
+        MicroscopeControl.gui_on(drift_control_button) do drift_control_click
             if stage.connectionstatus == false
                 @error "Stage not connected"
                 return
@@ -343,7 +355,7 @@ function gui2d(stage::Stage)
     targettb = Textbox(stage_gui_fig[1, 2:3], placeholder="Enter (X,Y)", width=200)
 
     #Callback function to change the target position
-    on(targettb.stored_string) do target_change
+    MicroscopeControl.gui_on(targettb.stored_string, "Panel: target position") do target_change
         if stage.connectionstatus == false
             @error "Stage not connected"
             return
@@ -394,22 +406,22 @@ function gui2d(stage::Stage)
     homebutton = Button(arrow_grid[2, 2], label=homebuttonlabel, width=100)
 
     #Define the callback functions for the arrow buttons
-    on(x_left.clicks) do _
+    MicroscopeControl.gui_on(x_left) do _
         _step!(stage, (xtarget, ytarget), 1, -xstepsize[])
     end
-    on(x_right.clicks) do _
+    MicroscopeControl.gui_on(x_right) do _
         _step!(stage, (xtarget, ytarget), 1, xstepsize[])
     end
 
-    on(y_down.clicks) do _
+    MicroscopeControl.gui_on(y_down) do _
         _step!(stage, (xtarget, ytarget), 2, -ystepsize[])
     end
 
-    on(y_up.clicks) do _
+    MicroscopeControl.gui_on(y_up) do _
         _step!(stage, (xtarget, ytarget), 2, ystepsize[])
     end
 
-    on(homebutton.clicks) do return_home_click
+    MicroscopeControl.gui_on(homebutton) do return_home_click
         if stage.connectionstatus == false
             @error "Stage not connected"
             return
@@ -425,7 +437,7 @@ function gui2d(stage::Stage)
     control_buttons = control_grid[1:2, 1:2] = [Button(stage_gui_fig, label=control_labels[i], width=150) for i in 1:4]
 
 
-    on(control_buttons[1].clicks) do query_position_click
+    MicroscopeControl.gui_on(control_buttons[1]) do query_position_click
         if stage.connectionstatus == false
             @error "Stage not connected"
             return
@@ -435,7 +447,7 @@ function gui2d(stage::Stage)
         xposition[] = stage.real_x
         yposition[] = stage.real_y
     end
-    on(control_buttons[2].clicks) do stop_motion_click
+    MicroscopeControl.gui_on(control_buttons[2]) do stop_motion_click
         if stage.connectionstatus == false
             @error "Stage not connected"
             return
@@ -443,14 +455,14 @@ function gui2d(stage::Stage)
 
         _stop!(stage, 2)
     end
-    on(control_buttons[3].clicks) do initialize_click
+    MicroscopeControl.gui_on(control_buttons[3]) do initialize_click
         MicroscopeControl.gui_initialize(stage, "stage") || return
         getposition(stage)
         xposition[], yposition[] = stage.real_x, stage.real_y
         xtarget[], ytarget[] = stage.targ_x, stage.targ_y
 
     end
-    on(control_buttons[4].clicks) do shutdown_click
+    MicroscopeControl.gui_on(control_buttons[4]) do shutdown_click
         if stage.connectionstatus == false
             @error "Stage not connected"
             return
@@ -488,7 +500,7 @@ function gui2d(stage::Stage)
         stage_gui_fig[9, 2:3] = servo_control_button = Button(stage_gui_fig, label="Toggle Servo", width=200)
         Label(stage_gui_fig[9, 4], servostring)
 
-        on(servo_control_button.clicks) do servo_control_click
+        MicroscopeControl.gui_on(servo_control_button) do servo_control_click
             if stage.connectionstatus == false
                 @error "Stage not connected"
                 return
@@ -520,7 +532,7 @@ function gui2d(stage::Stage)
         stage_gui_fig[10, 2:3] = drift_control_button = Button(stage_gui_fig, label="Toggle Drift Correction", width=200)
         Label(stage_gui_fig[10, 4], driftstring)
 
-        on(drift_control_button.clicks) do drift_control_click
+        MicroscopeControl.gui_on(drift_control_button) do drift_control_click
             if stage.connectionstatus == false
                 @error "Stage not connected"
                 return
@@ -579,7 +591,7 @@ function gui3d(stage::Stage)
     targettb = Textbox(stage_gui_fig[1, 2:3], placeholder="Enter (X,Y,Z)", width=200)
 
     #Callback function to change the target position
-    on(targettb.stored_string) do target_change
+    MicroscopeControl.gui_on(targettb.stored_string, "Panel: target position") do target_change
         if stage.connectionstatus == false
             @error "Stage not connected"
             return
@@ -637,22 +649,22 @@ function gui3d(stage::Stage)
     homebutton = Button(arrow_grid[2, 2], label=homebuttonlabel, width=100)
 
     #Define the callback functions for the arrow buttons
-    on(x_left.clicks) do _
+    MicroscopeControl.gui_on(x_left) do _
         _step!(stage, (xtarget, ytarget, ztarget), 1, -xstepsize[])
     end
-    on(x_right.clicks) do _
+    MicroscopeControl.gui_on(x_right) do _
         _step!(stage, (xtarget, ytarget, ztarget), 1, xstepsize[])
     end
 
-    on(y_down.clicks) do _
+    MicroscopeControl.gui_on(y_down) do _
         _step!(stage, (xtarget, ytarget, ztarget), 2, -ystepsize[])
     end
 
-    on(y_up.clicks) do _
+    MicroscopeControl.gui_on(y_up) do _
         _step!(stage, (xtarget, ytarget, ztarget), 2, ystepsize[])
     end
 
-    on(homebutton.clicks) do return_home_click
+    MicroscopeControl.gui_on(homebutton) do return_home_click
         if stage.connectionstatus == false
             @error "Stage not connected"
             return
@@ -672,11 +684,11 @@ function gui3d(stage::Stage)
     z_down = Button(z_arrow_grid[2, 1], label=zbuttonlabels[2], width=50, height=80)
 
     #Define the callback functions for the arrow buttons
-    on(z_down.clicks) do _
+    MicroscopeControl.gui_on(z_down) do _
         _step!(stage, (xtarget, ytarget, ztarget), 3, -zstepsize[])
     end
 
-    on(z_up.clicks) do _
+    MicroscopeControl.gui_on(z_up) do _
         _step!(stage, (xtarget, ytarget, ztarget), 3, zstepsize[])
     end
 
@@ -689,7 +701,7 @@ function gui3d(stage::Stage)
     control_buttons = control_grid[1:2, 1:2] = [Button(stage_gui_fig, label=control_labels[i], width=150) for i in 1:4]
 
 
-    on(control_buttons[1].clicks) do query_position_click
+    MicroscopeControl.gui_on(control_buttons[1]) do query_position_click
         if stage.connectionstatus == false
             @error "Stage not connected"
             return
@@ -700,7 +712,7 @@ function gui3d(stage::Stage)
         yposition[] = stage.real_y
         zposition[] = stage.real_z
     end
-    on(control_buttons[2].clicks) do stop_motion_click
+    MicroscopeControl.gui_on(control_buttons[2]) do stop_motion_click
         if stage.connectionstatus == false
             @error "Stage not connected"
             return
@@ -708,14 +720,14 @@ function gui3d(stage::Stage)
 
         _stop!(stage, 3)
     end
-    on(control_buttons[3].clicks) do initialize_click
+    MicroscopeControl.gui_on(control_buttons[3]) do initialize_click
         MicroscopeControl.gui_initialize(stage, "stage") || return
         getposition(stage)
         xposition[], yposition[], zposition[] = stage.real_x, stage.real_y, stage.real_z
         xtarget[], ytarget[], ztarget[] = stage.targ_x, stage.targ_y, stage.targ_z
 
     end
-    on(control_buttons[4].clicks) do shutdown_click
+    MicroscopeControl.gui_on(control_buttons[4]) do shutdown_click
         if stage.connectionstatus == false
             @error "Stage not connected"
             return
@@ -753,7 +765,7 @@ function gui3d(stage::Stage)
         stage_gui_fig[10, 2:3] = servo_control_button = Button(stage_gui_fig, label="Toggle Servo", width=200)
         Label(stage_gui_fig[10, 4], servostring)
 
-        on(servo_control_button.clicks) do servo_control_click
+        MicroscopeControl.gui_on(servo_control_button) do servo_control_click
             if stage.connectionstatus == false
                 @error "Stage not connected"
                 return
@@ -785,7 +797,7 @@ function gui3d(stage::Stage)
         stage_gui_fig[11, 2:3] = drift_control_button = Button(stage_gui_fig, label="Toggle Drift Correction", width=200)
         Label(stage_gui_fig[11, 4], driftstring)
 
-        on(drift_control_button.clicks) do drift_control_click
+        MicroscopeControl.gui_on(drift_control_button) do drift_control_click
             if stage.connectionstatus == false
                 @error "Stage not connected"
                 return

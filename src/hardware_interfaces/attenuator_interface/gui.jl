@@ -36,8 +36,9 @@ function _attenuator_panel(attenuator::Attenuator)
 
     message = Label(control_fig[2, 1:3], isnan(voltage) ? unknown : "", halign = :left, color = :firebrick, tellwidth = false, word_wrap = true)
 
-    function send(x)
-        try   # shown in the window, not thrown into its event loop
+    newest = MicroscopeControl.GuiNewest("Attenuator panel")
+    send(x) = newest() do
+        try   # shown in the window, not only logged
             setdrivevoltage(attenuator, Float64(x))
             message.text = isnan(attenuator.properties.drive_voltage) ? unknown : ""
         catch e

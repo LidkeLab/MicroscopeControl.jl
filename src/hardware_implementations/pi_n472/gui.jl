@@ -39,49 +39,49 @@ function gui(stage::N472)
 
 
     # define the callback functions
-    on(ax1_up.clicks) do s
+    gui_on(ax1_up) do s
         stage.pos[1] += parse(Float64,stepsize_tbox.stored_string[])/1e3
         move(stage,stage.pos)
         pos[] = round.(stage.pos.*1e3,digits=3)
     end
 
-    on(ax1_down.clicks) do s
+    gui_on(ax1_down) do s
         stage.pos[1] -= parse(Float64,stepsize_tbox.stored_string[])/1e3
         move(stage,stage.pos)
         pos[] = round.(stage.pos.*1e3,digits=3)
     end
 
-    on(ax2_up.clicks) do s
+    gui_on(ax2_up) do s
         stage.pos[2] += parse(Float64,stepsize_tbox.stored_string[])/1e3
         move(stage,stage.pos)
         pos[] = round.(stage.pos.*1e3,digits=3)
     end
 
-    on(ax2_down.clicks) do s
+    gui_on(ax2_down) do s
         stage.pos[2] -= parse(Float64,stepsize_tbox.stored_string[])/1e3
         move(stage,stage.pos)
         pos[] = round.(stage.pos.*1e3,digits=3)
     end
 
-    on(ax3_up.clicks) do s
+    gui_on(ax3_up) do s
         stage.pos[3] += parse(Float64,stepsize_tbox.stored_string[])/1e3
         move(stage,stage.pos)
         pos[] = round.(stage.pos.*1e3,digits=3)
     end
 
-    on(ax3_down.clicks) do s
+    gui_on(ax3_down) do s
         stage.pos[3] -= parse(Float64,stepsize_tbox.stored_string[])/1e3
         move(stage,stage.pos)
         pos[] = round.(stage.pos.*1e3,digits=3)
     end
 
-    on(all_up.clicks) do s
+    gui_on(all_up) do s
         stage.pos .+= parse(Float64,stepsize_tbox.stored_string[])/1e3
         move(stage,stage.pos)
         pos[] = round.(stage.pos.*1e3,digits=3)
     end
 
-    on(all_down.clicks) do s
+    gui_on(all_down) do s
         stage.pos .-= parse(Float64,stepsize_tbox.stored_string[])/1e3
         move(stage,stage.pos)
         pos[] = round.(stage.pos.*1e3,digits=3)

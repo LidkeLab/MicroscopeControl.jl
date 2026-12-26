@@ -108,13 +108,13 @@ written_words() = [c.args[4] for c in FK.calls_to(:DAQmxWriteDigitalScalarU32)]
         @test sort(collect(keys(buttons))) == ["Close", "Open"]
         @test status() == "requested: not known"
         @test isempty(FK.calls)                       # building the panel commands nothing
-        buttons["Open"].clicks[] += 1
+        Main.acted(() -> (buttons["Open"].clicks[] += 1))
         @test written_words() == [UInt32(0x08)] && status() == "requested: open"
-        buttons["Close"].clicks[] += 1
+        Main.acted(() -> (buttons["Close"].clicks[] += 1))
         @test written_words() == [UInt32(0x08), UInt32(0)] && status() == "requested: closed"
         # a refused command is shown, not thrown into the event loop, and the state text follows the driver
         FK.fail_once[:DAQmxWriteDigitalScalarU32] = Int32(-200077)
-        buttons["Open"].clicks[] += 1
+        Main.acted(() -> (buttons["Open"].clicks[] += 1))
         @test startswith(message(), "refused: ") && status() == "requested: not known" && sh.is_open_requested === nothing
         # a command from a program shows within the panel's 0.5 s
         open_shutter(sh)

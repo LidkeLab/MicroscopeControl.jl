@@ -31,6 +31,7 @@ end
 
 cmds(fake) = last.(commands(fake))
 quiet(fake) = violations(fake) == String[]
+still(fake) = (n = length(cmds(fake)); sleep(0.1); length(cmds(fake)) == n)     # a click's move, which polls, has ended
 caught(f) = try f(); nothing catch e e end
 text(e) = sprint(showerror, e)
 
@@ -343,12 +344,12 @@ allowed(c) = c in ALLOWED || startswith(c, "V,")
         @test length(cmds(fake)) == n
         # a target in the textbox moves the stage; a click on Stop reports that there is no stop command
         box = only(filter(x -> x isa Textbox && x.placeholder[] == "Enter X", fig.content))
-        box.stored_string[] = "25.5"
+        Main.acted(() -> (box.stored_string[] = "25.5"); until = () -> still(fake))
         @test cmds(fake)[n+1] == "V,25.5" && stage.targ_x == 25.5
         stop = only(filter(x -> x isa Button && x.label[] == "Stop Motion", fig.content))
         m = length(cmds(fake))
-        err = caught(() -> (stop.clicks[] += 1))
-        @test err !== nothing && occursin("no stop command", text(err) * sprint(show, err))
+        logs, _ = Test.collect_test_logs(() -> Main.acted(() -> (stop.clicks[] += 1); until = () -> still(fake)))
+        @test any(l -> occursin("no stop command", sprint(showerror, first(l.kwargs[:exception]))), logs)
         @test length(cmds(fake)) == m
         @test quiet(fake)
     end

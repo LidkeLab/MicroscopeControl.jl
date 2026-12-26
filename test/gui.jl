@@ -167,10 +167,10 @@ MicroscopeControl.home(s::SlowStage{N}) where {N} = (_or_fail(s, :home); move(s,
         cam = SimCamera()
         # A CSC capture whose frame wait times out throws; the button logs it and the window keeps working.
         button = CI.create_button(fig, 1, 1, "Start Capture", c -> error("frame wait timed out"), cam)
-        @test_logs (:error, r"Camera panel: Start Capture failed") button.clicks[] = button.clicks[] + 1
+        @test_logs (:error, r"Camera panel: Start Capture failed") acted(() -> (button.clicks[] += 1))
         calls = Ref(0)
         ok = CI.create_button(fig, 2, 1, "Abort", c -> (calls[] += 1), cam)
-        ok.clicks[] = ok.clicks[] + 1
+        acted(() -> (ok.clicks[] += 1))
         @test calls[] == 1
     end
 
@@ -261,7 +261,7 @@ MicroscopeControl.home(s::SlowStage{N}) where {N} = (_or_fail(s, :home); move(s,
             blocks = current_figure().content
             click(label) = quiet() do
                 button = only(filter(b -> b isa Button && b.label[] == label, blocks))
-                button.clicks[] = button.clicks[] + 1
+                acted(() -> (button.clicks[] += 1))
             end
             warning = only(filter(b -> b isa Label && b.text[] == "", blocks))
             return click, screen, warning
@@ -366,6 +366,7 @@ MicroscopeControl.home(s::SlowStage{N}) where {N} = (_or_fail(s, :home); move(s,
             click("Start Live")
             sleep(0.1)
             click(button)
+            @test soon(() -> cam.is_running == 1)
             sleep(0.2)
             @test told[] == 0 && cam.is_running == 1
             click("Abort")
@@ -487,11 +488,11 @@ MicroscopeControl.home(s::SlowStage{N}) where {N} = (_or_fail(s, :home); move(s,
             blocks = current_figure().content
             click(label, k = 1) = quiet() do
                 button = filter(b -> b isa Button && b.label[] == label, blocks)[k]
-                button.clicks[] = button.clicks[] + 1
+                acted(() -> (button.clicks[] += 1))
             end
             boxes = filter(b -> b isa Textbox, blocks)
             foreach(b -> b.stored_string[] = string(step), boxes[2:end])     # the step of each axis
-            type(target) = quiet(() -> (boxes[1].stored_string[] = join(target, ",")))
+            type(target) = quiet(() -> acted(() -> (boxes[1].stored_string[] = join(target, ","))))
             return click, type
         end
         attempt(f) = try f() catch end                    # as the window's event loop goes on after an error
@@ -629,17 +630,17 @@ MicroscopeControl.home(s::SlowStage{N}) where {N} = (_or_fail(s, :home); move(s,
 
         sliders = [c for c in fig.content if c isa Slider]
         @test length(sliders) == 2
-        set_close_to!(sliders[1], 1.0)
+        acted(() -> set_close_to!(sliders[1], 1.0))
         @test length(b.writes) == n + 1
         @test b.writes[end][1] ≈ 1.0 atol = 0.01
         # The axis that was not dragged keeps the device's commanded value, not its slider's grid-rounded one.
         @test b.writes[end][2] == 0.25
         # A move made behind the panel's back (a script) is not undone by the next drag of the other axis.
         setvoltage(galvo, 1.0, -0.5)
-        set_close_to!(sliders[1], 0.5)
+        acted(() -> set_close_to!(sliders[1], 0.5))
         @test b.writes[end][2] == -0.5
         buttons = [c for c in fig.content if c isa Button]
-        buttons[1].clicks[] += 1
+        acted(() -> (buttons[1].clicks[] += 1))
         @test b.writes[end] == (0.0, 0.0)
         @test getvoltage(galvo) == (0.0, 0.0)
         GLMakie.closeall()
@@ -657,14 +658,14 @@ MicroscopeControl.home(s::SlowStage{N}) where {N} = (_or_fail(s, :home); move(s,
         (; toggle, status, poll_task) = MicroscopeControl.LightSourceInterface._attach_output_toggle!(fig, 2, laser, message)
         @test toggle.active[] && status[] == "output on"
         FakeKinesis.fail!("LD_DisableOutput")
-        toggle.active[] = false
+        acted(() -> (toggle.active[] = false))
         @test laser.properties.is_on
         @test status[] == "output on"
         @test toggle.active[]
         @test startswith(message.text[], "refused")
         # A command that works is followed by the label.
         delete!(FakeKinesis.status, "LD_DisableOutput")
-        toggle.active[] = false
+        acted(() -> (toggle.active[] = false))
         @test !laser.properties.is_on && status[] == "output off" && !toggle.active[]
         fig.scene.events.window_open[] = false
         @test timedwait(() -> istaskdone(poll_task), 1.5; pollint=0.01) === :ok

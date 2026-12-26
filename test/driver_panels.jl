@@ -56,7 +56,7 @@ end
     target = only(filter(x -> x isa Textbox && x.placeholder[] == "Enter (X,Y)", fig.content))
     target_label = only(filter(x -> x isa Label && startswith(x.text[], "( "), fig.content))
     # Establish a displayed target through a successful move before refusing.
-    target.stored_string[] = "10,11"
+    Main.acted(() -> (target.stored_string[] = "10,11"))
     old_label = target_label.text[]
     F.fail!("PI_MOV")
     actions = Function[() -> (target.stored_string[] = "20,21")]
@@ -65,13 +65,13 @@ end
         push!(actions, () -> (button.clicks[] += 1))
     end
     for action in actions
-        @test_logs (:error, r"Stage move refused") action()
+        @test_logs (:error, r"Stage move refused") Main.acted(action)
         @test (stage.targ_x, stage.targ_y) == (10.0,11.0)
         @test target_label.text[] == old_label
     end
     F.reset!()
     home_button = only(filter(x -> x isa Button && x.label[] == "Home", fig.content))
-    home_button.clicks[] += 1
+    Main.acted(() -> (home_button.clicks[] += 1))
     @test (stage.targ_x, stage.targ_y) == (12.5,12.5)
     @test last(F.moves) == ("1 2", [12.5,12.5])
     @test target_label.text[] == "( 12.5, 12.5 )"
@@ -127,7 +127,7 @@ function poll_scenario()
         poll_threads = copy(light.read_threads)
         poll_commands = copy(light.commands)
         sticky = poll_task isa Task && poll_task.sticky
-        controls.toggle.active[] = false
+        Main.acted(() -> (controls.toggle.active[] = false))
         commands = copy(light.commands)
         fig.scene.events.window_open[] = false
         ended = poll_task isa Task ? timedwait(() -> istaskdone(poll_task), 1.5; pollint=0.01) : :missing

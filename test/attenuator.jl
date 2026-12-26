@@ -208,21 +208,21 @@ end
         fig = AI._attenuator_panel(att)
         slider = only(filter(x -> x isa Slider, fig.content))
         message = only(filter(x -> x isa Label && x.text[] == "", fig.content))
-        set_close_to!(slider, 1.0)
+        Main.acted(() -> set_close_to!(slider, 1.0))
         @test sent() == ["DAC2,$(code(1.0))\n"] && message.text[] == ""
         att.scope.sp = port(false)
-        set_close_to!(slider, 2.0)                   # a throw here would end the window's event loop
+        Main.acted(() -> set_close_to!(slider, 2.0))                   # a throw here would end the window's event loop
         @test occursin("not sent", message.text[]) && getdrivevoltage(att) == 1.0
         att.scope.sp = port(true)
         textbox = only(filter(x -> x isa Textbox, fig.content))
-        textbox.stored_string[] = "2.0"              # typed again: the slider is there already, and it is sent
+        Main.acted(() -> (textbox.stored_string[] = "2.0"))              # typed again: the slider is there already, and it is sent
         @test sent()[end] == "DAC2,$(code(2.0))\n" && message.text[] == "" && getdrivevoltage(att) == 2.0
-        textbox.stored_string[] = "3.0"
+        Main.acted(() -> (textbox.stored_string[] = "3.0"))
         @test sent()[end] == "DAC2,$(code(3.0))\n" && length(sent()) == 3 && getdrivevoltage(att) == 3.0
         @test textbox.validator[]("5.0") && !any(textbox.validator[], ("7", "-1", "NaN", "x"))
         @test slider.startvalue[] == 3.0             # where a double click goes: it stays at the voltage that was set
         Fake.STATE.fail_send = true
-        set_close_to!(slider, 4.0)
+        Main.acted(() -> set_close_to!(slider, 4.0))
         @test occursin("fake serial write failure", message.text[]) && occursin("not known", message.text[])
         Fake.reset!()
     end
@@ -236,12 +236,12 @@ end
         textbox = only(filter(x -> x isa Textbox, fig.content))
         message = only(filter(x -> x isa Label && occursin("not known", x.text[]), fig.content))
         @test textbox.placeholder[] == "unknown" && isempty(sent())
-        textbox.stored_string[] = "0.0"              # the slider is there already, and it is sent
+        Main.acted(() -> (textbox.stored_string[] = "0.0"))              # the slider is there already, and it is sent
         @test sent() == ["DAC2,0\n"] && message.text[] == "" && getdrivevoltage(att) == 0.0
         # and one on an attenuator that was never initialized says so after a voltage was sent
         other = LCC1620(; scope = att.scope, dac_channel = 5)
         fig = AI._attenuator_panel(other)
-        set_close_to!(only(filter(x -> x isa Slider, fig.content)), 5.0)
+        Main.acted(() -> set_close_to!(only(filter(x -> x isa Slider, fig.content)), 5.0))
         @test startswith(sent()[end], "DAC5,") && any(x -> x isa Label && occursin("not initialized", x.text[]), fig.content)
     end
     foreach(p -> p.is_open = false, PORTS)

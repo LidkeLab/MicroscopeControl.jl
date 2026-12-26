@@ -18,7 +18,7 @@ end
 
 function create_button(figure, row, column, label, action, camera)
     button = Button(figure[row, column], label=label)
-    on(button.clicks) do _
+    MicroscopeControl.gui_on(button) do _
         # A camera command can throw (a capture or sequence whose frame wait timed out, a camera that is shut down);
         # the panel logs it and stays usable instead of passing the error into the window's event loop.
         try
